@@ -7,7 +7,7 @@ const { runInNewContext } = require("node:vm");
 
 const { buildRecallIndex, getRecallVariants } = require("../recall-groups.js");
 const mapping = require("../Cluster-2-Recall-Groups.json");
-const source = readFileSync(join(__dirname, "../questions_data.js"));
+const source = Buffer.from(readFileSync(join(__dirname, "../questions_data.js"), "utf8").replace(/\r\n/g, "\n"));
 const context = { window: {} };
 runInNewContext(source.toString("utf8"), context);
 const bank = new Map(context.window.EXAM_DATA.questions.map((question) => [question.id, question]));
