@@ -7613,3 +7613,196 @@ mark.wisdom-search-hit {
   border: 1px solid rgba(255, 255, 255, 0.24);
   background: rgba(255, 255, 255, 0.12);
 }
+
+/* Recalled exam questions */
+.recall-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding-inline: 0.65rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.recall-badge[hidden],
+.recall-dialog [hidden] {
+  display: none;
+}
+
+.recall-badge:hover {
+  background: var(--surface-hover);
+}
+
+.recall-badge:focus-visible,
+.recall-dialog button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+html:has(.recall-dialog[open]) {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+.recall-dialog {
+  box-sizing: border-box;
+  inline-size: min(760px, calc(100% - 2rem));
+  max-inline-size: none;
+  max-block-size: min(90vh, 850px);
+  max-block-size: min(90dvh, 850px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-elevated);
+  text-align: start;
+}
+
+.recall-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.recall-dialog::backdrop {
+  background: rgb(24 17 35 / 58%);
+}
+
+.recall-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-block-end: 1px solid var(--border);
+}
+
+.recall-header h2,
+.recall-header p,
+.recall-variant h3,
+.recall-variant p {
+  margin: 0;
+}
+
+.recall-header h2 {
+  font-size: 1.2rem;
+}
+
+.recall-header p {
+  margin-block-start: 0.25rem;
+  color: var(--text-muted);
+}
+
+#btnCloseRecall,
+.recall-reveal {
+  min-block-size: 44px;
+  flex-shrink: 0;
+}
+
+.recall-variants {
+  display: grid;
+  gap: 0.85rem;
+  min-block-size: 0;
+  padding: 1rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--surface-2);
+}
+
+.recall-variant {
+  display: grid;
+  justify-items: start;
+  gap: 0.8rem;
+  min-inline-size: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.recall-variant h3 {
+  color: var(--primary-ink);
+  font-size: 1rem;
+}
+
+.recall-stem,
+.recall-answer p {
+  white-space: pre-wrap;
+}
+
+.recall-images {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.recall-images img {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+  border-radius: var(--radius);
+}
+
+.recall-options {
+  display: grid;
+  gap: 0.375rem;
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recall-option {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+}
+
+.recall-option.is-correct {
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+
+.recall-correct-label {
+  grid-column: 2;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.recall-answer {
+  display: grid;
+  gap: 0.375rem;
+}
+
+@media (max-width: 540px) {
+  .recall-label {
+    display: none;
+  }
+
+  .recall-dialog {
+    inline-size: calc(100% - 1rem);
+    max-block-size: calc(100% - 1rem);
+    max-block-size: calc(100dvh - 1rem);
+  }
+
+  .recall-header,
+  .recall-variants,
+  .recall-variant {
+    padding: 0.75rem;
+  }
+}
