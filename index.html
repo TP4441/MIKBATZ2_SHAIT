@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=20261130a" />
+  <link rel="stylesheet" href="styles.css?v=20261130-recall1" />
 </head>
 <body>
   <header class="topbar">
@@ -397,6 +397,9 @@
         <div class="q-header">
           <div class="q-meta">
             <span class="q-badge exam-badge" id="qExamBadge">2026 · שאלה 1</span>
+            <button type="button" class="q-badge recall-badge" id="questionRecallBadge" aria-haspopup="dialog" aria-controls="recallDialog" hidden>
+              <span aria-hidden="true">🔁</span><span class="recall-label" aria-hidden="true">משוחזרת ·</span><b class="recall-count" aria-hidden="true"></b>
+            </button>
             <span class="q-badge subject-badge" id="qSubjectBadge">🫁 ריאות</span>
             <span class="q-badge appeal-badge hidden" id="qAppealBadge">⚖️ שאלת ערעור</span>
             <a class="pdf-link hidden" id="qPdfLink" href="#" target="_blank" rel="noopener">📖 פתח במבחן המקורי</a>
@@ -1030,6 +1033,17 @@
       <button type="button" class="btn-primary" id="finishSubmission">הגש מבחן</button>
       <button type="button" class="btn-ghost" id="cancelSubmission">המשך במבחן</button>
     </div>
+  </dialog>
+
+  <dialog id="recallDialog" class="recall-dialog" aria-labelledby="recallTitle" aria-describedby="recallSource">
+    <header class="recall-header">
+      <div>
+        <h2 id="recallTitle">גרסאות ממועדים אחרים</h2>
+        <p id="recallSource"></p>
+      </div>
+      <button type="button" class="btn-secondary" id="btnCloseRecall" autofocus>סגור</button>
+    </header>
+    <div class="recall-variants" id="recallVariants"></div>
   </dialog>
 
   <div class="modal-overlay hidden" id="lightboxModal" role="dialog" aria-modal="true" aria-labelledby="lightboxCaption">
@@ -1945,6 +1959,7 @@
   <script src="drawboard.js?v=20261126b"></script>
   <script src="export.js?v=20261128a"></script>
   <script src="dialog-controls.js?v=20261127a"></script>
-  <script src="app.js?v=20261130a"></script>
+  <script src="recall-groups.js?v=20261130-recall1"></script>
+  <script src="app.js?v=20261130-recall1"></script>
 </body>
 </html>
