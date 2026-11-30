@@ -461,6 +461,7 @@
     subjects: new Set(), // empty = all
     statuses: new Set(), // empty = all
     search: "",
+    recalledOnly: false,
     mergePathology: true,
   };
 
@@ -469,6 +470,7 @@
     exams: new Set(), // empty = all
     subjects: new Set(), // empty = all
     search: "",
+    recalledOnly: false,
   };
 
   function getActiveFilters() {
@@ -673,6 +675,7 @@
         subjects: toStrArray(rawFilters.subjects),
         statuses: toStrArray(rawFilters.statuses),
         search: typeof rawFilters.search === "string" ? rawFilters.search.slice(0, 500) : "",
+        recalledOnly: rawFilters.recalledOnly === true,
         mergePathology: rawFilters.mergePathology !== undefined ? Boolean(rawFilters.mergePathology) : true,
       },
       filterCollapsed: Boolean(raw.filterCollapsed),
@@ -680,6 +683,7 @@
         exams: toStrArray(rawDrillFilters.exams),
         subjects: toStrArray(rawDrillFilters.subjects),
         search: typeof rawDrillFilters.search === "string" ? rawDrillFilters.search.slice(0, 500) : "",
+        recalledOnly: rawDrillFilters.recalledOnly === true,
       },
       lastQIdByMode,
       lastIndexByMode,
@@ -4762,6 +4766,12 @@
       subjWrap.appendChild(btn);
     });
 
+    const recalledFilter = el("btnRecalledOnly");
+    const recalledOnly = isRecallFilterActive(activeFilters);
+    recalledFilter.classList.toggle("hidden", recallIndex.size === 0);
+    recalledFilter.classList.toggle("active", recalledOnly);
+    recalledFilter.setAttribute("aria-pressed", String(recalledOnly));
+
     el("statusChips").querySelectorAll(".chip[data-status]").forEach((c) => {
       c.classList.toggle("active", filters.statuses.has(c.dataset.status));
     });
@@ -4858,6 +4868,7 @@
         subjects: Array.from(filters.subjects),
         statuses: Array.from(filters.statuses),
         search: filters.search,
+        recalledOnly: filters.recalledOnly,
         mergePathology: Boolean(filters.mergePathology),
       },
       filterCollapsed: Boolean(el("filterBody")?.classList.contains("hidden")),
@@ -4865,6 +4876,7 @@
         exams: Array.from(drillFilters.exams),
         subjects: Array.from(drillFilters.subjects),
         search: drillFilters.search,
+        recalledOnly: drillFilters.recalledOnly,
       },
       lastQIdByMode: { ...lastQIdByMode },
       lastIndexByMode: { ...lastIndexByMode },
@@ -4888,11 +4900,13 @@
       if (pinnedQ) basePool = [...basePool, pinnedQ];
     }
     const term = activeFilters.search.trim().toLowerCase();
+    const recalledOnly = isRecallFilterActive(activeFilters);
 
     filteredList = basePool.filter((q) => {
       if (activeFilters.exams.size > 0 && !activeFilters.exams.has(q.exam)) return false;
       const s = getSubject(q);
       if (activeFilters.subjects.size > 0 && !activeFilters.subjects.has(s)) return false;
+      if (recalledOnly && !getAvailableRecallVariants(q.id).length) return false;
 
       const att = progress.attempts[q.id];
       const fl = progress.flags[q.id] || {};
@@ -4972,12 +4986,14 @@
     const hasExamFilter = activeFilters.exams.size > 0 && activeFilters.exams.size < totalExams;
     const hasSubjectFilter = activeFilters.subjects.size > 0 && activeFilters.subjects.size < totalSubjs;
     const hasStatusFilter = !isDrill && filters.statuses.size > 0;
-    const hasCustomFilter = hasExamFilter || hasSubjectFilter || hasStatusFilter || !!activeFilters.search.trim();
+    const recalledOnly = isRecallFilterActive(activeFilters);
+    const hasCustomFilter = hasExamFilter || hasSubjectFilter || hasStatusFilter || recalledOnly || !!activeFilters.search.trim();
 
     const summaryParts = [];
     if (hasExamFilter) summaryParts.push(`${activeFilters.exams.size} מועדים`);
     if (hasSubjectFilter) summaryParts.push(`${activeFilters.subjects.size} מקצועות`);
     if (hasStatusFilter) summaryParts.push(filters.statuses.size === 1 ? "מסונן" : `${filters.statuses.size} סטטוסים`);
+    if (recalledOnly) summaryParts.push("משוחזרות");
     const prefix = summaryParts.length > 0 ? summaryParts.join(" · ") : "הכל";
     el("filterSummaryBadge").textContent = `${prefix} · ${filteredList.length}/${poolCount}`;
     el("filterActiveDot").classList.toggle("hidden", !hasCustomFilter);
@@ -5360,6 +5376,10 @@
       : "הצג שאלות ברצף (גלילה) במקום אחת אחת";
   }
 
+  function isRecallFilterActive(activeFilters = getActiveFilters()) {
+    return activeFilters.recalledOnly && recallIndex.size > 0;
+  }
+
   function getAvailableRecallVariants(questionId) {
     return window.ExamRecallGroups?.getRecallVariants(questionId, recallIndex, Q_MAP) || [];
   }
@@ -5569,6 +5589,14 @@
       .then((response) => response.ok ? response.json() : null)
       .then((payload) => {
         recallIndex = window.ExamRecallGroups.buildRecallIndex(payload, RAW_Q_MAP);
+        if (recallIndex.size === 0) return;
+        const filterButton = el("btnRecalledOnly");
+        filterButton.classList.remove("hidden");
+        if (isStudyMode() && isRecallFilterActive()) {
+          renderFilterChips();
+          applyFilters(filteredList[currentIndex]?.id, { preserveShuffle: true });
+          return;
+        }
         document.querySelectorAll("[data-recall-question-id]").forEach((button) => {
           updateRecallBadge(button, button.dataset.recallQuestionId);
         });
@@ -6301,10 +6329,12 @@
     filters.subjects.clear();
     filters.statuses.clear();
     filters.search = "";
+    filters.recalledOnly = false;
     filters.mergePathology = true;
     drillFilters.exams.clear();
     drillFilters.subjects.clear();
     drillFilters.search = "";
+    drillFilters.recalledOnly = false;
     if (el("mergePathologyToggle")) el("mergePathologyToggle").checked = true;
     if (el("searchInput")) el("searchInput").value = "";
     el("clearSearchBtn")?.classList.add("hidden");
@@ -6345,11 +6375,13 @@
       filters.statuses = new Set((f.statuses || []).filter((x) => validStatuses.has(x)));
 
       filters.search = typeof f.search === "string" ? f.search : "";
+      filters.recalledOnly = f.recalledOnly;
 
       const df = clean.drillFilters || {};
       drillFilters.exams = new Set((df.exams || []).filter((x) => validExamNames.has(x)));
       drillFilters.subjects = new Set((df.subjects || []).filter((x) => validSubjects.has(x)));
       drillFilters.search = typeof df.search === "string" ? df.search : "";
+      drillFilters.recalledOnly = df.recalledOnly;
 
       const activeSearch = clean.mode === "drill" ? drillFilters.search : filters.search;
       if (el("searchInput")) el("searchInput").value = activeSearch;
@@ -7573,10 +7605,14 @@
   function reviewSimQuestions(ids, labelText) {
     if (!ids || ids.length === 0) return;
     switchMode("practice");
-    ids.forEach(id => pendingRetry.add(id));
-    filteredList = ids.map((id) => Q_MAP.get(id)).filter(Boolean);
+    const recalledOnly = isRecallFilterActive();
+    filteredList = ids.map((id) => Q_MAP.get(id)).filter((q) =>
+      q && (!recalledOnly || getAvailableRecallVariants(q.id).length)
+    );
+    filteredList.forEach((q) => pendingRetry.add(q.id));
     currentIndex = 0;
-    el("filteredCountText").textContent = labelText;
+    if (recalledOnly) updateFilterCountsUI(ids.length);
+    else el("filteredCountText").textContent = labelText;
     renderQuestion();
   }
 
@@ -9365,6 +9401,7 @@
       filters.subjects.clear();
       filters.statuses.clear();
       filters.search = "";
+      filters.recalledOnly = false;
       if (el("searchInput")) el("searchInput").value = "";
       el("clearSearchBtn")?.classList.add("hidden");
       renderFilterChips();
@@ -10990,6 +11027,15 @@
       persistStudySession();
     };
 
+    el("btnRecalledOnly").onclick = () => {
+      hasUserInteractedWithNav = true;
+      const activeFilters = getActiveFilters();
+      activeFilters.recalledOnly = !activeFilters.recalledOnly;
+      renderFilterChips();
+      applyFilters(filteredList[currentIndex]?.id, { preserveShuffle: true });
+      persistStudySession();
+    };
+
     // Merge pathology toggle
     el("mergePathologyToggle").onchange = (e) => {
       hasUserInteractedWithNav = true;
@@ -11084,6 +11130,7 @@
       activeFilters.exams.clear();
       activeFilters.subjects.clear();
       if (currentMode !== "drill") filters.statuses.clear();
+      activeFilters.recalledOnly = false;
       activeFilters.search = "";
       el("searchInput").value = "";
       el("clearSearchBtn").classList.add("hidden");
@@ -11764,9 +11811,11 @@
         filters.subjects.clear();
         filters.statuses.clear();
         filters.search = "";
+        filters.recalledOnly = false;
         drillFilters.exams.clear();
         drillFilters.subjects.clear();
         drillFilters.search = "";
+        drillFilters.recalledOnly = false;
         if (el("searchInput")) el("searchInput").value = "";
         el("clearSearchBtn")?.classList.add("hidden");
         renderFilterChips();
@@ -13499,6 +13548,7 @@
     filters.subjects.clear();
     filters.statuses.clear();
     filters.search = "";
+    filters.recalledOnly = false;
     el("searchInput").value = "";
     el("clearSearchBtn").classList.add("hidden");
     renderFilterChips();
@@ -16107,6 +16157,8 @@
       (Array.isArray(f.exams) && f.exams.length > 0) ||
       (Array.isArray(f.subjects) && f.subjects.length > 0) ||
       (Array.isArray(f.statuses) && f.statuses.length > 0) ||
+      f.recalledOnly === true ||
+      df.recalledOnly === true ||
       (typeof f.search === "string" && f.search.trim().length > 0) ||
       (Array.isArray(df.exams) && df.exams.length > 0) ||
       (Array.isArray(df.subjects) && df.subjects.length > 0) ||

@@ -7670,6 +7670,14 @@ html:has(.recall-dialog[open]) {
   text-align: start;
 }
 
+@media (min-width: 541px) {
+  .recall-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+  }
+}
+
 .recall-dialog[open] {
   display: flex;
   flex-direction: column;
