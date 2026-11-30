@@ -7,7 +7,7 @@
   --border-strong: #CEC4DC;
   --text: #302A38;
   --text-muted: #5F566C;
-  --shell-bg: #F5F1FA;
+  --shell-bg: #DFD3EE;
   --shell-border: #E5DCF2;
   --shell-text: #302A38;
   --shell-muted: #5F566C;
@@ -7599,4 +7599,17 @@ mark.wisdom-search-hit {
   background: var(--primary);
   color: var(--primary-on-solid);
   border-color: var(--primary);
+}
+
+
+/* Topbar pills: visible outline on light theme */
+.identity-pill-static,
+.online-pill {
+  border: 1.5px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  background: rgba(255, 255, 255, 0.55);
+}
+[data-theme="dark"] .identity-pill-static,
+[data-theme="dark"] .online-pill {
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.12);
 }
