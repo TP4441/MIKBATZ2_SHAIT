@@ -2383,6 +2383,184 @@ async function handleIdentityPing(request, env) {
   });
 }
 
+async function handleGetTakenNames(env) {
+  const now = Date.now();
+  const [takenNames, customIdentities] = await Promise.all([
+    getTakenNamesMap(env.DB),
+    getCachedCustomIdentitiesList(env.DB, now),
+  ]);
+  return jsonResponse({
+    ok: true,
+    takenNames,
+    customIdentities,
+    serverTime: now,
+  });
+}
+
+async function handleIdentityChangeName(request, env) {
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse("Invalid JSON", 400);
+
+  const userId = String(body.userId || "").trim();
+  const newName = String(body.name || "").trim();
+  const newEmoji = String(body.emoji || "").trim();
+  const newCategory = String(body.category || "").trim();
+  const clientSecret = typeof body.clientSecret === "string" ? body.clientSecret : "";
+
+  if (!userId || userId.length > 80 || !newName || newName.length > 64 || !newEmoji || newEmoji.length > 16 || newCategory.length > 48) {
+    return errorResponse("נתוני כינוי לא תקינים", 400);
+  }
+  if (!clientSecret || clientSecret.length < 8 || clientSecret.length > 256) {
+    return errorResponse("Missing or invalid clientSecret", 403);
+  }
+
+  const secretHash = await sha256Hex(clientSecret);
+  const existing = await env.DB
+    .prepare(
+      `SELECT user_id, name, emoji, category, client_secret_hash,
+              blocked, blocked_at, blocked_reason, admin_renamed_at, COALESCE(role, 'user') AS role
+       FROM identities WHERE user_id = ?`
+    )
+    .bind(userId)
+    .first();
+
+  const blockInfo = await getBlockedStatus(env.DB, userId, existing);
+  if (blockInfo.blocked) {
+    const blockedRes = buildBlockedErrorResult(blockInfo);
+    return errorResponse(blockedRes.error, 403, {
+      blocked: true,
+      blockedReason: blockedRes.blockedReason,
+    });
+  }
+
+  let matchedDeviceSecret = false;
+  if (existing && existing.client_secret_hash && existing.client_secret_hash !== secretHash) {
+    const devRow = await env.DB
+      .prepare("SELECT secret_hash FROM user_device_secrets WHERE secret_hash = ? AND user_id = ?")
+      .bind(secretHash, userId)
+      .first();
+    if (!devRow) {
+      return errorResponse("Forbidden: clientSecret mismatch", 403);
+    }
+    matchedDeviceSecret = true;
+  }
+
+  const conflictRow = await env.DB
+    .prepare("SELECT user_id FROM identities WHERE name = ? AND user_id != ?")
+    .bind(newName, userId)
+    .first();
+  if (conflictRow) {
+    const takenNames = await getTakenNamesMap(env.DB);
+    return jsonResponse(
+      { ok: false, conflict: true, error: `הכינוי "${newName}" כבר תפוס על ידי משתמש אחר`, takenNames },
+      409
+    );
+  }
+
+  const now = Date.now();
+  const effectiveRole = normalizeUserRole(existing?.role);
+
+  if (!existing) {
+    await env.DB
+      .prepare(
+        `INSERT INTO identities (user_id, name, emoji, category, client_secret_hash, first_seen_at, last_seen_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(userId, newName, newEmoji, newCategory, secretHash, now, now)
+      .run();
+  } else {
+    const batchRes = await env.DB.batch([
+      env.DB
+        .prepare(
+          `UPDATE identities
+           SET name = ?, emoji = ?, category = ?, client_secret_hash = COALESCE(client_secret_hash, ?),
+               admin_renamed_at = 0, last_seen_at = ?
+           WHERE user_id = ?`
+        )
+        .bind(newName, newEmoji, newCategory, secretHash, now, userId),
+      env.DB
+        .prepare("UPDATE community_notes SET author = ?, emoji = ?, category = ? WHERE user_id = ?")
+        .bind(newName, newEmoji, newCategory, userId),
+      env.DB
+        .prepare("UPDATE note_replies SET author = ?, emoji = ?, category = ? WHERE user_id = ?")
+        .bind(newName, newEmoji, newCategory, userId),
+      env.DB
+        .prepare("UPDATE community_problems SET author = ?, emoji = ?, category = ? WHERE user_id = ?")
+        .bind(newName, newEmoji, newCategory, userId),
+      env.DB
+        .prepare("UPDATE problem_flags SET author = ?, emoji = ?, category = ? WHERE flagger_user_id = ?")
+        .bind(newName, newEmoji, newCategory, userId),
+      env.DB
+        .prepare("UPDATE user_feedback SET author = ?, emoji = ?, category = ? WHERE user_id = ?")
+        .bind(newName, newEmoji, newCategory, userId),
+      env.DB
+        .prepare("UPDATE admin_sessions SET user_name = ?, user_emoji = ? WHERE user_id = ?")
+        .bind(newName, newEmoji, userId),
+    ]);
+
+    if (matchedDeviceSecret) {
+      await env.DB
+        .prepare("UPDATE user_device_secrets SET last_seen_at = ? WHERE secret_hash = ?")
+        .bind(now, secretHash)
+        .run();
+    }
+
+    const communityChanges =
+      (batchRes[1]?.meta?.changes ?? 0) +
+      (batchRes[2]?.meta?.changes ?? 0) +
+      (batchRes[3]?.meta?.changes ?? 0) +
+      (batchRes[4]?.meta?.changes ?? 0);
+
+    if (communityChanges > 0) {
+      await bumpCommunityVersion(env.DB, now);
+    }
+
+    const progRow = await env.DB
+      .prepare("SELECT progress_json, version FROM user_progress WHERE user_id = ?")
+      .bind(userId)
+      .first();
+    if (progRow) {
+      const parsed = parseJsonSafe(progRow.progress_json, null);
+      if (parsed && typeof parsed === "object") {
+        parsed.identity = {
+          userId,
+          name: newName,
+          emoji: newEmoji,
+          category: newCategory,
+        };
+        const serialized = JSON.stringify(parsed);
+        if (serialized.length <= MAX_PROGRESS_JSON_BYTES) {
+          const nextVersion = (Number(progRow.version) || 1) + 1;
+          await env.DB
+            .prepare("UPDATE user_progress SET progress_json = ?, updated_at = ?, version = ? WHERE user_id = ?")
+            .bind(serialized, now, nextVersion, userId)
+            .run();
+        }
+      }
+    }
+  }
+
+  invalidateLeaderboardCache();
+  invalidateOnlineUsersCache();
+  invalidateTakenNamesCache();
+
+  const takenNames = await getTakenNamesMap(env.DB);
+  return jsonResponse({
+    ok: true,
+    conflict: false,
+    identity: {
+      userId,
+      name: newName,
+      emoji: newEmoji,
+      category: newCategory,
+      adminRenamedAt: 0,
+      role: effectiveRole,
+    },
+    takenNames,
+    serverTime: now,
+  });
+}
+
 async function handleUploadNoteImage(request, env, ctx) {
   if (!env.NOTE_IMAGES) {
     return errorResponse("אחסון תמונות (R2) אינו מוגדר בשרת", 503);
@@ -5506,6 +5684,14 @@ export default {
 
       if (method === "POST" && path === "/api/identities/ping") {
         return finalize(await handleIdentityPing(request, trackedEnv));
+      }
+
+      if (method === "GET" && path === "/api/identities/taken") {
+        return finalize(await handleGetTakenNames(trackedEnv));
+      }
+
+      if (method === "POST" && path === "/api/identities/change-name") {
+        return finalize(await handleIdentityChangeName(request, trackedEnv));
       }
 
       if (method === "POST" && path === "/api/feedback") {

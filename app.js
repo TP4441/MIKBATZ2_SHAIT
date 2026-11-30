@@ -11034,8 +11034,239 @@
       onToggle: () => toggleNotesDrawer(),
     });
 
-    // Discrete admin entry: 5 consecutive clicks within 2s OR 1.2s long-press on identity pill
-    let pillClickTimestamps = [];
+    // Nickname Picker Modal & discrete admin entry (1.2s long-press on identity pill)
+    let nicknamePickerCategory = "הכל";
+    let nicknamePickerSaving = false;
+
+    function getAvailableNicknames() {
+      const taken = getTakenAuthorNames();
+      const currentName = String(userIdentity?.name || "").trim();
+      return getFullIdentityCatalog().filter((item) => {
+        const name = String(item?.name || "").trim();
+        if (!name || name === currentName) return false;
+        return !taken.has(name);
+      });
+    }
+
+    function closeNicknamePickerModal() {
+      const modal = el("nicknamePickerModal");
+      if (modal) modal.classList.add("hidden");
+    }
+
+    function renderNicknamePickerModal() {
+      const currentEl = el("nicknamePickerCurrent");
+      const chipsEl = el("nicknameCategoryChips");
+      const countEl = el("nicknameAvailableCount");
+      const gridEl = el("nicknamePickerGrid");
+      const searchEl = el("nicknameSearchInput");
+      if (!gridEl) return;
+
+      if (currentEl) {
+        currentEl.textContent = `הכינוי הנוכחי שלך: ${userIdentity.emoji} ${userIdentity.name}`;
+      }
+
+      const available = getAvailableNicknames();
+      const categories = ["הכל", ...Array.from(new Set(available.map((item) => item.category || "כללי")))];
+      if (!categories.includes(nicknamePickerCategory)) {
+        nicknamePickerCategory = "הכל";
+      }
+
+      if (chipsEl) {
+        chipsEl.innerHTML = "";
+        categories.forEach((cat) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "nickname-cat-chip" + (cat === nicknamePickerCategory ? " active" : "");
+          btn.setAttribute("role", "tab");
+          btn.setAttribute("aria-selected", cat === nicknamePickerCategory ? "true" : "false");
+          btn.textContent = cat;
+          btn.onclick = () => {
+            nicknamePickerCategory = cat;
+            renderNicknamePickerModal();
+          };
+          chipsEl.appendChild(btn);
+        });
+      }
+
+      const query = String(searchEl?.value || "").trim().toLowerCase();
+      const filtered = available.filter((item) => {
+        if (nicknamePickerCategory !== "הכל" && (item.category || "כללי") !== nicknamePickerCategory) {
+          return false;
+        }
+        if (query && !item.name.toLowerCase().includes(query) && !(item.category || "").toLowerCase().includes(query)) {
+          return false;
+        }
+        return true;
+      });
+
+      if (countEl) {
+        countEl.textContent = `${filtered.length} כינויים פנויים מתוך ${available.length}`;
+      }
+
+      gridEl.innerHTML = "";
+      if (filtered.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "nickname-picker-empty";
+        empty.textContent = available.length === 0
+          ? "אין כרגע כינויים פנויים במאגר."
+          : "לא נמצאו כינויים פנויים התואמים לחיפוש.";
+        gridEl.appendChild(empty);
+        return;
+      }
+
+      filtered.forEach((item) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "nickname-option-btn";
+        btn.setAttribute("role", "option");
+        btn.disabled = nicknamePickerSaving;
+        btn.title = `${item.emoji} ${item.name}${item.category ? ` (${item.category})` : ""}`;
+
+        const emojiSpan = document.createElement("span");
+        emojiSpan.className = "nickname-option-emoji";
+        emojiSpan.textContent = item.emoji || "✨";
+
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "nickname-option-name";
+        nameSpan.textContent = item.name;
+
+        btn.appendChild(emojiSpan);
+        btn.appendChild(nameSpan);
+        btn.onclick = () => selectNewNickname(item);
+        gridEl.appendChild(btn);
+      });
+    }
+
+    async function selectNewNickname(item) {
+      if (nicknamePickerSaving || !item || !item.name) return;
+      const errEl = el("nicknamePickerError");
+      if (errEl) {
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+      }
+
+      const nextName = String(item.name).trim();
+      const nextEmoji = String(item.emoji || "✨").trim();
+      const nextCategory = String(item.category || "").trim();
+      const oldName = userIdentity.name;
+
+      nicknamePickerSaving = true;
+      renderNicknamePickerModal();
+
+      try {
+        if (isCloudConfigured()) {
+          const res = await fetch(`${CLOUD_API_BASE}/api/identities/change-name`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              userId: userIdentity.userId,
+              clientSecret: userIdentity.clientSecret,
+              name: nextName,
+              emoji: nextEmoji,
+              category: nextCategory,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.status === 409 || data.conflict) {
+            if (data.takenNames && typeof data.takenNames === "object") {
+              takenNamesMap = data.takenNames;
+              saveTakenNamesCache();
+            }
+            if (errEl) {
+              errEl.textContent = data.error || `הכינוי "${nextName}" נתפס ממש עכשיו. בחר כינוי פנוי אחר.`;
+              errEl.classList.remove("hidden");
+            }
+            return;
+          }
+          if (!res.ok || !data.ok) {
+            throw new Error(data.error || `שגיאת שרת (${res.status})`);
+          }
+          if (data.takenNames && typeof data.takenNames === "object") {
+            takenNamesMap = data.takenNames;
+            saveTakenNamesCache();
+          }
+        }
+
+        userIdentity = {
+          ...userIdentity,
+          name: nextName,
+          emoji: nextEmoji,
+          category: nextCategory,
+          adminAssigned: false,
+          cloudRegistered: isCloudConfigured() ? true : userIdentity.cloudRegistered,
+        };
+        if (oldName && oldName !== nextName && takenNamesMap[oldName] === userIdentity.userId) {
+          delete takenNamesMap[oldName];
+        }
+        takenNamesMap[nextName] = userIdentity.userId;
+        saveTakenNamesCache();
+        saveUserIdentity();
+        if (!el("syncModal")?.classList.contains("hidden")) {
+          renderSyncModal();
+        }
+        closeNicknamePickerModal();
+        showToast(`✅ הכינוי שלך עודכן ל־${nextEmoji} ${nextName}`);
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = `לא ניתן לשנות כינוי כרגע: ${err?.message || "שגיאת רשת"}`;
+          errEl.classList.remove("hidden");
+        }
+      } finally {
+        nicknamePickerSaving = false;
+        if (!el("nicknamePickerModal")?.classList.contains("hidden")) {
+          renderNicknamePickerModal();
+        }
+      }
+    }
+
+    async function openNicknamePickerModal() {
+      const modal = el("nicknamePickerModal");
+      if (!modal) return;
+      const errEl = el("nicknamePickerError");
+      if (errEl) {
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+      }
+      const searchEl = el("nicknameSearchInput");
+      if (searchEl) searchEl.value = "";
+      nicknamePickerCategory = "הכל";
+      modal.classList.remove("hidden");
+      renderNicknamePickerModal();
+
+      if (isCloudConfigured()) {
+        try {
+          const res = await fetch(`${CLOUD_API_BASE}/api/identities/taken`, { cache: "no-store" });
+          if (res.ok) {
+            const data = await res.json().catch(() => null);
+            if (data && data.ok) {
+              if (data.takenNames && typeof data.takenNames === "object") {
+                takenNamesMap = data.takenNames;
+                saveTakenNamesCache();
+              }
+              if (Array.isArray(data.customIdentities)) {
+                customIdentitiesList = data.customIdentities;
+                saveCustomIdentitiesCache();
+              }
+              if (!modal.classList.contains("hidden")) {
+                renderNicknamePickerModal();
+              }
+            }
+          }
+        } catch {}
+      }
+    }
+
+    el("btnCloseNicknamePicker")?.addEventListener("click", closeNicknamePickerModal);
+    el("nicknamePickerModal")?.addEventListener("click", (e) => {
+      if (e.target === el("nicknamePickerModal")) closeNicknamePickerModal();
+    });
+    el("nicknameSearchInput")?.addEventListener("input", renderNicknamePickerModal);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !el("nicknamePickerModal")?.classList.contains("hidden")) {
+        closeNicknamePickerModal();
+      }
+    });
+
     let pillLongPressTimer = null;
     let pillLongPressTriggered = false;
     const identityPillEl = el("userIdentityPill");
@@ -11045,7 +11276,6 @@
         clearTimeout(pillLongPressTimer);
         pillLongPressTimer = setTimeout(() => {
           pillLongPressTriggered = true;
-          pillClickTimestamps = [];
           openAdminEntry();
         }, 1200);
       });
@@ -11059,16 +11289,14 @@
           pillLongPressTriggered = false;
           return;
         }
-        const now = Date.now();
-        pillClickTimestamps = pillClickTimestamps.filter((ts) => now - ts < 2000);
-        pillClickTimestamps.push(now);
-        if (pillClickTimestamps.length >= 5) {
-          pillClickTimestamps = [];
-          openAdminEntry();
-          return;
-        }
-        showToast(`🔒 הכינוי שלך: ${userIdentity.emoji} ${userIdentity.name} · לחץ על כפתור הסנכרון למעבר בין מכשירים`);
+        openNicknamePickerModal();
       };
+      identityPillEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openNicknamePickerModal();
+        }
+      });
     }
 
     // Flashcard
