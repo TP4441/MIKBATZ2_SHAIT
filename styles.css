@@ -337,36 +337,6 @@ body.topbar-hidden.exam-focus-mode .topbar-restore-btn:hover {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
 }
 
-.nickname-category-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.nickname-cat-chip {
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface-2, var(--bg));
-  color: var(--text-muted, var(--muted));
-  font-family: inherit;
-  font-size: 0.78rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
-}
-
-.nickname-cat-chip:hover {
-  border-color: var(--primary);
-  color: var(--text);
-}
-
-.nickname-cat-chip.active {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: #fff;
-}
-
 .nickname-picker-meta {
   display: flex;
   align-items: center;

@@ -11035,7 +11035,6 @@
     });
 
     // Nickname Picker Modal & discrete admin entry (1.2s long-press on identity pill)
-    let nicknamePickerCategory = "הכל";
     let nicknamePickerSaving = false;
 
     function getAvailableNicknames() {
@@ -11055,7 +11054,6 @@
 
     function renderNicknamePickerModal() {
       const currentEl = el("nicknamePickerCurrent");
-      const chipsEl = el("nicknameCategoryChips");
       const countEl = el("nicknameAvailableCount");
       const gridEl = el("nicknamePickerGrid");
       const searchEl = el("nicknameSearchInput");
@@ -11066,34 +11064,9 @@
       }
 
       const available = getAvailableNicknames();
-      const categories = ["הכל", ...Array.from(new Set(available.map((item) => item.category || "כללי")))];
-      if (!categories.includes(nicknamePickerCategory)) {
-        nicknamePickerCategory = "הכל";
-      }
-
-      if (chipsEl) {
-        chipsEl.innerHTML = "";
-        categories.forEach((cat) => {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "nickname-cat-chip" + (cat === nicknamePickerCategory ? " active" : "");
-          btn.setAttribute("role", "tab");
-          btn.setAttribute("aria-selected", cat === nicknamePickerCategory ? "true" : "false");
-          btn.textContent = cat;
-          btn.onclick = () => {
-            nicknamePickerCategory = cat;
-            renderNicknamePickerModal();
-          };
-          chipsEl.appendChild(btn);
-        });
-      }
-
       const query = String(searchEl?.value || "").trim().toLowerCase();
       const filtered = available.filter((item) => {
-        if (nicknamePickerCategory !== "הכל" && (item.category || "כללי") !== nicknamePickerCategory) {
-          return false;
-        }
-        if (query && !item.name.toLowerCase().includes(query) && !(item.category || "").toLowerCase().includes(query)) {
+        if (query && !item.name.toLowerCase().includes(query)) {
           return false;
         }
         return true;
@@ -11120,7 +11093,7 @@
         btn.className = "nickname-option-btn";
         btn.setAttribute("role", "option");
         btn.disabled = nicknamePickerSaving;
-        btn.title = `${item.emoji} ${item.name}${item.category ? ` (${item.category})` : ""}`;
+        btn.title = `${item.emoji} ${item.name}`;
 
         const emojiSpan = document.createElement("span");
         emojiSpan.className = "nickname-option-emoji";
@@ -11229,7 +11202,6 @@
       }
       const searchEl = el("nicknameSearchInput");
       if (searchEl) searchEl.value = "";
-      nicknamePickerCategory = "הכל";
       modal.classList.remove("hidden");
       renderNicknamePickerModal();
 
