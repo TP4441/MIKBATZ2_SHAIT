@@ -5576,7 +5576,7 @@
     const struckSet = currentMode === "drill"
       ? (drillSessionStruck.get(q.id) || new Set())
       : new Set(progress.struck[q.id] || []);
-    const order = getOptionOrder(q, shuffleOptions);
+    const order = getOptionOrder(q);
     const hasAppeal = q.correct.length > 1 || q.allAccepted;
 
     const card = document.createElement("article");
