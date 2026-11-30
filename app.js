@@ -11403,7 +11403,7 @@
       renderNicknamePickerModal();
 
       try {
-        if (isCloudConfigured()) {
+        if (isCloudApiConfigured()) {
           const res = await fetch(`${CLOUD_API_BASE}/api/identities/change-name`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -11442,7 +11442,7 @@
           emoji: nextEmoji,
           category: nextCategory,
           adminAssigned: false,
-          cloudRegistered: isCloudConfigured() ? true : userIdentity.cloudRegistered,
+          cloudRegistered: isCloudApiConfigured() ? true : userIdentity.cloudRegistered,
         };
         if (oldName && oldName !== nextName && takenNamesMap[oldName] === userIdentity.userId) {
           delete takenNamesMap[oldName];
@@ -11481,7 +11481,7 @@
       modal.classList.remove("hidden");
       renderNicknamePickerModal();
 
-      if (isCloudConfigured()) {
+      if (isCloudApiConfigured()) {
         try {
           const res = await fetch(`${CLOUD_API_BASE}/api/identities/taken`, { cache: "no-store" });
           if (res.ok) {
