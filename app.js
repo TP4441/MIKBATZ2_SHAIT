@@ -317,6 +317,8 @@
   const EXAMS = (DATA.exams || []).map((ex) => ({ ...ex }));
   let QUESTIONS = [];
   let Q_MAP = new Map();
+  let recallIndex = new Map();
+  let recallView = null;
 
   // State
   let serverOnline = false;
@@ -1428,6 +1430,7 @@
       if (!simState.active) initExamSetup();
       updateDrillBadge();
       renderCurrentView();
+      if (recallView && el("recallDialog").open) renderRecallVariants(recallView.questionId);
     }
   }
 
@@ -5357,6 +5360,214 @@
       : "הצג שאלות ברצף (גלילה) במקום אחת אחת";
   }
 
+  function getAvailableRecallVariants(questionId) {
+    return window.ExamRecallGroups?.getRecallVariants(questionId, recallIndex, Q_MAP) || [];
+  }
+
+  function updateRecallBadge(button, questionId) {
+    button.dataset.recallQuestionId = questionId;
+    const count = getAvailableRecallVariants(questionId).length;
+    button.hidden = count === 0;
+    button.querySelector(".recall-count").textContent = count;
+    const label = count === 1 ? "שאלה משוחזרת, גרסה נוספת אחת" : `שאלה משוחזרת, ${count} גרסאות נוספות`;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  }
+
+  function createRecallBadge(questionId) {
+    const button = el("questionRecallBadge").cloneNode(true);
+    button.removeAttribute("id");
+    updateRecallBadge(button, questionId);
+    return button;
+  }
+
+  function renderRecallVariantCard(question) {
+    const card = document.createElement("article");
+    card.className = "recall-variant";
+    card.dataset.questionId = question.id;
+
+    const heading = document.createElement("h3");
+    heading.textContent = `${question.exam} · שאלה ${question.num}`;
+    const stem = document.createElement("p");
+    stem.className = "recall-stem";
+    stem.textContent = question.stem;
+    card.append(heading, stem);
+
+    if (question.images.length) {
+      const images = document.createElement("div");
+      images.className = "recall-images";
+      question.images.forEach((src, index) => {
+        const image = document.createElement("img");
+        image.src = src;
+        image.alt = `תמונה ${index + 1} לשאלה ${question.num}`;
+        image.loading = "lazy";
+        images.append(image);
+      });
+      card.append(images);
+    }
+
+    const options = document.createElement("ul");
+    options.className = "recall-options";
+    options.setAttribute("role", "list");
+    const correctOptions = [];
+    question.options.forEach((option, index) => {
+      const item = document.createElement("li");
+      item.className = "recall-option";
+      const letter = document.createElement("b");
+      letter.textContent = `${HEBREW_LETTERS[index] || option.letter || index + 1}.`;
+      const text = document.createElement("span");
+      text.textContent = option.text;
+      item.append(letter, text);
+      if (!question.allAccepted && question.correct.includes(index)) {
+        const label = document.createElement("span");
+        label.className = "recall-correct-label";
+        label.textContent = "✓ תשובה נכונה";
+        label.hidden = true;
+        item.append(label);
+        correctOptions.push({ item, label });
+      }
+      options.append(item);
+    });
+    card.append(options);
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "btn-secondary recall-reveal";
+    const answer = document.createElement("div");
+    answer.id = `recallAnswer-${question.id}`;
+    answer.className = "recall-answer";
+    answer.hidden = true;
+    toggle.setAttribute("aria-controls", answer.id);
+
+    const solution = document.createElement("p");
+    const correctLetters = question.correct.map((index) => HEBREW_LETTERS[index] || question.options[index]?.letter || index + 1);
+    solution.textContent = question.allAccepted
+      ? "כל התשובות התקבלו בשאלה זו."
+      : `${correctLetters.length === 1 ? "תשובה נכונה" : "תשובות נכונות"} · ${correctLetters.join(", ")}`;
+    answer.append(solution);
+    for (const note of [question.appealNote, question.topic, question.explanation]) {
+      if (!note) continue;
+      const paragraph = document.createElement("p");
+      paragraph.textContent = note;
+      answer.append(paragraph);
+    }
+
+    function setRevealed(revealed) {
+      answer.hidden = !revealed;
+      toggle.setAttribute("aria-expanded", String(revealed));
+      toggle.textContent = revealed ? "הסתר תשובה" : "הצג תשובה";
+      for (const { item, label } of correctOptions) {
+        item.classList.toggle("is-correct", revealed);
+        label.hidden = !revealed;
+      }
+    }
+
+    toggle.addEventListener("click", () => setRevealed(answer.hidden));
+    setRevealed(false);
+    card.append(toggle, answer);
+    return card;
+  }
+
+  function renderRecallVariants(questionId) {
+    const variants = getAvailableRecallVariants(questionId);
+    if (!variants.length) {
+      closeRecallDialog();
+      return false;
+    }
+
+    const source = Q_MAP.get(questionId);
+    el("recallSource").textContent = `השאלה שלך · ${source.exam} · שאלה ${source.num}`;
+    const list = el("recallVariants");
+    const scrollTop = list.scrollTop;
+    const focused = document.activeElement;
+    const focusedVariantId = focused?.closest(".recall-variant")?.dataset.questionId;
+    const cards = variants.map((question) => {
+      const snapshot = JSON.stringify([
+        question.exam, question.num, question.stem, question.images, question.options,
+        question.correct, question.allAccepted, question.appealNote, question.topic, question.explanation,
+      ]);
+      const previous = recallView.cards.get(question.id);
+      if (previous?.snapshot === snapshot) return previous;
+      return { snapshot, card: renderRecallVariantCard(question) };
+    });
+    recallView.cards = new Map(cards.map((entry) => [entry.card.dataset.questionId, entry]));
+    list.replaceChildren(...cards.map((entry) => entry.card));
+    if (focusedVariantId) {
+      const replacement = recallView.cards.get(focusedVariantId)?.card.querySelector(".recall-reveal");
+      (replacement || el("btnCloseRecall")).focus({ preventScroll: true });
+    }
+    list.scrollTop = scrollTop;
+    return true;
+  }
+
+  function openRecallDialog(questionId, trigger) {
+    const dialog = el("recallDialog");
+    if (dialog.open || el("submissionDialog").open || isAnyBlockingModalOpen()) return;
+    if (currentMode === "exam" && simState.active) return;
+
+    recallView = { questionId, trigger, cards: new Map() };
+    if (!renderRecallVariants(questionId)) return;
+
+    dialog.showModal();
+    el("recallVariants").scrollTop = 0;
+    el("btnCloseRecall").focus({ preventScroll: true });
+  }
+
+  function closeRecallDialog() {
+    const dialog = el("recallDialog");
+    if (dialog.open) dialog.close();
+    else recallView = null;
+  }
+
+  function initRecallDialog() {
+    const dialog = el("recallDialog");
+    el("btnCloseRecall").addEventListener("click", closeRecallDialog);
+    // Keep the drawing board's document-level shortcuts behind the modal.
+    dialog.addEventListener("keydown", (event) => event.stopPropagation());
+    dialog.addEventListener("close", () => {
+      if (dialog.open || !recallView) return;
+      const { questionId, trigger } = recallView;
+      recallView = null;
+      el("recallVariants").replaceChildren();
+      const matchingBadges = Array.from(document.querySelectorAll("[data-recall-question-id]"))
+        .filter((badge) => badge.dataset.recallQuestionId === questionId);
+      const focusTarget = [trigger, ...matchingBadges].find((badge) =>
+        badge.dataset.recallQuestionId === questionId && badge.getClientRects().length
+      );
+      if (focusTarget) {
+        focusTarget.focus({ preventScroll: true });
+      } else {
+        const fallback = matchingBadges.map((badge) => badge.closest(".q-meta"))
+          .find((header) => header?.getClientRects().length) ||
+          [el("simReviewQuestionMount"), el("questionCard"), el("practiceContinuousList"), el("emptyState")]
+            .find((section) => section?.getClientRects().length);
+        if (fallback) {
+          fallback.tabIndex = -1;
+          fallback.focus({ preventScroll: true });
+        }
+      }
+      maybeShowPendingSiteAnnouncement();
+    });
+
+    document.addEventListener("click", (event) => {
+      const trigger = event.target.closest(".recall-badge");
+      if (trigger && !trigger.hidden) openRecallDialog(trigger.dataset.recallQuestionId, trigger);
+    });
+
+    if (!window.ExamRecallGroups) return;
+    fetch("Cluster-2-Recall-Groups.json")
+      .then((response) => response.ok ? response.json() : null)
+      .then((payload) => {
+        recallIndex = window.ExamRecallGroups.buildRecallIndex(payload, RAW_Q_MAP);
+        document.querySelectorAll("[data-recall-question-id]").forEach((button) => {
+          updateRecallBadge(button, button.dataset.recallQuestionId);
+        });
+      })
+      .catch(() => {
+        // An unavailable recall map leaves regular question rendering available.
+      });
+  }
+
   function buildPracticeContinuousCard(q, idx) {
     const att = currentMode === "drill"
       ? (drillSessionAttempts.get(q.id) || null)
@@ -5409,6 +5620,8 @@
         <button type="button" class="btn-ghost btn-sm" data-act="openSingle">💬 פתח בתצוגה מלאה (הערות / לוח)</button>
       </div>
     `;
+
+    card.querySelector(".q-meta").append(createRecallBadge(q.id));
 
     card.querySelector('[data-act="star"]').onclick = () => {
       toggleQuestionFlag(q.id, "star");
@@ -5627,6 +5840,11 @@
       ? (drillSessionStruck.get(q.id) || new Set())
       : new Set(progress.struck[q.id] || []);
     flashcardRevealed = false;
+
+    const recallBadge = el("questionRecallBadge");
+    recallBadge.hidden = true;
+    delete recallBadge.dataset.recallQuestionId;
+    if (currentMode === "practice" || currentMode === "drill") updateRecallBadge(recallBadge, q.id);
 
     const examBadge = el("qExamBadge");
     examBadge.textContent = `${q.exam} · שאלה ${q.num}`;
@@ -8407,6 +8625,7 @@
       },
     });
     renderSimReviewNotesSection(false);
+    mount.querySelector(".q-meta").append(createRecallBadge(q.id));
     el("btnSimReviewOpenInPractice").onclick = () => openQuestionInPractice(q.id);
 
     el("simReviewPrevBtn").onclick = () => {
@@ -11698,7 +11917,7 @@
 
     // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
-      if (el("submissionDialog").open) return;
+      if (el("submissionDialog").open || el("recallDialog").open) return;
       if (tourState.active) {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -15484,6 +15703,7 @@
   }
 
   function isAnyBlockingModalOpen() {
+    if (el("recallDialog")?.open) return true;
     const modalIds = [
       "syncModal",
       "exportModal",
@@ -15858,6 +16078,7 @@
   initTheme();
   initTopbarVisibility();
   initLightbox();
+  initRecallDialog();
   updateIdentityUI();
   updateSyncStatusUI();
   renderFilterChips();
