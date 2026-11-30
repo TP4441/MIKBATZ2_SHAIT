@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="robots" content="noindex, nofollow" />
-  <meta name="theme-color" content="#4C1D95" />
+  <meta name="theme-color" content="#C49BF8" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="מבחנים מקבץ 2" />
@@ -34,8 +34,18 @@
         </div>
 
         <div class="topbar-utils">
-          <div class="identity-pill-static" id="userIdentityPill" title="הכינוי הקבוע שלך במכשיר זה (אינו ניתן לשינוי)">
+          <div
+            class="identity-pill-static"
+            id="userIdentityPill"
+            role="button"
+            tabindex="0"
+            title="הכינוי שלך — לחץ לבחירת כינוי אחר"
+            aria-label="הכינוי שלך — לחץ לבחירת כינוי אחר"
+          >
             <span id="userIdentityBadge">🍎 תפוח</span>
+            <svg class="identity-pill-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
           </div>
           <div class="online-users-wrap" id="onlineUsersWrap">
             <button
@@ -1783,6 +1793,36 @@
           <button type="button" class="btn-secondary" id="btnAdminCancelRename">ביטול</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Nickname Picker Modal -->
+  <div class="modal-overlay hidden" id="nicknamePickerModal" role="dialog" aria-modal="true" aria-labelledby="nicknamePickerTitle">
+    <div class="modal-box card nickname-picker-box">
+      <div class="modal-header">
+        <div>
+          <h2 id="nicknamePickerTitle">✏️ בחירת כינוי</h2>
+          <p class="muted nickname-picker-subtitle" id="nicknamePickerCurrent">הכינוי הנוכחי שלך: —</p>
+        </div>
+        <button type="button" class="icon-btn icon-only" id="btnCloseNicknamePicker" aria-label="סגור חלון">
+          <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="nickname-picker-controls">
+        <input
+          type="search"
+          id="nicknameSearchInput"
+          class="nickname-search-input"
+          placeholder="חיפוש כינוי פנוי..."
+          autocomplete="off"
+        />
+        <div class="nickname-category-chips" id="nicknameCategoryChips" role="tablist" aria-label="סינון לפי קטגוריה"></div>
+      </div>
+      <div class="nickname-picker-meta">
+        <span class="muted tabular-text" id="nicknameAvailableCount">טוען כינויים פנויים...</span>
+      </div>
+      <div class="admin-form-error hidden" id="nicknamePickerError" role="alert"></div>
+      <div class="nickname-picker-grid" id="nicknamePickerGrid" role="listbox" aria-label="רשימת כינויים פנויים"></div>
     </div>
   </div>
 
