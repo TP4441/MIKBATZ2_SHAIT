@@ -1,0 +1,19 @@
+name = "mikbatz2-api"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mikbatz2-db"
+database_id = "cdb84971-6667-4879-bac6-9e6e27146b97"
+
+[[r2_buckets]]
+binding = "NOTE_IMAGES"
+bucket_name = "mikbatz2-note-images"
+
+[vars]
+R2_PUBLIC_BASE_URL = "https://pub-5c4593d2ad784ef596c9424e96b14fe0.r2.dev"
+
+# Secret required in production (set via: npx wrangler secret put ADMIN_PASSWORD)
+# For local development, create worker/.dev.vars with:
+# ADMIN_PASSWORD=your_local_password
