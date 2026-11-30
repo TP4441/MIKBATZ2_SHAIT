@@ -5513,10 +5513,39 @@
     el("btnCloseRecall").focus({ preventScroll: true });
   }
 
+  function restoreRecallFocus() {
+    if (el("recallDialog").open || !recallView) return;
+    const { questionId, trigger } = recallView;
+    recallView = null;
+    el("recallVariants").replaceChildren();
+    const matchingBadges = Array.from(document.querySelectorAll("[data-recall-question-id]"))
+      .filter((badge) => badge.dataset.recallQuestionId === questionId);
+    const focusTarget = [trigger, ...matchingBadges].find((badge) =>
+      badge.dataset.recallQuestionId === questionId && badge.getClientRects().length
+    );
+    if (focusTarget) {
+      focusTarget.focus({ preventScroll: true });
+    } else {
+      const fallback = matchingBadges.map((badge) => badge.closest(".q-meta"))
+        .find((header) => header?.getClientRects().length) ||
+        [el("simReviewQuestionMount"), el("questionCard"), el("practiceContinuousList"), el("emptyState")]
+          .find((section) => section?.getClientRects().length);
+      if (fallback) {
+        fallback.tabIndex = -1;
+        fallback.focus({ preventScroll: true });
+      }
+    }
+    maybeShowPendingSiteAnnouncement();
+  }
+
   function closeRecallDialog() {
     const dialog = el("recallDialog");
-    if (dialog.open) dialog.close();
-    else recallView = null;
+    if (dialog.open) {
+      dialog.close();
+      restoreRecallFocus();
+    } else {
+      recallView = null;
+    }
   }
 
   function initRecallDialog() {
@@ -5524,30 +5553,11 @@
     el("btnCloseRecall").addEventListener("click", closeRecallDialog);
     // Keep the drawing board's document-level shortcuts behind the modal.
     dialog.addEventListener("keydown", (event) => event.stopPropagation());
-    dialog.addEventListener("close", () => {
-      if (dialog.open || !recallView) return;
-      const { questionId, trigger } = recallView;
-      recallView = null;
-      el("recallVariants").replaceChildren();
-      const matchingBadges = Array.from(document.querySelectorAll("[data-recall-question-id]"))
-        .filter((badge) => badge.dataset.recallQuestionId === questionId);
-      const focusTarget = [trigger, ...matchingBadges].find((badge) =>
-        badge.dataset.recallQuestionId === questionId && badge.getClientRects().length
-      );
-      if (focusTarget) {
-        focusTarget.focus({ preventScroll: true });
-      } else {
-        const fallback = matchingBadges.map((badge) => badge.closest(".q-meta"))
-          .find((header) => header?.getClientRects().length) ||
-          [el("simReviewQuestionMount"), el("questionCard"), el("practiceContinuousList"), el("emptyState")]
-            .find((section) => section?.getClientRects().length);
-        if (fallback) {
-          fallback.tabIndex = -1;
-          fallback.focus({ preventScroll: true });
-        }
-      }
-      maybeShowPendingSiteAnnouncement();
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeRecallDialog();
     });
+    dialog.addEventListener("close", restoreRecallFocus);
 
     document.addEventListener("click", (event) => {
       const trigger = event.target.closest(".recall-badge");
