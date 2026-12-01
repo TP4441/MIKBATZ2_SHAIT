@@ -1441,6 +1441,78 @@
     return Boolean(q && (q.isPractice || q.kind === "practice" || q.exam === PRACTICE_EXAM_NAME));
   }
 
+  const DIFFICULTY_META = {
+    "קל": { key: "easy", label: "קל", level: 1 },
+    "בינוני": { key: "medium", label: "בינוני", level: 2 },
+    "קשה": { key: "hard", label: "קשה", level: 3 },
+    "מאתגר": { key: "challenging", label: "מאתגר", level: 4 },
+  };
+
+  function getDifficultyMeta(raw) {
+    const val = raw && typeof raw === "object"
+      ? (raw.difficulty !== undefined ? raw.difficulty : raw.level)
+      : raw;
+    let norm = "";
+    if (window.CustomQuestions && typeof window.CustomQuestions.normalizeDifficulty === "function") {
+      norm = window.CustomQuestions.normalizeDifficulty(val);
+    } else if (val !== null && val !== undefined) {
+      const s = String(val).trim().toLowerCase().replace(/[\s_-]+/g, " ");
+      if (s === "קל" || s === "קלה" || s === "easy" || s === "1" || s === "בסיסי" || s === "בסיסית") norm = "קל";
+      else if (s === "בינוני" || s === "בינונית" || s === "medium" || s === "med" || s === "moderate" || s === "2") norm = "בינוני";
+      else if (s === "קשה" || s === "hard" || s === "difficult" || s === "3") norm = "קשה";
+      else if (s === "מאתגר" || s === "מאתגרת" || s === "challenging" || s === "challenge" || s === "very hard" || s === "expert" || s === "4") norm = "מאתגר";
+    }
+    return norm ? (DIFFICULTY_META[norm] || null) : null;
+  }
+
+  function renderDifficultyIconSvg(level) {
+    const bars = [
+      { x: 1, y: 9, h: 4 },
+      { x: 5, y: 6.5, h: 6.5 },
+      { x: 9, y: 4, h: 9 },
+      { x: 13, y: 1.5, h: 11.5 },
+    ];
+    const rects = bars
+      .map((b, i) => `<rect x="${b.x}" y="${b.y}" width="2.4" height="${b.h}" rx="0.9" fill="currentColor"${i < level ? "" : ' opacity="0.22"'}/>`)
+      .join("");
+    return `<svg class="diff-bars-ico" viewBox="0 0 16 14" aria-hidden="true" focusable="false">${rects}</svg>`;
+  }
+
+  function renderDifficultyBadgeHtml(qOrDifficulty) {
+    const meta = getDifficultyMeta(qOrDifficulty);
+    if (!meta) return "";
+    return `<span class="q-badge difficulty-badge diff-${meta.key}" title="רמת קושי: ${meta.label}" aria-label="רמת קושי: ${meta.label}">${renderDifficultyIconSvg(meta.level)}<span>${meta.label}</span></span>`;
+  }
+
+  function updateDifficultyBadgeElement(badgeEl, qOrDifficulty) {
+    if (!badgeEl) return;
+    const meta = getDifficultyMeta(qOrDifficulty);
+    badgeEl.classList.remove("diff-easy", "diff-medium", "diff-hard", "diff-challenging");
+    if (!meta) {
+      badgeEl.classList.add("hidden");
+      badgeEl.innerHTML = "";
+      badgeEl.removeAttribute("title");
+      badgeEl.removeAttribute("aria-label");
+      return;
+    }
+    badgeEl.classList.add(`diff-${meta.key}`);
+    badgeEl.classList.remove("hidden");
+    badgeEl.title = `רמת קושי: ${meta.label}`;
+    badgeEl.setAttribute("aria-label", `רמת קושי: ${meta.label}`);
+    badgeEl.innerHTML = `${renderDifficultyIconSvg(meta.level)}<span>${meta.label}</span>`;
+  }
+
+  function createDifficultyBadgeNode(qOrDifficulty) {
+    const meta = getDifficultyMeta(qOrDifficulty);
+    if (!meta) return null;
+    const span = document.createElement("span");
+    span.className = `q-badge difficulty-badge diff-${meta.key}`;
+    span.title = `רמת קושי: ${meta.label}`;
+    span.setAttribute("aria-label", `רמת קושי: ${meta.label}`);
+    span.innerHTML = `${renderDifficultyIconSvg(meta.level)}<span>${meta.label}</span>`;
+    return span;
+  }
+
   function matchesSourceFilter(q, source) {
     if (!source || source === "all") return true;
     const prac = isPracticeQuestion(q);
@@ -5920,7 +5992,8 @@
       <div class="q-header">
         <div class="q-meta">
           <span class="q-badge exam-badge">${idx + 1}. ${escapeHtml(q.exam)} · שאלה ${q.num}</span>
-          <span class="q-badge subject-badge${q.exam === PRACTICE_EXAM_NAME ? " practice-badge" : ""}">${escapeHtml(formatSubject(getSubject(q)))}</span>
+          <span class="q-badge subject-badge${isPracticeQuestion(q) ? " practice-badge" : ""}">${escapeHtml(formatSubject(getSubject(q)))}</span>
+          ${renderDifficultyBadgeHtml(q)}
           ${hasAppeal ? `<span class="q-badge appeal-badge">⚖️ שאלת ערעור</span>` : ""}
           ${pdfHref ? `<a class="pdf-link" href="${pdfHref}" target="_blank" rel="noopener">${pdfLabel}</a>` : ""}
         </div>
@@ -6177,6 +6250,7 @@
     examBadge.textContent = isPracQ ? `🎯 ${q.exam} · שאלה ${q.num}` : `${q.exam} · שאלה ${q.num}`;
     examBadge.classList.toggle("practice-badge", isPracQ);
     el("qSubjectBadge").textContent = formatSubject(getSubject(q));
+    updateDifficultyBadgeElement(el("qDifficultyBadge"), q);
     const contribBadge = el("qContributorBadge");
     if (contribBadge) {
       if (q.isCustom && q.submittedBy && q.submittedBy.name) {
@@ -7747,7 +7821,8 @@
       <div class="q-header">
         <div class="q-meta">
           <span class="q-badge exam-badge">שאלה ${idx + 1} מתוך ${simState.questions.length}</span>
-          <span class="q-badge subject-badge${q.exam === PRACTICE_EXAM_NAME ? " practice-badge" : ""}">${escapeHtml(formatSubject(getSubject(q)))} · ${escapeHtml(q.exam)}</span>
+          <span class="q-badge subject-badge${isPracticeQuestion(q) ? " practice-badge" : ""}">${escapeHtml(formatSubject(getSubject(q)))} · ${escapeHtml(q.exam)}</span>
+          ${renderDifficultyBadgeHtml(q)}
         </div>
         <div class="q-flags">
           <button type="button" class="flag-btn ${isUnsure ? "active" : ""}" data-act="unsure" title="ניחשתי / התלבטתי — לחזור אחר כך" aria-label="סמן התלבטות" aria-pressed="${isUnsure ? "true" : "false"}">🤔 התלבטתי</button>
@@ -7883,7 +7958,8 @@
         <div class="q-header">
           <div class="q-meta">
             <span class="q-badge exam-badge">שאלה ${simState.currentIndex + 1} מתוך ${simState.questions.length}</span>
-            <span class="q-badge subject-badge${q.exam === PRACTICE_EXAM_NAME ? " practice-badge" : ""}">${escapeHtml(formatSubject(getSubject(q)))} · ${escapeHtml(q.exam)}</span>
+            <span class="q-badge subject-badge${isPracticeQuestion(q) ? " practice-badge" : ""}">${escapeHtml(formatSubject(getSubject(q)))} · ${escapeHtml(q.exam)}</span>
+            ${renderDifficultyBadgeHtml(q)}
           </div>
           <div class="q-flags">
             <button type="button" class="flag-btn drawboard-toggle-btn" id="simDrawBoardBtn" title="לוח ציור אישי לצד השאלה (D)" aria-label="פתח או סגור לוח ציור אישי" aria-pressed="false">
@@ -8911,7 +8987,8 @@
         <div class="q-header">
           <div class="q-meta">
             <span class="q-badge exam-badge">שאלה ${item.simNum} מתוך ${totalInExam} במבחן</span>
-            <span class="q-badge subject-badge${q.exam === PRACTICE_EXAM_NAME ? " practice-badge" : ""}">${escapeHtml(formatSubject(item.subject))} · ${escapeHtml(q.exam)} · #${q.num}</span>
+            <span class="q-badge subject-badge${isPracticeQuestion(q) ? " practice-badge" : ""}">${escapeHtml(formatSubject(item.subject))} · ${escapeHtml(q.exam)} · #${q.num}</span>
+            ${renderDifficultyBadgeHtml(q)}
             ${outcomeBadge}
             ${appealBadgeHtml}
             ${pdfHtml}
@@ -10244,6 +10321,9 @@
     subjBadge.className = "q-badge subject-badge";
     subjBadge.textContent = formatSubject(getWisdomSubject(q));
     metaRow.appendChild(subjBadge);
+
+    const diffBadge = createDifficultyBadgeNode(q);
+    if (diffBadge) metaRow.appendChild(diffBadge);
 
     if ((Array.isArray(q.correct) && q.correct.length > 1) || q.allAccepted) {
       const appealBadge = document.createElement("span");
@@ -17004,6 +17084,7 @@
   function resetContribSingleForm() {
     if (el("contribSingleStem")) el("contribSingleStem").value = "";
     if (el("contribSingleExplanation")) el("contribSingleExplanation").value = "";
+    if (el("contribSingleDifficulty")) el("contribSingleDifficulty").value = "";
     contribSingleOptions = [
       { text: "", correct: true },
       { text: "", correct: false },
@@ -17060,6 +17141,7 @@
     const examName = (el("contribSingleExamName")?.value || "").trim() || (kind === "practice" ? "שאלות תרגול" : "");
     const subject = (el("contribSingleSubject")?.value || "").trim();
     const topic = readTopicValue(el("contribSingleTopicSelect"), el("contribSingleTopicCustom"));
+    const difficulty = (el("contribSingleDifficulty")?.value || "").trim();
     const stem = (el("contribSingleStem")?.value || "").trim();
     const explanation = (el("contribSingleExplanation")?.value || "").trim();
 
@@ -17118,6 +17200,7 @@
           examName,
           subject,
           topic,
+          difficulty,
           stem,
           options: cleanOpts,
           correct,
@@ -17164,6 +17247,7 @@
       examName: (el("contribBulkExamName")?.value || "").trim() || (contribBulkKind === "practice" ? "שאלות תרגול" : ""),
       subject: (el("contribBulkSubject")?.value || "").trim(),
       topic: readTopicValue(el("contribBulkTopicSelect"), el("contribBulkTopicCustom")),
+      difficulty: (el("contribBulkDifficulty")?.value || "").trim(),
     };
 
     const parsed = window.CustomQuestions.parseBulkQuestions(raw, defaults);
@@ -17210,6 +17294,7 @@
             <span class="q-badge${item.kind === "practice" ? " practice-badge" : ""}">${escapeHtml(kindBadge)}</span>
             ${item.subject ? `<span class="q-badge subject-badge">${escapeHtml(formatSubject(item.subject))}</span>` : ""}
             ${item.topic ? `<span class="q-badge contrib-topic-pill">📌 ${escapeHtml(item.topic)}</span>` : ""}
+            ${renderDifficultyBadgeHtml(item)}
             <span class="muted tabular-text">#${idx + 1} · ${item.options.length} מסיחים · תשובה: ${escapeHtml(correctLetters || "—")}</span>
           </div>
           <button type="button" class="btn-ghost btn-sm" data-remove-bulk-idx="${idx}" title="הסר שאלה זו מהמקבץ">✕</button>
@@ -17302,6 +17387,7 @@
             <span class="q-badge${item.kind === "practice" ? " practice-badge" : ""}">${escapeHtml(kindLabel)}</span>
             <span class="q-badge subject-badge">${escapeHtml(formatSubject(item.subject))}</span>
             ${item.topic ? `<span class="q-badge contrib-topic-pill">📌 ${escapeHtml(item.topic)}</span>` : ""}
+            ${renderDifficultyBadgeHtml(item)}
           </div>
           ${item.status === "pending" ? `<button type="button" class="btn-ghost btn-sm" data-withdraw-cq="${escapeHtml(item.id)}">🗑️ בטל הגשה</button>` : ""}
         </div>
@@ -17455,7 +17541,7 @@
     const filtered = adminCustomQuestionsCache.filter((item) => {
       if (adminCustomQuestionsFilter !== "all" && item.status !== adminCustomQuestionsFilter) return false;
       if (term) {
-        const hay = `${item.stem} ${item.subject} ${item.topic} ${item.examName} ${item.submittedBy?.name || ""} ${item.explanation}`.toLowerCase();
+        const hay = `${item.stem} ${item.subject} ${item.topic} ${item.difficulty || ""} ${item.examName} ${item.submittedBy?.name || ""} ${item.explanation}`.toLowerCase();
         if (!hay.includes(term)) return false;
       }
       return true;
@@ -17490,6 +17576,7 @@
             <span class="q-badge${item.kind === "practice" ? " practice-badge" : ""}">${escapeHtml(kindLabel)}</span>
             <span class="q-badge subject-badge">${escapeHtml(formatSubject(item.subject))}</span>
             ${item.topic ? `<span class="q-badge contrib-topic-pill">📌 ${escapeHtml(item.topic)}</span>` : ""}
+            ${renderDifficultyBadgeHtml(item)}
             <span class="muted">מאת: ${escapeHtml(submitterStr)}</span>
           </div>
           <div class="admin-cq-actions">
@@ -17607,6 +17694,7 @@
     if (el("adminCQKind")) el("adminCQKind").value = item.kind === "exam" ? "exam" : "practice";
     if (el("adminCQExamName")) el("adminCQExamName").value = item.examName || "";
     if (el("adminCQTopic")) el("adminCQTopic").value = item.topic || "";
+    if (el("adminCQDifficulty")) el("adminCQDifficulty").value = getDifficultyMeta(item)?.label || "";
     if (el("adminCQStem")) el("adminCQStem").value = item.stem || "";
     if (el("adminCQExplanation")) el("adminCQExplanation").value = item.explanation || "";
     if (el("adminCQReviewNote")) el("adminCQReviewNote").value = item.reviewNote || "";
@@ -17643,6 +17731,7 @@
       examName: (el("adminCQExamName")?.value || "").trim(),
       subject: (el("adminCQSubject")?.value || "").trim(),
       topic: (el("adminCQTopic")?.value || "").trim(),
+      difficulty: (el("adminCQDifficulty")?.value || "").trim(),
       stem: (el("adminCQStem")?.value || "").trim(),
       options: cleanOpts,
       correct,
@@ -17762,6 +17851,7 @@
       reparseBulkPreview();
     });
     el("contribBulkTopicCustom")?.addEventListener("input", reparseBulkPreview);
+    el("contribBulkDifficulty")?.addEventListener("change", reparseBulkPreview);
     el("contribBulkExamName")?.addEventListener("input", reparseBulkPreview);
     el("contribBulkTextarea")?.addEventListener("input", reparseBulkPreview);
 
@@ -17823,9 +17913,11 @@
         "ג. אלקטרופורזה של המוגלובין",
         "ד. רמת ויטמין B12",
         "תשובה: ב",
+        "רמת קושי: בינוני",
         "הסבר: בגבר מבוגר עם אנמיה של חסר ברזל יש לשלול דימום סמוי ממערכת העיכול.",
         "",
         "2. איזה מהממצאים הבאים אופייני ביותר ל-CML?",
+        "רמת קושי: קל",
         "א. טרנסלוקציה t(15;17)",
         "ב. טרנסלוקציה t(9;22) (כרומוזום פילדלפיה)",
         "ג. מוטציה ב-JAK2 בלבד",

@@ -127,3 +127,65 @@ test("buildShareContributeUrl and parseContributeUrlParams round-trip cleanly", 
     examName: "תרגול זיהומיות",
   });
 });
+
+test("normalizeDifficulty and bulk parsers support all 4 Tirgulation difficulty levels", () => {
+  assert.equal(CustomQuestions.normalizeDifficulty("קל"), "קל");
+  assert.equal(CustomQuestions.normalizeDifficulty("easy"), "קל");
+  assert.equal(CustomQuestions.normalizeDifficulty("בינוני"), "בינוני");
+  assert.equal(CustomQuestions.normalizeDifficulty("medium"), "בינוני");
+  assert.equal(CustomQuestions.normalizeDifficulty("קשה"), "קשה");
+  assert.equal(CustomQuestions.normalizeDifficulty("hard"), "קשה");
+  assert.equal(CustomQuestions.normalizeDifficulty("מאתגר"), "מאתגר");
+  assert.equal(CustomQuestions.normalizeDifficulty("challenging"), "מאתגר");
+  assert.equal(CustomQuestions.normalizeDifficulty("לא ידוע"), "");
+
+  const textInput = [
+    "נושא: המטולוגיה",
+    "רמת קושי: בינוני",
+    "",
+    "1. שאלה ראשונה שיורשת רמת קושי",
+    "א. תשובה א ✓",
+    "ב. תשובה ב",
+    "",
+    "2. שאלה שנייה עם קושי מפורש",
+    "קושי: מאתגר",
+    "א. תשובה א",
+    "ב. תשובה ב ✓",
+  ].join("\n");
+
+  const textRes = CustomQuestions.parseBulkQuestions(textInput, { kind: "practice" });
+  assert.equal(textRes.items.length, 2);
+  assert.equal(textRes.items[0].difficulty, "בינוני");
+  assert.equal(textRes.items[1].difficulty, "מאתגר");
+
+  const jsonInput = JSON.stringify({
+    exam: { name: "תרגוליישן" },
+    questions: [
+      {
+        subject: "כבד",
+        stem: "שאלת תרגוליישן לדוגמה",
+        options: ["א1", "ב1", "ג1", "ד1"],
+        correct: [0],
+        difficulty: "hard",
+      },
+    ],
+  });
+  const jsonRes = CustomQuestions.parseBulkQuestions(jsonInput, { kind: "practice" });
+  assert.equal(jsonRes.items[0].difficulty, "קשה");
+
+  const bankQ = CustomQuestions.normalizeCustomQuestionForBank(
+    {
+      id: "cp_diff_1",
+      kind: "practice",
+      examName: "תרגוליישן",
+      subject: "כבד",
+      difficulty: "challenging",
+      stem: "שאלה מאתגרת",
+      options: ["א", "ב"],
+      correct: [0],
+    },
+    18,
+    1
+  );
+  assert.equal(bankQ.difficulty, "מאתגר");
+});

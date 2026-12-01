@@ -4,6 +4,34 @@
   const DEFAULT_PRACTICE_EXAM_NAME = "שאלות תרגול";
   const HEBREW_LETTERS = ["א", "ב", "ג", "ד", "ה", "ו"];
   const ENGLISH_LETTERS = ["A", "B", "C", "D", "E", "F"];
+  const DIFFICULTY_LEVELS = ["קל", "בינוני", "קשה", "מאתגר"];
+
+  function normalizeDifficulty(raw) {
+    if (raw === null || raw === undefined) return "";
+    const s = String(raw).trim().toLowerCase().replace(/[\s_-]+/g, " ");
+    if (!s) return "";
+    if (s === "קל" || s === "קלה" || s === "easy" || s === "1" || s === "בסיסי" || s === "בסיסית") {
+      return "קל";
+    }
+    if (s === "בינוני" || s === "בינונית" || s === "medium" || s === "med" || s === "moderate" || s === "2") {
+      return "בינוני";
+    }
+    if (s === "קשה" || s === "hard" || s === "difficult" || s === "3") {
+      return "קשה";
+    }
+    if (
+      s === "מאתגר" ||
+      s === "מאתגרת" ||
+      s === "challenging" ||
+      s === "challenge" ||
+      s === "very hard" ||
+      s === "expert" ||
+      s === "4"
+    ) {
+      return "מאתגר";
+    }
+    return "";
+  }
 
   function letterTokenToIndex(token) {
     if (!token) return -1;
@@ -59,6 +87,19 @@
     const examName = String(raw.examName || raw.exam || def.examName || defaultExam).trim();
     const subject = String(raw.subject || def.subject || "").trim();
     const topic = String(raw.topic || raw.subtopic || def.topic || "").trim();
+    const difficulty = normalizeDifficulty(
+      raw.difficulty !== undefined
+        ? raw.difficulty
+        : raw.level !== undefined
+          ? raw.level
+          : raw["קושי"] !== undefined
+            ? raw["קושי"]
+            : raw["רמת קושי"] !== undefined
+              ? raw["רמת קושי"]
+              : raw["רמת_קושי"] !== undefined
+                ? raw["רמת_קושי"]
+                : def.difficulty
+    );
     const stem = String(raw.stem || raw.question || "").trim();
     const options = Array.isArray(raw.options)
       ? raw.options.map((o) => String(o || "").trim()).filter(Boolean).slice(0, 6)
@@ -84,6 +125,7 @@
       examName: examName || defaultExam,
       subject,
       topic,
+      difficulty,
       stem,
       options,
       correct,
@@ -131,6 +173,8 @@
     /^\s*(?:\*\*)?(?:נושא|מקצוע|subject)(?:\*\*)?\s*[:\-–]\s*(.+?)\s*$/i;
   const TOPIC_LINE_RE =
     /^\s*(?:\*\*)?(?:תת[\s\-]?נושא|תת\s+נושא|subtopic|topic)(?:\*\*)?\s*[:\-–]\s*(.+?)\s*$/i;
+  const DIFFICULTY_LINE_RE =
+    /^\s*(?:\*\*)?(?:רמת\s*קושי|קושי|difficulty|level)(?:\*\*)?\s*[:\-–]\s*(.+?)\s*$/i;
   const EXAM_LINE_RE =
     /^\s*(?:\*\*)?(?:מבחן|מועד|מקבץ|סט|exam|set)(?:\*\*)?\s*[:\-–]\s*(.+?)\s*$/i;
   const KIND_LINE_RE =
@@ -174,6 +218,10 @@
           globalMeta.topic = m[1].trim();
           continue;
         }
+        if ((m = trimmed.match(DIFFICULTY_LINE_RE))) {
+          globalMeta.difficulty = normalizeDifficulty(m[1].trim());
+          continue;
+        }
         if ((m = trimmed.match(EXAM_LINE_RE))) {
           globalMeta.examName = m[1].trim();
           continue;
@@ -208,7 +256,8 @@
           const isContinuation =
             OPTION_LINE_RE.test(nextLine) ||
             ANSWER_LINE_RE.test(nextLine) ||
-            EXPLANATION_LINE_RE.test(nextLine);
+            EXPLANATION_LINE_RE.test(nextLine) ||
+            DIFFICULTY_LINE_RE.test(nextLine);
           if (!isContinuation) {
             flush();
             continue;
@@ -251,6 +300,11 @@
       }
       if ((m = trimmed.match(TOPIC_LINE_RE))) {
         meta.topic = m[1].trim();
+        inExplanation = false;
+        continue;
+      }
+      if ((m = trimmed.match(DIFFICULTY_LINE_RE))) {
+        meta.difficulty = normalizeDifficulty(m[1].trim());
         inExplanation = false;
         continue;
       }
@@ -383,6 +437,7 @@
       subject,
       baseSubject: subject,
       topic: String(cq.topic || "").trim(),
+      difficulty: normalizeDifficulty(cq && (cq.difficulty !== undefined ? cq.difficulty : cq.level)),
       stem: String(cq.stem || ""),
       options,
       correct: Array.isArray(cq.correct) ? cq.correct.slice() : [],
@@ -434,6 +489,8 @@
 
   const api = {
     DEFAULT_PRACTICE_EXAM_NAME,
+    DIFFICULTY_LEVELS,
+    normalizeDifficulty,
     letterTokenToIndex,
     parseCorrectIndices,
     parseBulkQuestions,

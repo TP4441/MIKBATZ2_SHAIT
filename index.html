@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=20261130-recall2" />
+  <link rel="stylesheet" href="styles.css?v=20261201-diff1" />
 </head>
 <body>
   <header class="topbar">
@@ -436,6 +436,7 @@
               <span aria-hidden="true">🔁</span><span class="recall-label" aria-hidden="true">משוחזרת ·</span><b class="recall-count" aria-hidden="true"></b>
             </button>
             <span class="q-badge subject-badge" id="qSubjectBadge">🫁 ריאות</span>
+            <span class="q-badge difficulty-badge hidden" id="qDifficultyBadge"></span>
             <span class="q-badge contributor-badge hidden" id="qContributorBadge"></span>
             <span class="q-badge appeal-badge hidden" id="qAppealBadge">⚖️ שאלת ערעור</span>
             <a class="pdf-link hidden" id="qPdfLink" href="#" target="_blank" rel="noopener">📖 פתח במבחן המקורי</a>
@@ -2045,6 +2046,17 @@
               <input type="text" id="contribSingleTopicCustom" class="hidden" placeholder="הקלד שם תת-נושא חדש..." maxlength="100" />
             </div>
           </div>
+
+          <div class="contribute-field">
+            <label for="contribSingleDifficulty">רמת קושי (אופציונלי)</label>
+            <select id="contribSingleDifficulty" class="form-select">
+              <option value="">ללא רמת קושי</option>
+              <option value="קל">קל</option>
+              <option value="בינוני">בינוני</option>
+              <option value="קשה">קשה</option>
+              <option value="מאתגר">מאתגר</option>
+            </select>
+          </div>
         </div>
 
         <div class="contribute-field">
@@ -2109,6 +2121,17 @@
               <select id="contribBulkTopicSelect" class="form-select"></select>
               <input type="text" id="contribBulkTopicCustom" class="hidden" placeholder="הקלד תת-נושא חדש..." maxlength="100" />
             </div>
+          </div>
+
+          <div class="contribute-field">
+            <label for="contribBulkDifficulty">רמת קושי (ברירת מחדל)</label>
+            <select id="contribBulkDifficulty" class="form-select">
+              <option value="">ללא / לפי השאלה</option>
+              <option value="קל">קל</option>
+              <option value="בינוני">בינוני</option>
+              <option value="קשה">קשה</option>
+              <option value="מאתגר">מאתגר</option>
+            </select>
           </div>
         </div>
 
@@ -2175,6 +2198,16 @@
           <div class="admin-field">
             <label for="adminCQTopic">תת-נושא</label>
             <input type="text" id="adminCQTopic" list="contribTopicSuggestions" placeholder="תת-נושא..." maxlength="100" />
+          </div>
+          <div class="admin-field">
+            <label for="adminCQDifficulty">רמת קושי</label>
+            <select id="adminCQDifficulty" class="form-select">
+              <option value="">ללא רמת קושי</option>
+              <option value="קל">קל</option>
+              <option value="בינוני">בינוני</option>
+              <option value="קשה">קשה</option>
+              <option value="מאתגר">מאתגר</option>
+            </select>
           </div>
         </div>
 
@@ -2259,7 +2292,7 @@
   <script src="dialog-controls.js?v=20261127a"></script>
   <script src="recall-groups.js?v=20261130-recall1"></script>
   <script src="topics.js?v=20261201-topics2"></script>
-  <script src="custom-questions.js?v=20261201-cq1"></script>
-  <script src="app.js?v=20261201-cq2"></script>
+  <script src="custom-questions.js?v=20261201-diff1"></script>
+  <script src="app.js?v=20261201-diff1"></script>
 </body>
 </html>

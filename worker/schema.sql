@@ -227,6 +227,7 @@ CREATE TABLE IF NOT EXISTS custom_questions (
   exam_name TEXT NOT NULL DEFAULT 'שאלות תרגול',
   subject TEXT NOT NULL,
   topic TEXT NOT NULL DEFAULT '',
+  difficulty TEXT NOT NULL DEFAULT '',
   stem TEXT NOT NULL,
   options_json TEXT NOT NULL,
   correct_json TEXT NOT NULL,
