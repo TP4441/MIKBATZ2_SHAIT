@@ -8362,6 +8362,16 @@ button.q-topic-tag:hover {
   white-space: pre-wrap;
 }
 
+.contrib-preview-exp {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  background: var(--surface);
+  border-inline-start: 2px solid var(--primary);
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+
 .contrib-preview-warn {
   font-size: 0.8rem;
   font-weight: 700;

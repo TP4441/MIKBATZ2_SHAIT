@@ -17295,11 +17295,13 @@
             ${item.subject ? `<span class="q-badge subject-badge">${escapeHtml(formatSubject(item.subject))}</span>` : ""}
             ${item.topic ? `<span class="q-badge contrib-topic-pill">📌 ${escapeHtml(item.topic)}</span>` : ""}
             ${renderDifficultyBadgeHtml(item)}
+            ${item.explanation ? `<span class="q-badge">💡 כולל הסבר</span>` : ""}
             <span class="muted tabular-text">#${idx + 1} · ${item.options.length} מסיחים · תשובה: ${escapeHtml(correctLetters || "—")}</span>
           </div>
           <button type="button" class="btn-ghost btn-sm" data-remove-bulk-idx="${idx}" title="הסר שאלה זו מהמקבץ">✕</button>
         </div>
         <div class="contrib-preview-stem">${escapeHtml(item.stem.slice(0, 220))}${item.stem.length > 220 ? "…" : ""}</div>
+        ${item.explanation ? `<div class="contrib-preview-exp">💡 ${escapeHtml(item.explanation.slice(0, 160))}${item.explanation.length > 160 ? "…" : ""}</div>` : ""}
         ${hasWarn ? `<div class="contrib-preview-warn">⚠️ ${escapeHtml(item.warnings.join(" · "))}</div>` : ""}
       `;
       card.querySelector(`[data-remove-bulk-idx="${idx}"]`)?.addEventListener("click", () => {

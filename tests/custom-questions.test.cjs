@@ -189,3 +189,132 @@ test("normalizeDifficulty and bulk parsers support all 4 Tirgulation difficulty 
   );
   assert.equal(bankQ.difficulty, "מאתגר");
 });
+
+test("parseBulkQuestions parses Markdown exam with preamble, section headers, bulleted options, separate answer key, and inline LaTeX", () => {
+  const md = [
+    "# מבחן תרגול בגסטרואנטרולוגיה — הגישה לשלשול",
+    "",
+    "**הוראות:** המבחן כולל שאלות רב-ברירה. מפתח התשובות מופיע בסוף הקובץ.",
+    "",
+    "## חלק א': תרחישים קליניים",
+    "",
+    "### שאלה 1",
+    "",
+    "קשיש עם עצירות ממושכת ודליפה מימית. מה המנגנון?",
+    "",
+    "* **א.** הפרשה פעילה",
+    "",
+    "* **ב.** חולשת סוגר",
+    "",
+    "* **ג.** עקיפה סביב גוש צואה קשה",
+    "",
+    "## חלק ב': הבנה ופתופיזיולוגיה",
+    "",
+    "### שאלה 2",
+    "",
+    "מדוע ORS מכילה גלוקוז ומלחים?",
+    "",
+    "* **א.** מעלה אוסמולריות",
+    "* **ב.** נשא משותף לנתרן וגלוקוז",
+    "* **ג.** מנטרלת חומציות",
+    "",
+    "## מפתח תשובות והסברים מפורטים",
+    "",
+    " 1. **תשובה נכונה: ג'**",
+    "    מדובר ב-Overflow diarrhea על רקע עצירות כרונית.",
+    "",
+    " 2. **תשובה נכונה: ב'**",
+    "    מנצל את $\\text{Na}^+$-glucose symporter ומשאבת $\\text{Na}^+/\\text{K}^+$ וכן קולטני $\\text{5-HT}_3$.",
+  ].join("\n");
+
+  const res = CustomQuestions.parseBulkQuestions(md, { kind: "practice" });
+  assert.equal(res.format, "text");
+  assert.equal(res.errors.length, 0);
+  assert.equal(res.items.length, 2);
+
+  assert.equal(res.items[0].subject, "עיכול");
+  assert.equal(res.items[0].topic, "גישה לשלשול");
+  assert.equal(res.items[0].stem, "קשיש עם עצירות ממושכת ודליפה מימית. מה המנגנון?");
+  assert.deepEqual(res.items[0].options, [
+    "הפרשה פעילה",
+    "חולשת סוגר",
+    "עקיפה סביב גוש צואה קשה",
+  ]);
+  assert.deepEqual(res.items[0].correct, [2]);
+  assert.equal(res.items[0].explanation, "מדובר ב-Overflow diarrhea על רקע עצירות כרונית.");
+  assert.equal(res.items[0].warnings.length, 0);
+
+  assert.equal(res.items[1].stem, "מדוע ORS מכילה גלוקוז ומלחים?");
+  assert.deepEqual(res.items[1].correct, [1]);
+  assert.equal(
+    res.items[1].explanation,
+    "מנצל את Na⁺-glucose symporter ומשאבת Na⁺/K⁺ וכן קולטני 5-HT₃."
+  );
+  assert.equal(res.items[1].warnings.length, 0);
+
+  // Explicit UI defaults should override inferred title metadata
+  const withExplicitDefaults = CustomQuestions.parseBulkQuestions(md, {
+    kind: "practice",
+    subject: "כבד",
+    topic: "שחמת כבד",
+  });
+  assert.equal(withExplicitDefaults.items[0].subject, "כבד");
+  assert.equal(withExplicitDefaults.items[0].topic, "שחמת כבד");
+});
+
+test("parseBulkQuestions still supports leading asterisk on a single correct option", () => {
+  const input = [
+    "נושא: המטולוגיה",
+    "1. איזה ממצא אופייני?",
+    "א. מסיח ראשון",
+    "* ב. מסיח נכון",
+    "ג. מסיח שלישי",
+  ].join("\n");
+
+  const res = CustomQuestions.parseBulkQuestions(input, { kind: "practice" });
+  assert.equal(res.items.length, 1);
+  assert.deepEqual(res.items[0].correct, [1]);
+  assert.equal(res.items[0].warnings.length, 0);
+});
+
+test("parseBulkQuestions cleans Markdown/LaTeX, unwraps code fences, supports object options, and infers title metadata in JSON", () => {
+  const rawJson = [
+    "```json",
+    JSON.stringify(
+      {
+        title: "מבחן תרגול בגסטרואנטרולוגיה — הגישה לשלשול",
+        questions: [
+          {
+            stem: "מהו **מנגנון הפעולה** של אלוסטרון?",
+            options: [
+              { letter: "א", text: "קשירת חומצות מרה" },
+              { letter: "ב", text: "חסימת קולטני $\\text{5-HT}_3$" },
+              { letter: "ג", text: "הפעלת משאבת $\\text{Na}^+/\\text{K}^+$" },
+            ],
+            answer: "ב",
+            explanation: "אנטגוניסט לקולטני **$\\text{5-HT}_3$** במעי.",
+          },
+        ],
+      },
+      null,
+      2
+    ),
+    "```",
+  ].join("\n");
+
+  const res = CustomQuestions.parseBulkQuestions(rawJson, { kind: "practice" });
+  assert.equal(res.format, "json");
+  assert.equal(res.errors.length, 0);
+  assert.equal(res.items.length, 1);
+  assert.equal(res.items[0].subject, "עיכול");
+  assert.equal(res.items[0].topic, "גישה לשלשול");
+  assert.equal(res.items[0].stem, "מהו מנגנון הפעולה של אלוסטרון?");
+  assert.deepEqual(res.items[0].options, [
+    "קשירת חומצות מרה",
+    "חסימת קולטני 5-HT₃",
+    "הפעלת משאבת Na⁺/K⁺",
+  ]);
+  assert.deepEqual(res.items[0].correct, [1]);
+  assert.equal(res.items[0].explanation, "אנטגוניסט לקולטני 5-HT₃ במעי.");
+  assert.equal(res.items[0].warnings.length, 0);
+});
