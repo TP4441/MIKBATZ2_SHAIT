@@ -1532,6 +1532,13 @@
     return source === "practice" ? prac : !prac;
   }
 
+  const HIDDEN_SUBJECTS = new Set(["פתולוגיה"]);
+
+  function isHiddenSubjectQuestion(q) {
+    if (!q) return false;
+    return HIDDEN_SUBJECTS.has(q.subject) || HIDDEN_SUBJECTS.has(q.baseSubject);
+  }
+
   function rebuildEffectiveQuestions({ render = true } = {}) {
     const nextExams = RAW_EXAMS.map((ex) => ({
       ...ex,
@@ -1543,7 +1550,9 @@
     for (const rawQ of RAW_QUESTIONS) {
       const ov = questionOverrides[rawQ.id];
       if (ov && ov.hidden) continue;
-      nextQuestions.push(applyOverrideToQuestion(rawQ, ov));
+      const effectiveQ = applyOverrideToQuestion(rawQ, ov);
+      if (isHiddenSubjectQuestion(effectiveQ)) continue;
+      nextQuestions.push(effectiveQ);
     }
 
     const customNumCounter = new Map();
@@ -1579,7 +1588,9 @@
         const nextNum = (customNumCounter.get(examName) || 0) + 1;
         customNumCounter.set(examName, nextNum);
         const normalized = window.CustomQuestions.normalizeCustomQuestionForBank(cq, exIdx, nextNum);
-        nextQuestions.push(applyOverrideToQuestion(normalized, ov));
+        const effectiveQ = applyOverrideToQuestion(normalized, ov);
+        if (isHiddenSubjectQuestion(effectiveQ)) continue;
+        nextQuestions.push(effectiveQ);
       }
     }
 
@@ -4894,7 +4905,9 @@
 
   function getUniqueSubjects() {
     const set = new Set(QUESTIONS.map((q) => getSubject(q)));
-    return Array.from(set).sort((a, b) => a.localeCompare(b, "he"));
+    return Array.from(set)
+      .filter((s) => !HIDDEN_SUBJECTS.has(s))
+      .sort((a, b) => a.localeCompare(b, "he"));
   }
 
   function getStatusKeys() {
@@ -10898,7 +10911,9 @@
     const set = new Set(
       QUESTIONS.map((q) => (exportState.mergePathology ? (q.baseSubject || q.subject) : q.subject))
     );
-    return Array.from(set).sort((a, b) => a.localeCompare(b, "he"));
+    return Array.from(set)
+      .filter((s) => !HIDDEN_SUBJECTS.has(s))
+      .sort((a, b) => a.localeCompare(b, "he"));
   }
 
   function getExportMatchedItems() {
@@ -13175,7 +13190,9 @@
     Object.values(questionOverrides).forEach((ov) => {
       if (ov?.subject) set.add(ov.subject);
     });
-    return Array.from(set).sort((a, b) => a.localeCompare(b, "he"));
+    return Array.from(set)
+      .filter((s) => !HIDDEN_SUBJECTS.has(s))
+      .sort((a, b) => a.localeCompare(b, "he"));
   }
 
   function renderAdminDraftOptions() {
@@ -17008,7 +17025,9 @@
         if (s) set.add(s);
       }
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b, "he"));
+    return Array.from(set)
+      .filter((s) => !HIDDEN_SUBJECTS.has(s))
+      .sort((a, b) => a.localeCompare(b, "he"));
   }
 
   function populateContributeSuggestions() {
