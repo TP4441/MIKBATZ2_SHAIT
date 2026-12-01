@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=20261201-topicsfold1" />
+  <link rel="stylesheet" href="styles.css?v=20261201-difffilter1" />
 </head>
 <body>
   <header class="topbar">
@@ -414,6 +414,29 @@
 
         <div class="filter-footer">
           <span id="filteredCountText">מציג 950 מתוך 950 שאלות</span>
+          <div class="difficulty-filter-group" id="difficultyFilterGroup" role="group" aria-label="סינון לפי דרגת קושי">
+            <span class="difficulty-filter-label">דרגת קושי:</span>
+            <div class="difficulty-filter-chips" id="difficultyFilterChips">
+              <button type="button" class="chip diff-chip diff-easy" data-difficulty="קל" aria-pressed="false">
+                <svg class="diff-bars-ico" viewBox="0 0 16 14" aria-hidden="true" focusable="false"><rect x="1" y="9" width="2.4" height="4" rx="0.9" fill="currentColor"/><rect x="5" y="6.5" width="2.4" height="6.5" rx="0.9" fill="currentColor" opacity="0.22"/><rect x="9" y="4" width="2.4" height="9" rx="0.9" fill="currentColor" opacity="0.22"/><rect x="13" y="1.5" width="2.4" height="11.5" rx="0.9" fill="currentColor" opacity="0.22"/></svg>
+                <span>קל</span>
+              </button>
+              <button type="button" class="chip diff-chip diff-medium" data-difficulty="בינוני" aria-pressed="false">
+                <svg class="diff-bars-ico" viewBox="0 0 16 14" aria-hidden="true" focusable="false"><rect x="1" y="9" width="2.4" height="4" rx="0.9" fill="currentColor"/><rect x="5" y="6.5" width="2.4" height="6.5" rx="0.9" fill="currentColor"/><rect x="9" y="4" width="2.4" height="9" rx="0.9" fill="currentColor" opacity="0.22"/><rect x="13" y="1.5" width="2.4" height="11.5" rx="0.9" fill="currentColor" opacity="0.22"/></svg>
+                <span>בינוני</span>
+              </button>
+              <button type="button" class="chip diff-chip diff-hard" data-difficulty="קשה" aria-pressed="false">
+                <svg class="diff-bars-ico" viewBox="0 0 16 14" aria-hidden="true" focusable="false"><rect x="1" y="9" width="2.4" height="4" rx="0.9" fill="currentColor"/><rect x="5" y="6.5" width="2.4" height="6.5" rx="0.9" fill="currentColor"/><rect x="9" y="4" width="2.4" height="9" rx="0.9" fill="currentColor"/><rect x="13" y="1.5" width="2.4" height="11.5" rx="0.9" fill="currentColor" opacity="0.22"/></svg>
+                <span>קשה</span>
+              </button>
+              <button type="button" class="chip diff-chip diff-challenging" data-difficulty="מאתגר" aria-pressed="false">
+                <svg class="diff-bars-ico" viewBox="0 0 16 14" aria-hidden="true" focusable="false"><rect x="1" y="9" width="2.4" height="4" rx="0.9" fill="currentColor"/><rect x="5" y="6.5" width="2.4" height="6.5" rx="0.9" fill="currentColor"/><rect x="9" y="4" width="2.4" height="9" rx="0.9" fill="currentColor"/><rect x="13" y="1.5" width="2.4" height="11.5" rx="0.9" fill="currentColor"/></svg>
+                <span>מאתגר</span>
+              </button>
+              <button type="button" class="chip diff-chip diff-none" data-difficulty="none" aria-pressed="false">ללא דרגת קושי</button>
+            </div>
+            <button type="button" class="link-btn hidden" id="btnClearDifficulties">נקה</button>
+          </div>
           <div class="jump-box">
             <label for="jumpInput">קפוץ לשאלה:</label>
             <input type="number" id="jumpInput" min="1" value="1" />
@@ -2302,6 +2325,6 @@
   <script src="recall-groups.js?v=20261130-recall1"></script>
   <script src="topics.js?v=20261201-topics2"></script>
   <script src="custom-questions.js?v=20261201-topicsfold1"></script>
-  <script src="app.js?v=20261201-topicsfold1"></script>
+  <script src="app.js?v=20261201-difffilter1"></script>
 </body>
 </html>

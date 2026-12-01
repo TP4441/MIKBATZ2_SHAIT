@@ -1228,9 +1228,111 @@ button,
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 8px 12px;
   font-size: 0.84rem;
   color: var(--text-muted);
+}
+
+.difficulty-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.difficulty-filter-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.difficulty-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.chip.diff-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  font-size: 0.78rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.chip.diff-chip .diff-bars-ico {
+  width: 13px;
+  height: 11px;
+}
+
+.chip.diff-chip.diff-easy .diff-bars-ico { color: #059669; }
+.chip.diff-chip.diff-medium .diff-bars-ico { color: #D97706; }
+.chip.diff-chip.diff-hard .diff-bars-ico { color: #EA580C; }
+.chip.diff-chip.diff-challenging .diff-bars-ico { color: #E11D48; }
+
+.chip.diff-chip.diff-easy.active {
+  background: #ECFDF5;
+  border-color: #10B981;
+  color: #047857;
+}
+.chip.diff-chip.diff-medium.active {
+  background: #FEF3C7;
+  border-color: #F59E0B;
+  color: #B45309;
+}
+.chip.diff-chip.diff-hard.active {
+  background: #FFEDD5;
+  border-color: #F97316;
+  color: #C2410C;
+}
+.chip.diff-chip.diff-challenging.active {
+  background: #FFE4E6;
+  border-color: #F43F5E;
+  color: #BE123C;
+}
+.chip.diff-chip.diff-none.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-ink);
+}
+
+.chip.diff-chip.active .diff-bars-ico {
+  color: currentColor;
+}
+
+[data-theme="dark"] .chip.diff-chip.diff-easy .diff-bars-ico { color: #34D399; }
+[data-theme="dark"] .chip.diff-chip.diff-medium .diff-bars-ico { color: #FBBF24; }
+[data-theme="dark"] .chip.diff-chip.diff-hard .diff-bars-ico { color: #FB923C; }
+[data-theme="dark"] .chip.diff-chip.diff-challenging .diff-bars-ico { color: #FB7185; }
+
+[data-theme="dark"] .chip.diff-chip.diff-easy.active {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #6EE7B7;
+}
+[data-theme="dark"] .chip.diff-chip.diff-medium.active {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #FCD34D;
+}
+[data-theme="dark"] .chip.diff-chip.diff-hard.active {
+  background: rgba(249, 115, 22, 0.22);
+  border-color: rgba(251, 146, 60, 0.65);
+  color: #FDBA74;
+}
+[data-theme="dark"] .chip.diff-chip.diff-challenging.active {
+  background: rgba(244, 63, 94, 0.22);
+  border-color: rgba(251, 113, 133, 0.68);
+  color: #FDA4AF;
+}
+[data-theme="dark"] .chip.diff-chip.diff-none.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-ink);
 }
 
 .jump-box {

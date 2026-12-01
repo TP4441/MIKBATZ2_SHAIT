@@ -471,6 +471,7 @@
     exams: new Set(), // empty = all
     subjects: new Set(), // empty = all
     topics: new Set(), // empty = all
+    difficulties: new Set(), // empty = all ('קל' | 'בינוני' | 'קשה' | 'מאתגר' | 'none')
     statuses: new Set(), // empty = all
     search: "",
     recalledOnly: false,
@@ -483,6 +484,7 @@
     exams: new Set(), // empty = all
     subjects: new Set(), // empty = all
     topics: new Set(), // empty = all
+    difficulties: new Set(), // empty = all
     search: "",
     recalledOnly: false,
   };
@@ -688,6 +690,7 @@
         exams: toStrArray(rawFilters.exams),
         subjects: toStrArray(rawFilters.subjects),
         topics: toStrArray(rawFilters.topics),
+        difficulties: toStrArray(rawFilters.difficulties),
         statuses: toStrArray(rawFilters.statuses),
         search: typeof rawFilters.search === "string" ? rawFilters.search.slice(0, 500) : "",
         recalledOnly: rawFilters.recalledOnly === true,
@@ -698,6 +701,7 @@
         exams: toStrArray(rawDrillFilters.exams),
         subjects: toStrArray(rawDrillFilters.subjects),
         topics: toStrArray(rawDrillFilters.topics),
+        difficulties: toStrArray(rawDrillFilters.difficulties),
         search: typeof rawDrillFilters.search === "string" ? rawDrillFilters.search.slice(0, 500) : "",
         recalledOnly: rawDrillFilters.recalledOnly === true,
       },
@@ -1511,6 +1515,15 @@
     span.setAttribute("aria-label", `רמת קושי: ${meta.label}`);
     span.innerHTML = `${renderDifficultyIconSvg(meta.level)}<span>${meta.label}</span>`;
     return span;
+  }
+
+  const DIFFICULTY_FILTER_KEYS = new Set(["קל", "בינוני", "קשה", "מאתגר", "none"]);
+
+  function matchesDifficultyFilter(q, difficultiesSet) {
+    if (!difficultiesSet || difficultiesSet.size === 0) return true;
+    const meta = getDifficultyMeta(q);
+    const key = meta ? meta.label : "none";
+    return difficultiesSet.has(key);
   }
 
   function matchesSourceFilter(q, source) {
@@ -4977,6 +4990,17 @@
     el("statusChips").querySelectorAll(".chip[data-status]").forEach((c) => {
       c.classList.toggle("active", filters.statuses.has(c.dataset.status));
     });
+
+    const diffWrap = el("difficultyFilterChips");
+    if (diffWrap) {
+      const selectedDiffs = activeFilters.difficulties || new Set();
+      diffWrap.querySelectorAll(".chip[data-difficulty]").forEach((c) => {
+        const isSel = selectedDiffs.has(c.dataset.difficulty);
+        c.classList.toggle("active", isSel);
+        c.setAttribute("aria-pressed", String(isSel));
+      });
+      el("btnClearDifficulties")?.classList.toggle("hidden", selectedDiffs.size === 0);
+    }
   }
 
   function pruneIrrelevantTopics(activeFilters) {
@@ -5106,6 +5130,7 @@
     filters.exams.clear();
     filters.subjects = subj ? new Set([subj]) : new Set();
     filters.topics = new Set([topic]);
+    filters.difficulties.clear();
     filters.statuses.clear();
     filters.recalledOnly = false;
     filters.search = "";
@@ -5208,6 +5233,7 @@
         exams: Array.from(filters.exams),
         subjects: Array.from(filters.subjects),
         topics: Array.from(filters.topics),
+        difficulties: Array.from(filters.difficulties),
         statuses: Array.from(filters.statuses),
         search: filters.search,
         recalledOnly: filters.recalledOnly,
@@ -5218,6 +5244,7 @@
         exams: Array.from(drillFilters.exams),
         subjects: Array.from(drillFilters.subjects),
         topics: Array.from(drillFilters.topics),
+        difficulties: Array.from(drillFilters.difficulties),
         search: drillFilters.search,
         recalledOnly: drillFilters.recalledOnly,
       },
@@ -5251,6 +5278,7 @@
       const s = getSubject(q);
       if (activeFilters.subjects.size > 0 && !activeFilters.subjects.has(s)) return false;
       if (activeFilters.topics && activeFilters.topics.size > 0 && !activeFilters.topics.has(q.topic || "")) return false;
+      if (!matchesDifficultyFilter(q, activeFilters.difficulties)) return false;
       if (recalledOnly && !getAvailableRecallVariants(q.id).length) return false;
 
       const att = progress.attempts[q.id];
@@ -5331,14 +5359,23 @@
     const hasExamFilter = activeFilters.exams.size > 0 && activeFilters.exams.size < totalExams;
     const hasSubjectFilter = activeFilters.subjects.size > 0 && activeFilters.subjects.size < totalSubjs;
     const hasTopicFilter = activeFilters.topics && activeFilters.topics.size > 0;
+    const hasDifficultyFilter = activeFilters.difficulties && activeFilters.difficulties.size > 0;
     const hasStatusFilter = !isDrill && filters.statuses.size > 0;
     const recalledOnly = isRecallFilterActive(activeFilters);
-    const hasCustomFilter = hasExamFilter || hasSubjectFilter || hasTopicFilter || hasStatusFilter || recalledOnly || !!activeFilters.search.trim();
+    const hasCustomFilter = hasExamFilter || hasSubjectFilter || hasTopicFilter || hasDifficultyFilter || hasStatusFilter || recalledOnly || !!activeFilters.search.trim();
 
     const summaryParts = [];
     if (hasExamFilter) summaryParts.push(`${activeFilters.exams.size} מועדים`);
     if (hasSubjectFilter) summaryParts.push(`${activeFilters.subjects.size} מקצועות`);
     if (hasTopicFilter) summaryParts.push(`${activeFilters.topics.size} תתי-נושא`);
+    if (hasDifficultyFilter) {
+      if (activeFilters.difficulties.size === 1) {
+        const onlyDiff = Array.from(activeFilters.difficulties)[0];
+        summaryParts.push(onlyDiff === "none" ? "ללא דרגת קושי" : `קושי: ${onlyDiff}`);
+      } else {
+        summaryParts.push(`${activeFilters.difficulties.size} דרגות קושי`);
+      }
+    }
     if (hasStatusFilter) summaryParts.push(filters.statuses.size === 1 ? "מסונן" : `${filters.statuses.size} סטטוסים`);
     if (recalledOnly) summaryParts.push("משוחזרות");
     const prefix = summaryParts.length > 0 ? summaryParts.join(" · ") : "הכל";
@@ -6717,6 +6754,7 @@
     filters.exams.clear();
     filters.subjects.clear();
     filters.topics.clear();
+    filters.difficulties.clear();
     filters.statuses.clear();
     filters.search = "";
     filters.recalledOnly = false;
@@ -6724,6 +6762,7 @@
     drillFilters.exams.clear();
     drillFilters.subjects.clear();
     drillFilters.topics.clear();
+    drillFilters.difficulties.clear();
     drillFilters.search = "";
     drillFilters.recalledOnly = false;
     topicSearchTerm = "";
@@ -6765,6 +6804,7 @@
       const validSubjects = new Set(getUniqueSubjects());
       filters.subjects = new Set((f.subjects || []).filter((x) => validSubjects.has(x)));
       filters.topics = new Set(Array.isArray(f.topics) ? f.topics : []);
+      filters.difficulties = new Set((f.difficulties || []).filter((x) => DIFFICULTY_FILTER_KEYS.has(x)));
 
       const validStatuses = new Set(getStatusKeys());
       filters.statuses = new Set((f.statuses || []).filter((x) => validStatuses.has(x)));
@@ -6776,6 +6816,7 @@
       drillFilters.exams = new Set((df.exams || []).filter((x) => validExamNames.has(x)));
       drillFilters.subjects = new Set((df.subjects || []).filter((x) => validSubjects.has(x)));
       drillFilters.topics = new Set(Array.isArray(df.topics) ? df.topics : []);
+      drillFilters.difficulties = new Set((df.difficulties || []).filter((x) => DIFFICULTY_FILTER_KEYS.has(x)));
       drillFilters.search = typeof df.search === "string" ? df.search : "";
       drillFilters.recalledOnly = df.recalledOnly;
 
@@ -9312,6 +9353,7 @@
       btn.onclick = () => {
         filters.exams = new Set([btn.dataset.exam]);
         filters.subjects = new Set([btn.dataset.subj]);
+        filters.difficulties.clear();
         filters.statuses.clear();
         renderFilterChips();
         switchMode("practice");
@@ -9939,6 +9981,8 @@
     if (!filteredList.some((item) => item.id === qId)) {
       filters.exams.clear();
       filters.subjects.clear();
+      filters.topics.clear();
+      filters.difficulties.clear();
       filters.statuses.clear();
       filters.search = "";
       filters.recalledOnly = false;
@@ -11710,12 +11754,36 @@
       };
     });
 
+    // Difficulty chips in filter footer (multi-select toggle)
+    el("difficultyFilterChips")?.querySelectorAll(".chip[data-difficulty]").forEach((c) => {
+      c.onclick = () => {
+        hasUserInteractedWithNav = true;
+        const activeFilters = getActiveFilters();
+        const key = c.dataset.difficulty;
+        if (!DIFFICULTY_FILTER_KEYS.has(key)) return;
+        if (activeFilters.difficulties.has(key)) activeFilters.difficulties.delete(key);
+        else activeFilters.difficulties.add(key);
+        renderFilterChips();
+        applyFilters();
+        persistStudySession();
+      };
+    });
+
+    el("btnClearDifficulties")?.addEventListener("click", () => {
+      hasUserInteractedWithNav = true;
+      getActiveFilters().difficulties.clear();
+      renderFilterChips();
+      applyFilters();
+      persistStudySession();
+    });
+
     el("btnResetFiltersEmpty").onclick = () => {
       hasUserInteractedWithNav = true;
       const activeFilters = getActiveFilters();
       activeFilters.exams.clear();
       activeFilters.subjects.clear();
       activeFilters.topics.clear();
+      activeFilters.difficulties.clear();
       if (currentMode !== "drill") filters.statuses.clear();
       activeFilters.recalledOnly = false;
       activeFilters.search = "";
@@ -12401,11 +12469,15 @@
         setShuffleOptionsEnabled(false);
         filters.exams.clear();
         filters.subjects.clear();
+        filters.topics.clear();
+        filters.difficulties.clear();
         filters.statuses.clear();
         filters.search = "";
         filters.recalledOnly = false;
         drillFilters.exams.clear();
         drillFilters.subjects.clear();
+        drillFilters.topics.clear();
+        drillFilters.difficulties.clear();
         drillFilters.search = "";
         drillFilters.recalledOnly = false;
         if (el("searchInput")) el("searchInput").value = "";
@@ -14153,6 +14225,8 @@
     closeAdminDashboardModal();
     filters.exams.clear();
     filters.subjects.clear();
+    filters.topics.clear();
+    filters.difficulties.clear();
     filters.statuses.clear();
     filters.search = "";
     filters.recalledOnly = false;
@@ -16765,12 +16839,14 @@
       (s.mode && s.mode !== "practice") ||
       (Array.isArray(f.exams) && f.exams.length > 0) ||
       (Array.isArray(f.subjects) && f.subjects.length > 0) ||
+      (Array.isArray(f.difficulties) && f.difficulties.length > 0) ||
       (Array.isArray(f.statuses) && f.statuses.length > 0) ||
       f.recalledOnly === true ||
       df.recalledOnly === true ||
       (typeof f.search === "string" && f.search.trim().length > 0) ||
       (Array.isArray(df.exams) && df.exams.length > 0) ||
       (Array.isArray(df.subjects) && df.subjects.length > 0) ||
+      (Array.isArray(df.difficulties) && df.difficulties.length > 0) ||
       (typeof df.search === "string" && df.search.trim().length > 0) ||
       Boolean(s.filterCollapsed) ||
       (s.lastIndexByMode?.[curModeKey] || 0) > 0;
