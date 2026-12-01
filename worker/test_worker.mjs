@@ -2663,6 +2663,204 @@ async function run() {
     console.log("✓ Stale /api/identities/ping preserves canonical nickname after change-name");
   }
 
+  // 8b. Custom questions role-based upload logic (regular user -> pending approval; supervisor -> auto-approved)
+  {
+    const authHeader = { Authorization: `Bearer ${adminToken}` };
+    const regUser = {
+      userId: `u_cq_reg_${Date.now()}`,
+      clientSecret: "cq-reg-secret-12345678",
+      name: `אבוקדו_${Date.now()}`,
+      emoji: "🥑",
+      category: "פירות",
+    };
+    const supUser = {
+      userId: `u_cq_sup_${Date.now()}`,
+      clientSecret: "cq-sup-secret-12345678",
+      name: `מנגו_${Date.now()}`,
+      emoji: "🥭",
+      category: "פירות",
+    };
+
+    const pReg = await req("/api/identities/ping", { method: "POST", body: regUser });
+    assert.equal(pReg.status, 200);
+    const pSup = await req("/api/identities/ping", { method: "POST", body: supUser });
+    assert.equal(pSup.status, 200);
+
+    // Promote supUser to supervisor
+    const promoteRes = await req(`/api/admin/users/${supUser.userId}/role`, {
+      method: "POST",
+      headers: authHeader,
+      body: { role: "supervisor" },
+    });
+    assert.equal(promoteRes.status, 200);
+
+    // Unauthenticated submit -> 401
+    const unauthSub = await req("/api/custom-questions/submit", {
+      method: "POST",
+      body: {
+        questions: [
+          {
+            kind: "practice",
+            subject: "המטולוגיה",
+            stem: "שאלה ללא הזדהות?",
+            options: ["א1", "ב2"],
+            correct: [0],
+          },
+        ],
+      },
+    });
+    assert.equal(unauthSub.status, 401);
+
+    // Regular user submits 2 questions (even passing autoApprove: true must be ignored!)
+    const regSub = await req("/api/custom-questions/submit", {
+      method: "POST",
+      headers: { "X-User-Id": regUser.userId, "X-Client-Secret": regUser.clientSecret },
+      body: {
+        userId: regUser.userId,
+        author: regUser.name,
+        emoji: regUser.emoji,
+        category: regUser.category,
+        autoApprove: true,
+        questions: [
+          {
+            kind: "practice",
+            subject: "המטולוגיה",
+            topic: "אנמיה",
+            stem: "שאלת משתמש רגיל לאישור בדאשבורד?",
+            options: ["מסיח א", "מסיח ב", "מסיח ג"],
+            correct: [1],
+            explanation: "הסבר קצר",
+          },
+          {
+            kind: "practice",
+            subject: "עיכול",
+            stem: "שאלת משתמש רגיל לביטול עצמי?",
+            options: ["מסיח 1", "מסיח 2"],
+            correct: [0],
+          },
+        ],
+      },
+    });
+    assert.equal(regSub.status, 200, `Regular user submit failed: ${JSON.stringify(regSub.data)}`);
+    assert.equal(regSub.data.autoApproved, false, "Regular user must NOT auto-approve");
+    assert.equal(regSub.data.status, "pending");
+    assert.equal(regSub.data.items.length, 2);
+    const regQIdKeep = regSub.data.items[0].id;
+    const regQIdWithdraw = regSub.data.items[1].id;
+
+    // Pending questions must NOT appear in public /api/bootstrap
+    const bootBeforeApprove = await req("/api/bootstrap");
+    assert.equal(bootBeforeApprove.status, 200);
+    assert.equal(
+      (bootBeforeApprove.data.customQuestions || []).some((q) => q.id === regQIdKeep),
+      false,
+      "Pending user question must not be published before dashboard approval"
+    );
+
+    // Regular user can list own submissions and withdraw a pending one
+    const mineRes = await req("/api/custom-questions/mine", {
+      headers: { "X-User-Id": regUser.userId, "X-Client-Secret": regUser.clientSecret },
+    });
+    assert.equal(mineRes.status, 200);
+    assert.equal(mineRes.data.items.length, 2);
+
+    const withdrawRes = await req(`/api/custom-questions/${encodeURIComponent(regQIdWithdraw)}`, {
+      method: "DELETE",
+      headers: { "X-User-Id": regUser.userId, "X-Client-Secret": regUser.clientSecret },
+    });
+    assert.equal(withdrawRes.status, 200);
+
+    // Admin sees pending question in dashboard queue and approves it
+    const pendingList = await req("/api/admin/custom-questions?status=pending", { headers: authHeader });
+    assert.equal(pendingList.status, 200);
+    assert.equal(
+      pendingList.data.items.some((q) => q.id === regQIdKeep),
+      true,
+      "Admin dashboard queue must include regular user's pending question"
+    );
+
+    const approveRes = await req(`/api/admin/custom-questions/${encodeURIComponent(regQIdKeep)}`, {
+      method: "PUT",
+      headers: authHeader,
+      body: { status: "approved" },
+    });
+    assert.equal(approveRes.status, 200);
+    assert.equal(approveRes.data.item?.status, "approved");
+
+    // Approved question now appears in /api/bootstrap
+    const bootAfterApprove = await req("/api/bootstrap");
+    assert.equal(bootAfterApprove.status, 200);
+    assert.equal(
+      (bootAfterApprove.data.customQuestions || []).some((q) => q.id === regQIdKeep),
+      true,
+      "Approved question must appear in public /api/bootstrap"
+    );
+
+    // Supervisor submits a question -> auto-approved immediately without dashboard approval
+    const supSub = await req("/api/custom-questions/submit", {
+      method: "POST",
+      headers: { "X-User-Id": supUser.userId, "X-Client-Secret": supUser.clientSecret },
+      body: {
+        userId: supUser.userId,
+        author: supUser.name,
+        emoji: supUser.emoji,
+        category: supUser.category,
+        questions: [
+          {
+            kind: "practice",
+            subject: "כבד",
+            stem: "שאלת מפקח לפרסום מיידי ללא אישור?",
+            options: ["אופציה א", "אופציה ב"],
+            correct: [0],
+          },
+        ],
+      },
+    });
+    assert.equal(supSub.status, 200, `Supervisor submit failed: ${JSON.stringify(supSub.data)}`);
+    assert.equal(supSub.data.autoApproved, true, "Supervisor must auto-approve without waiting");
+    assert.equal(supSub.data.status, "approved");
+    const supQId = supSub.data.items[0].id;
+
+    const bootAfterSup = await req("/api/bootstrap");
+    assert.equal(bootAfterSup.status, 200);
+    assert.equal(
+      (bootAfterSup.data.customQuestions || []).some((q) => q.id === supQId),
+      true,
+      "Supervisor question must be published immediately in /api/bootstrap"
+    );
+
+    // Blocked regular user cannot submit
+    const blockReg = await req(`/api/admin/users/${regUser.userId}/block`, {
+      method: "POST",
+      headers: authHeader,
+      body: { reason: "בדיקת חסימה" },
+    });
+    assert.equal(blockReg.status, 200);
+    const blockedSub = await req("/api/custom-questions/submit", {
+      method: "POST",
+      headers: { "X-User-Id": regUser.userId, "X-Client-Secret": regUser.clientSecret },
+      body: {
+        questions: [
+          {
+            kind: "practice",
+            subject: "המטולוגיה",
+            stem: "שאלה ממשתמש חסום?",
+            options: ["א", "ב"],
+            correct: [0],
+          },
+        ],
+      },
+    });
+    assert.equal(blockedSub.status, 403, "Blocked user must be rejected from submitting questions");
+
+    // Cleanup
+    await req(`/api/admin/custom-questions/${encodeURIComponent(regQIdKeep)}`, { method: "DELETE", headers: authHeader });
+    await req(`/api/admin/custom-questions/${encodeURIComponent(supQId)}`, { method: "DELETE", headers: authHeader });
+    await req(`/api/admin/users/${regUser.userId}`, { method: "DELETE", headers: authHeader });
+    await req(`/api/admin/users/${supUser.userId}`, { method: "DELETE", headers: authHeader });
+    console.log("✓ Custom questions role logic: supervisor auto-approves, regular user submits for dashboard approval");
+  }
+
   // 9. Rate-limit lockout after 5 consecutive wrong password attempts
   {
     for (let i = 0; i < 4; i++) {

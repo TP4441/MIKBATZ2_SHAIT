@@ -5099,8 +5099,97 @@ function resolveActorInfo(actorAuth) {
   };
 }
 
+async function resolveCustomQuestionActor(request, env, options = {}) {
+  const { body = null, allowBind = false, touchPresence = false } = options || {};
+  const authHeader = request.headers.get("Authorization") || "";
+  if (authHeader.trim()) {
+    const adminAuth = await verifyAdminToken(request, env);
+    if (!adminAuth.valid) {
+      return { ok: false, status: adminAuth.status, error: adminAuth.error };
+    }
+    const actorInfo = resolveActorInfo({ ok: true, actorType: "admin", adminAuth });
+    const userId = String(
+      actorInfo.userId || request.headers.get("X-User-Id") || body?.userId || "admin"
+    )
+      .trim()
+      .slice(0, 80);
+    return {
+      ok: true,
+      actorType: "admin",
+      isPrivileged: true,
+      userId,
+      actorInfo,
+      submitter: {
+        userId,
+        name: String(actorInfo.name || body?.author || "מנהל").trim().slice(0, 60),
+        emoji: String(actorInfo.emoji || body?.emoji || "🛡️").trim().slice(0, 16),
+        category: "",
+      },
+    };
+  }
+
+  const userId = String(request.headers.get("X-User-Id") || body?.userId || "").trim();
+  const clientSecret = String(request.headers.get("X-Client-Secret") || body?.clientSecret || "");
+  if (!userId || !clientSecret) {
+    return { ok: false, status: 401, error: "יש לבחור כינוי פעיל כדי להעלות שאלות" };
+  }
+
+  const auth = allowBind
+    ? await verifyOrBindClientSecret(
+        env.DB,
+        userId,
+        clientSecret,
+        {
+          name: String(body?.author || "").trim().slice(0, 60),
+          emoji: String(body?.emoji || "🩺").trim().slice(0, 16),
+          category: String(body?.category || "").trim().slice(0, 40),
+        },
+        { touchPresence }
+      )
+    : await verifyExistingClientSecret(env.DB, userId, clientSecret, { touchPresence });
+
+  if (!auth.ok) {
+    return auth;
+  }
+
+  const isSupervisor = normalizeUserRole(auth.identity?.role) === "supervisor";
+  const displayName = String(
+    auth.identity?.name || body?.author || (isSupervisor ? "מפקח" : "אנונימי")
+  )
+    .trim()
+    .slice(0, 60);
+  const displayEmoji = String(
+    auth.identity?.emoji || body?.emoji || (isSupervisor ? "🎓" : "🩺")
+  )
+    .trim()
+    .slice(0, 16);
+  const displayCategory = String(auth.identity?.category || body?.category || "").trim().slice(0, 40);
+
+  return {
+    ok: true,
+    actorType: isSupervisor ? "supervisor" : "user",
+    isPrivileged: isSupervisor,
+    userId,
+    actorInfo: {
+      userId,
+      name: displayName,
+      emoji: displayEmoji,
+      role: isSupervisor ? "supervisor" : "user",
+    },
+    submitter: {
+      userId,
+      name: displayName,
+      emoji: displayEmoji,
+      category: displayCategory,
+    },
+  };
+}
+
 async function handleSubmitCustomQuestions(request, env) {
   const body = await readJsonBody(request);
+  if (!body) {
+    return errorResponse("Invalid JSON", 400);
+  }
   const rawList = Array.isArray(body.questions)
     ? body.questions
     : body.question && typeof body.question === "object"
@@ -5116,28 +5205,56 @@ async function handleSubmitCustomQuestions(request, env) {
     return errorResponse(`ניתן להעלות עד ${CUSTOM_QUESTION_MAX_BATCH} שאלות בבת אחת`, 400);
   }
 
-  // Restrict uploading to Admin or Supervisor ('מפקח') only
-  const actorAuth = await verifyAdminOrSupervisor(request, env);
-  if (!actorAuth.ok) {
-    if (actorAuth.status === 403) {
-      return errorResponse("העלאת מבחנים ושאלות תרגול זמינה למפקחים ולמנהלים בלבד", 403);
+  // Admins & Supervisors ('מפקח') publish immediately; regular users submit for dashboard approval
+  const actor = await resolveCustomQuestionActor(request, env, {
+    body,
+    allowBind: true,
+    touchPresence: true,
+  });
+  if (!actor.ok) {
+    if (actor.conflict) {
+      const takenNames = await getTakenNamesMap(env.DB);
+      return jsonResponse({ ok: false, conflict: true, takenNames, error: actor.error }, 409);
     }
-    return authFailureResponse(actorAuth);
+    return authFailureResponse(actor);
   }
 
-  const isPrivileged = true;
-  const actorInfo = resolveActorInfo(actorAuth);
-  const submitter = {
-    userId: actorInfo.userId || String(body.userId || request.headers.get("X-User-Id") || "admin").trim().slice(0, 80),
-    name: actorInfo.name || String(body.author || "מפקח").trim().slice(0, 60),
-    emoji: actorInfo.emoji || String(body.emoji || "🎓").trim().slice(0, 16),
-    category:
-      actorAuth.actorType === "supervisor"
-        ? String(actorAuth.identity?.category || body.category || "").trim().slice(0, 40)
-        : "",
-  };
-
+  const { isPrivileged, actorInfo, submitter } = actor;
   const now = Date.now();
+
+  if (!isPrivileged) {
+    const [pendingRow, hourlyRow] = await Promise.all([
+      env.DB
+        .prepare(
+          "SELECT COUNT(*) AS cnt FROM custom_questions WHERE submitted_by_user_id = ? AND status = 'pending'"
+        )
+        .bind(submitter.userId)
+        .first()
+        .catch(() => ({ cnt: 0 })),
+      env.DB
+        .prepare(
+          "SELECT COUNT(*) AS cnt FROM custom_questions WHERE submitted_by_user_id = ? AND created_at >= ?"
+        )
+        .bind(submitter.userId, now - 3600_000)
+        .first()
+        .catch(() => ({ cnt: 0 })),
+    ]);
+
+    const pendingCount = Number(pendingRow?.cnt) || 0;
+    if (pendingCount + rawList.length > CUSTOM_QUESTION_MAX_PENDING_PER_USER) {
+      return errorResponse(
+        `יש לך כבר ${pendingCount} שאלות הממתינות לאישור (מקסימום ${CUSTOM_QUESTION_MAX_PENDING_PER_USER}). המתן לאישור מנהל או בטל הגשות ישנות.`,
+        429
+      );
+    }
+    const hourlyCount = Number(hourlyRow?.cnt) || 0;
+    if (hourlyCount + rawList.length > CUSTOM_QUESTION_MAX_SUBMITS_PER_HOUR) {
+      return errorResponse(
+        `חרגת ממגבלת העלאת השאלות לשעה (${CUSTOM_QUESTION_MAX_SUBMITS_PER_HOUR}). נסה שוב מאוחר יותר.`,
+        429
+      );
+    }
+  }
 
   const validated = [];
   for (let i = 0; i < rawList.length; i++) {
@@ -5252,12 +5369,16 @@ async function handleSubmitCustomQuestions(request, env) {
 }
 
 async function handleGetMyCustomQuestions(request, env) {
-  const actorAuth = await verifyAdminOrSupervisor(request, env);
-  if (!actorAuth.ok) {
-    return authFailureResponse(actorAuth);
+  const actor = await resolveCustomQuestionActor(request, env, {
+    allowBind: false,
+    touchPresence: false,
+  });
+  if (!actor.ok) {
+    if (actor.status === 404) {
+      return jsonResponse({ ok: true, items: [] });
+    }
+    return authFailureResponse(actor);
   }
-  const actor = resolveActorInfo(actorAuth);
-  const userId = actor.userId || String(request.headers.get("X-User-Id") || "").trim();
   const res = await env.DB
     .prepare(
       `SELECT * FROM custom_questions
@@ -5265,7 +5386,7 @@ async function handleGetMyCustomQuestions(request, env) {
        ORDER BY created_at DESC
        LIMIT 200`
     )
-    .bind(userId)
+    .bind(actor.userId)
     .all()
     .catch(() => ({ results: [] }));
   const items = (res.results || []).map((r) => formatCustomQuestionRow(r));
@@ -5273,15 +5394,16 @@ async function handleGetMyCustomQuestions(request, env) {
 }
 
 async function handleDeleteOwnPendingCustomQuestion(request, env, qId) {
-  const actorAuth = await verifyAdminOrSupervisor(request, env);
-  if (!actorAuth.ok) {
-    return authFailureResponse(actorAuth);
+  const actor = await resolveCustomQuestionActor(request, env, {
+    allowBind: false,
+    touchPresence: false,
+  });
+  if (!actor.ok) {
+    return authFailureResponse(actor);
   }
-  const actor = resolveActorInfo(actorAuth);
-  const userId = actor.userId || String(request.headers.get("X-User-Id") || "").trim();
   const del = await env.DB
     .prepare("DELETE FROM custom_questions WHERE q_id = ? AND submitted_by_user_id = ? AND status = 'pending'")
-    .bind(qId, userId)
+    .bind(qId, actor.userId)
     .run();
   if (!(del?.meta?.changes > 0)) {
     return errorResponse("השאלה לא נמצאה או שכבר טופלה", 404);

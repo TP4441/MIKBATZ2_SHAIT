@@ -3607,6 +3607,7 @@
             problems: data?.problems && typeof data.problems === "object" ? data.problems : {},
             problemFlags: data?.problemFlags && typeof data.problemFlags === "object" ? data.problemFlags : {},
             overrides: data?.overrides && typeof data.overrides === "object" ? data.overrides : {},
+            customQuestions: Array.isArray(data?.customQuestions) ? data.customQuestions : null,
             takenNames: data?.takenNames && typeof data.takenNames === "object" ? data.takenNames : {},
             customIdentities: Array.isArray(data?.customIdentities) ? data.customIdentities : null,
             onlineUsers: Array.isArray(data?.onlineUsers) ? data.onlineUsers : null,
@@ -12785,8 +12786,14 @@
     if (panelLabel) panelLabel.textContent = supOnly ? "דאשבורד למפקח" : "מנהל";
 
     el("adminQuestionActions")?.classList.toggle("hidden", !hasPanel);
-    el("btnOpenContributeModal")?.classList.toggle("hidden", !hasPanel);
-    document.querySelector('[data-tool="btnOpenContributeModal"]')?.classList.toggle("hidden", !hasPanel);
+    const contribBtn = el("btnOpenContributeModal");
+    if (contribBtn) {
+      contribBtn.classList.remove("hidden");
+      contribBtn.title = hasPanel
+        ? "העלה מבחן או שאלות תרגול (פרסום מיידי ללא אישור)"
+        : "העלה מבחן או שאלות תרגול (נשלח לאישור בדאשבורד)";
+    }
+    document.querySelector('[data-tool="btnOpenContributeModal"]')?.classList.remove("hidden");
     if (isStudyMode(currentMode) && filteredList.length > 0) {
       const q = filteredList[currentIndex];
       if (q) {
@@ -17268,6 +17275,7 @@
       summaryEl.textContent = errors[0] || "לא זוהו שאלות בטקסט";
       listEl.innerHTML = "";
       submitBtn.disabled = true;
+      submitBtn.textContent = canEditQuestions() ? "🚀 פרסם שאלות מיד" : "🚀 שלח שאלות לאישור";
       return;
     }
 
@@ -17343,7 +17351,8 @@
   }
 
   async function loadMySubmissions(showFeedback = false) {
-    if (!isCloudApiConfigured() || !canEditQuestions()) return;
+    if (!isCloudApiConfigured()) return;
+    if (!isFullAdmin() && !(userIdentity && userIdentity.userId && userIdentity.clientSecret)) return;
     try {
       const res = await fetch(`${CLOUD_API_BASE}/api/custom-questions/mine`, {
         headers: getCustomQuestionAuthHeaders(),
@@ -17400,10 +17409,7 @@
         try {
           const res = await fetch(`${CLOUD_API_BASE}/api/custom-questions/${encodeURIComponent(item.id)}`, {
             method: "DELETE",
-            headers: {
-              "X-User-Id": userIdentity.userId,
-              "X-Client-Secret": userIdentity.clientSecret || "",
-            },
+            headers: getCustomQuestionAuthHeaders(),
           });
           if (!res.ok) throw new Error("לא ניתן לבטל הגשה זו");
           showToast("🗑️ ההגשה בוטלה");
@@ -17430,8 +17436,9 @@
   }
 
   function openContributeModal(preset = null) {
-    if (!canEditQuestions()) {
-      showToast("🎓 העלאת מבחנים ושאלות תרגול זמינה למפקחים ולמנהלים בלבד.");
+    if (userBlockedInfo.blocked && !isFullAdmin()) {
+      const reason = userBlockedInfo.reason ? ` (${userBlockedInfo.reason})` : "";
+      showToast(`🚫 החשבון שלך חסום מהעלאת שאלות${reason}`);
       return;
     }
     populateContributeSuggestions();
@@ -17480,6 +17487,10 @@
     const submitSingleBtn = el("btnContribSubmitSingle");
     if (submitSingleBtn) {
       submitSingleBtn.textContent = isPriv ? "🚀 פרסם שאלה מיד" : "🚀 שלח שאלה לאישור";
+    }
+    const submitBulkBtn = el("btnContribSubmitBulk");
+    if (submitBulkBtn && contribBulkParsedItems.length === 0) {
+      submitBulkBtn.textContent = isPriv ? "🚀 פרסם שאלות מיד" : "🚀 שלח שאלות לאישור";
     }
 
     el("contributeModal")?.classList.remove("hidden");
