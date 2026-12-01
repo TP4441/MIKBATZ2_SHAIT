@@ -30,6 +30,7 @@
   const DEFAULT_CLOUD_API_BASE = "https://mikbatz2-api.mikbatz1-tal.workers.dev";
   const CLOUD_API_BASE = resolveCloudApiBase();
   const HEBREW_LETTERS = ["א", "ב", "ג", "ד", "ה", "ו"];
+  const PRACTICE_EXAM_NAME = "תרגוליישן";
 
   // PayBox donation config:
   // To publish, paste your PayBox group URL into payboxUrl and change enabled to true.
@@ -4785,8 +4786,6 @@
       updateSyncStatusUI();
     }
   }
-
-  const PRACTICE_EXAM_NAME = "תרגוליישן";
 
   const SUBJECT_EMOJIS = {
     "המטולוגיה": "🩸",
