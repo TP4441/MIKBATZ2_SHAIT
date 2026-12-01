@@ -5866,9 +5866,24 @@
       }
     }
 
+    const actions = document.createElement("div");
+    actions.className = "recall-actions";
+
+    const jumpBtn = document.createElement("button");
+    jumpBtn.type = "button";
+    jumpBtn.className = "btn-secondary recall-jump";
+    jumpBtn.textContent = "↗️ עבור לשאלה";
+    jumpBtn.title = `פתח את ${question.exam} · שאלה ${question.num} במצב תרגול`;
+    jumpBtn.setAttribute("aria-label", `עבור לשאלה: ${question.exam} · שאלה ${question.num}`);
+    jumpBtn.addEventListener("click", () => {
+      closeRecallDialog();
+      jumpToQuestionInPractice(question.id);
+    });
+
     toggle.addEventListener("click", () => setRevealed(answer.hidden));
     setRevealed(false);
-    card.append(toggle, answer);
+    actions.append(toggle, jumpBtn);
+    card.append(actions, answer);
     return card;
   }
 
@@ -9995,8 +10010,15 @@
       applyFilters(qId, { preserveShuffle: true });
       persistStudySession();
     }
+    if (isPracticeContinuousActive() && currentIndex >= practiceContinuousLimit) {
+      practiceContinuousLimit = currentIndex + 1;
+      renderPracticeContinuousList();
+    }
     requestAnimationFrame(() => {
-      el("questionCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const target = isPracticeContinuousActive()
+        ? el(`practiceQCard_${currentIndex}`)
+        : el("questionCard");
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   }
 

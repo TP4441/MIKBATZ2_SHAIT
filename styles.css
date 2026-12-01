@@ -7995,9 +7995,17 @@ html:has(.recall-dialog[open]) {
 }
 
 #btnCloseRecall,
-.recall-reveal {
+.recall-reveal,
+.recall-jump {
   min-block-size: 44px;
   flex-shrink: 0;
+}
+
+.recall-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .recall-variants {
