@@ -318,6 +318,11 @@
   let QUESTIONS = [];
   let Q_MAP = new Map();
   let recallIndex = new Map();
+  let topicIndex = window.ExamTopics
+    ? window.ExamTopics.buildTopicIndex(null, RAW_Q_MAP)
+    : { topicById: new Map(), subjectByTopic: new Map(), topicsBySubject: new Map(), allTopics: [], questionIdsByTopic: new Map(), coverage: { classifiedCount: 0, totalCount: QUESTIONS.length, ratio: 0, exams: [] } };
+  let showAllTopicsExpanded = false;
+  let topicSearchTerm = "";
   let recallView = null;
 
   // State
@@ -459,6 +464,7 @@
   const filters = {
     exams: new Set(), // empty = all
     subjects: new Set(), // empty = all
+    topics: new Set(), // empty = all
     statuses: new Set(), // empty = all
     search: "",
     recalledOnly: false,
@@ -469,6 +475,7 @@
   const drillFilters = {
     exams: new Set(), // empty = all
     subjects: new Set(), // empty = all
+    topics: new Set(), // empty = all
     search: "",
     recalledOnly: false,
   };
@@ -673,6 +680,7 @@
       filters: {
         exams: toStrArray(rawFilters.exams),
         subjects: toStrArray(rawFilters.subjects),
+        topics: toStrArray(rawFilters.topics),
         statuses: toStrArray(rawFilters.statuses),
         search: typeof rawFilters.search === "string" ? rawFilters.search.slice(0, 500) : "",
         recalledOnly: rawFilters.recalledOnly === true,
@@ -682,6 +690,7 @@
       drillFilters: {
         exams: toStrArray(rawDrillFilters.exams),
         subjects: toStrArray(rawDrillFilters.subjects),
+        topics: toStrArray(rawDrillFilters.topics),
         search: typeof rawDrillFilters.search === "string" ? rawDrillFilters.search.slice(0, 500) : "",
         recalledOnly: rawDrillFilters.recalledOnly === true,
       },
@@ -4759,12 +4768,15 @@
         hasUserInteractedWithNav = true;
         if (activeFilters.subjects.has(subj)) activeFilters.subjects.delete(subj);
         else activeFilters.subjects.add(subj);
+        pruneIrrelevantTopics(activeFilters);
         renderFilterChips();
         applyFilters();
         persistStudySession();
       };
       subjWrap.appendChild(btn);
     });
+
+    renderTopicFilterRow();
 
     const recalledFilter = el("btnRecalledOnly");
     const recalledOnly = isRecallFilterActive(activeFilters);
@@ -4775,6 +4787,133 @@
     el("statusChips").querySelectorAll(".chip[data-status]").forEach((c) => {
       c.classList.toggle("active", filters.statuses.has(c.dataset.status));
     });
+  }
+
+  function pruneIrrelevantTopics(activeFilters) {
+    if (!activeFilters || !activeFilters.topics || activeFilters.topics.size === 0) return;
+    if (!activeFilters.subjects || activeFilters.subjects.size === 0) return;
+    const allowed = new Set(window.ExamTopics ? window.ExamTopics.getTopicsForSubjects(topicIndex, activeFilters.subjects) : []);
+    for (const t of Array.from(activeFilters.topics)) {
+      if (!allowed.has(t)) activeFilters.topics.delete(t);
+    }
+  }
+
+  function renderTopicFilterRow() {
+    const row = el("topicFilterRow");
+    const wrap = el("topicChips");
+    const hint = el("topicCoverageHint");
+    const toggleBtn = el("btnToggleAllTopics");
+    const btnAll = el("btnAllTopics");
+    const btnClear = el("btnClearTopics");
+    if (!row || !wrap) return;
+
+    const hasTopics = topicIndex && topicIndex.allTopics.length > 0;
+    row.classList.toggle("hidden", !hasTopics);
+    if (!hasTopics) return;
+
+    const activeFilters = getActiveFilters();
+    const isDrill = currentMode === "drill";
+    const basePool = isDrill ? getDrillQuestions() : QUESTIONS;
+
+    // Coverage hint while pilot is expanding (< 95% classified)
+    if (hint) {
+      const cov = topicIndex.coverage;
+      if (cov && cov.ratio < 0.95 && cov.classifiedCount > 0) {
+        const examsLabel = cov.exams.length <= 2 ? cov.exams.join(", ") : `${cov.exams.length} מבחנים`;
+        hint.textContent = `סווגו ${cov.classifiedCount} שאלות (${examsLabel}) · מתרחב בהדרגה`;
+        hint.classList.remove("hidden");
+      } else {
+        hint.textContent = "";
+        hint.classList.add("hidden");
+      }
+    }
+
+    // Compute live counts per topic given current exams & subjects
+    const topicCounts = new Map();
+    for (const q of basePool) {
+      if (!q.topic) continue;
+      if (activeFilters.exams.size > 0 && !activeFilters.exams.has(q.exam)) continue;
+      const s = getSubject(q);
+      if (activeFilters.subjects.size > 0 && !activeFilters.subjects.has(s)) continue;
+      topicCounts.set(q.topic, (topicCounts.get(q.topic) || 0) + 1);
+    }
+
+    const availableTopics = window.ExamTopics
+      ? window.ExamTopics.getTopicsForSubjects(topicIndex, activeFilters.subjects)
+      : topicIndex.allTopics;
+    const query = topicSearchTerm.trim().toLowerCase();
+    const filteredTopics = query
+      ? availableTopics.filter((t) => t.toLowerCase().includes(query))
+      : availableTopics;
+
+    const isAutoExpanded = activeFilters.subjects.size > 0 || showAllTopicsExpanded || query.length > 0;
+
+    if (toggleBtn) {
+      if (activeFilters.subjects.size > 0 || query.length > 0) {
+        toggleBtn.classList.add("hidden");
+      } else {
+        toggleBtn.classList.remove("hidden");
+        toggleBtn.textContent = showAllTopicsExpanded
+          ? "הסתר תתי-נושא"
+          : `הצג את כל תתי-הנושא (${availableTopics.length})`;
+      }
+    }
+    if (btnAll) btnAll.classList.toggle("hidden", !isAutoExpanded);
+    if (btnClear) btnClear.classList.toggle("hidden", activeFilters.topics.size === 0 && !isAutoExpanded);
+
+    wrap.innerHTML = "";
+    const topicsToRender = isAutoExpanded
+      ? filteredTopics
+      : availableTopics.filter((t) => activeFilters.topics.has(t));
+
+    if (isAutoExpanded && topicsToRender.length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "muted topic-empty-hint";
+      empty.textContent = "לא נמצאו תתי-נושא תואמים";
+      wrap.appendChild(empty);
+      return;
+    }
+
+    topicsToRender.forEach((topic) => {
+      const count = topicCounts.get(topic) || 0;
+      const isSelected = activeFilters.topics.has(topic);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip chip-topic" + (isSelected ? " active" : "") + (count === 0 && !isSelected ? " chip-empty" : "");
+      btn.textContent = `${topic} (${count})`;
+      btn.onclick = () => {
+        hasUserInteractedWithNav = true;
+        if (activeFilters.topics.has(topic)) activeFilters.topics.delete(topic);
+        else activeFilters.topics.add(topic);
+        renderFilterChips();
+        applyFilters();
+        persistStudySession();
+      };
+      wrap.appendChild(btn);
+    });
+  }
+
+  function filterByTopicFromTag(topic) {
+    if (!topic) return;
+    hasUserInteractedWithNav = true;
+    if (simState.active) {
+      showToast("סגור קודם את הסימולציה כדי לעבור לתרגול תת-נושא");
+      return;
+    }
+    const subj = topicIndex.subjectByTopic.get(topic) || "";
+    filters.exams.clear();
+    filters.subjects = subj ? new Set([subj]) : new Set();
+    filters.topics = new Set([topic]);
+    filters.statuses.clear();
+    filters.recalledOnly = false;
+    filters.search = "";
+    if (el("searchInput")) el("searchInput").value = "";
+    el("clearSearchBtn")?.classList.add("hidden");
+    switchMode("practice", { persist: false });
+    renderFilterChips();
+    applyFilters();
+    persistStudySession();
+    showToast(`📌 מסונן לפי תת-נושא: ${topic}`);
   }
 
   function matchesQuestionStatus(statusKey, q, att, fl, myNote, qCommNotes, qProblems) {
@@ -4866,6 +5005,7 @@
       filters: {
         exams: Array.from(filters.exams),
         subjects: Array.from(filters.subjects),
+        topics: Array.from(filters.topics),
         statuses: Array.from(filters.statuses),
         search: filters.search,
         recalledOnly: filters.recalledOnly,
@@ -4875,6 +5015,7 @@
       drillFilters: {
         exams: Array.from(drillFilters.exams),
         subjects: Array.from(drillFilters.subjects),
+        topics: Array.from(drillFilters.topics),
         search: drillFilters.search,
         recalledOnly: drillFilters.recalledOnly,
       },
@@ -4906,6 +5047,7 @@
       if (activeFilters.exams.size > 0 && !activeFilters.exams.has(q.exam)) return false;
       const s = getSubject(q);
       if (activeFilters.subjects.size > 0 && !activeFilters.subjects.has(s)) return false;
+      if (activeFilters.topics && activeFilters.topics.size > 0 && !activeFilters.topics.has(q.topic || "")) return false;
       if (recalledOnly && !getAvailableRecallVariants(q.id).length) return false;
 
       const att = progress.attempts[q.id];
@@ -4985,13 +5127,15 @@
     const totalSubjs = getUniqueSubjects().length;
     const hasExamFilter = activeFilters.exams.size > 0 && activeFilters.exams.size < totalExams;
     const hasSubjectFilter = activeFilters.subjects.size > 0 && activeFilters.subjects.size < totalSubjs;
+    const hasTopicFilter = activeFilters.topics && activeFilters.topics.size > 0;
     const hasStatusFilter = !isDrill && filters.statuses.size > 0;
     const recalledOnly = isRecallFilterActive(activeFilters);
-    const hasCustomFilter = hasExamFilter || hasSubjectFilter || hasStatusFilter || recalledOnly || !!activeFilters.search.trim();
+    const hasCustomFilter = hasExamFilter || hasSubjectFilter || hasTopicFilter || hasStatusFilter || recalledOnly || !!activeFilters.search.trim();
 
     const summaryParts = [];
     if (hasExamFilter) summaryParts.push(`${activeFilters.exams.size} מועדים`);
     if (hasSubjectFilter) summaryParts.push(`${activeFilters.subjects.size} מקצועות`);
+    if (hasTopicFilter) summaryParts.push(`${activeFilters.topics.size} תתי-נושא`);
     if (hasStatusFilter) summaryParts.push(filters.statuses.size === 1 ? "מסונן" : `${filters.statuses.size} סטטוסים`);
     if (recalledOnly) summaryParts.push("משוחזרות");
     const prefix = summaryParts.length > 0 ? summaryParts.join(" · ") : "הכל";
@@ -5606,6 +5750,34 @@
       });
   }
 
+  function initTopics() {
+    document.addEventListener("click", (event) => {
+      const btn = event.target.closest(".q-topic-tag[data-topic-jump]");
+      if (btn && btn.dataset.topicJump) {
+        filterByTopicFromTag(btn.dataset.topicJump);
+      }
+    });
+
+    if (!window.ExamTopics) return;
+    fetch("Cluster-2-Topics.json")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => {
+        topicIndex = window.ExamTopics.buildTopicIndex(payload, RAW_Q_MAP);
+        if (topicIndex.topicById.size === 0) return;
+        window.ExamTopics.hydrateQuestionTopics(QUESTIONS, topicIndex);
+        renderFilterChips();
+        renderSimTopicChips();
+        if (isStudyMode()) {
+          applyFilters(filteredList[currentIndex]?.id, { preserveShuffle: true });
+        } else if (currentMode === "analytics") {
+          renderAnalytics();
+        }
+      })
+      .catch(() => {
+        // Unavailable topic map degrades gracefully.
+      });
+  }
+
   function buildPracticeContinuousCard(q, idx) {
     const att = currentMode === "drill"
       ? (drillSessionAttempts.get(q.id) || null)
@@ -6055,7 +6227,9 @@
     }
 
     if (q.explanation || q.topic) {
-      const topicHtml = q.topic ? `<span class="q-topic-tag">📌 ${escapeHtml(q.topic)}</span>` : "";
+      const topicHtml = q.topic
+        ? `<button type="button" class="q-topic-tag" data-topic-jump="${escapeHtml(q.topic)}" title="לחץ לתרגול שאלות נוספות מתת-נושא זה">📌 ${escapeHtml(q.topic)}</button>`
+        : "";
       const expHtml = q.explanation ? `<div class="q-explanation-text">${escapeHtml(q.explanation)}</div>` : "";
       html += `<div class="q-explanation">${topicHtml}${expHtml}</div>`;
     }
@@ -6327,14 +6501,19 @@
     hasUserInteractedWithNav = true;
     filters.exams.clear();
     filters.subjects.clear();
+    filters.topics.clear();
     filters.statuses.clear();
     filters.search = "";
     filters.recalledOnly = false;
     filters.mergePathology = true;
     drillFilters.exams.clear();
     drillFilters.subjects.clear();
+    drillFilters.topics.clear();
     drillFilters.search = "";
     drillFilters.recalledOnly = false;
+    topicSearchTerm = "";
+    showAllTopicsExpanded = false;
+    if (el("topicSearchInput")) el("topicSearchInput").value = "";
     if (el("mergePathologyToggle")) el("mergePathologyToggle").checked = true;
     if (el("searchInput")) el("searchInput").value = "";
     el("clearSearchBtn")?.classList.add("hidden");
@@ -6370,6 +6549,7 @@
 
       const validSubjects = new Set(getUniqueSubjects());
       filters.subjects = new Set((f.subjects || []).filter((x) => validSubjects.has(x)));
+      filters.topics = new Set(Array.isArray(f.topics) ? f.topics : []);
 
       const validStatuses = new Set(getStatusKeys());
       filters.statuses = new Set((f.statuses || []).filter((x) => validStatuses.has(x)));
@@ -6380,6 +6560,7 @@
       const df = clean.drillFilters || {};
       drillFilters.exams = new Set((df.exams || []).filter((x) => validExamNames.has(x)));
       drillFilters.subjects = new Set((df.subjects || []).filter((x) => validSubjects.has(x)));
+      drillFilters.topics = new Set(Array.isArray(df.topics) ? df.topics : []);
       drillFilters.search = typeof df.search === "string" ? df.search : "";
       drillFilters.recalledOnly = df.recalledOnly;
 
@@ -6694,14 +6875,76 @@
       btn.classList.toggle("active", Boolean(active));
     });
     selectSimTypeRadio("custom");
+    renderSimTopicChips();
     updateCustomSimRatioHint();
   }
 
-  function buildWeightedCustomSimPool(chosenSubjs, count, chosenExams = null) {
+  function getSelectedSimTopics() {
+    const wrap = el("simTopicChips");
+    const chosen = new Set();
+    if (!wrap) return chosen;
+    wrap.querySelectorAll(".chip.active[data-topic]").forEach((btn) => {
+      if (btn.dataset.topic) chosen.add(btn.dataset.topic);
+    });
+    return chosen;
+  }
+
+  function setSimTopicChipsActive(active) {
+    const wrap = el("simTopicChips");
+    if (!wrap) return;
+    wrap.querySelectorAll(".chip[data-topic]").forEach((btn) => {
+      btn.classList.toggle("active", Boolean(active));
+    });
+    selectSimTypeRadio("custom");
+    updateCustomSimRatioHint();
+  }
+
+  function renderSimTopicChips() {
+    const field = el("simTopicField");
+    const wrap = el("simTopicChips");
+    if (!field || !wrap) return;
+    const chosenSubjs = getSelectedSimSubjects();
+    const hasTopics = topicIndex && topicIndex.allTopics.length > 0;
+    const showField = hasTopics && chosenSubjs.size > 0;
+    field.classList.toggle("hidden", !showField);
+    if (!showField) {
+      wrap.innerHTML = "";
+      return;
+    }
+
+    const prevSelected = getSelectedSimTopics();
+    const availableTopics = window.ExamTopics
+      ? window.ExamTopics.getTopicsForSubjects(topicIndex, chosenSubjs)
+      : [];
+    if (availableTopics.length === 0) {
+      field.classList.add("hidden");
+      wrap.innerHTML = "";
+      return;
+    }
+
+    wrap.innerHTML = "";
+    availableTopics.forEach((topic) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip chip-topic" + (prevSelected.has(topic) ? " active" : "");
+      btn.dataset.topic = topic;
+      btn.textContent = topic;
+      btn.onclick = () => {
+        btn.classList.toggle("active");
+        selectSimTypeRadio("custom");
+        updateCustomSimRatioHint();
+      };
+      wrap.appendChild(btn);
+    });
+  }
+
+  function buildWeightedCustomSimPool(chosenSubjs, count, chosenExams = null, chosenTopics = null) {
     const subjsSet = chosenSubjs instanceof Set ? chosenSubjs : new Set(chosenSubjs || []);
     const examsSet = chosenExams instanceof Set ? chosenExams : new Set(chosenExams || []);
+    const topicsSet = chosenTopics instanceof Set ? chosenTopics : new Set(chosenTopics || []);
     const effectiveSubjs = subjsSet.size > 0 ? Array.from(subjsSet) : getUniqueSubjects();
     const filterByExam = examsSet.size > 0;
+    const filterByTopic = topicsSet.size > 0;
     const buckets = new Map();
     const availableCounts = new Map();
     for (const s of effectiveSubjs) {
@@ -6709,6 +6952,7 @@
     }
     for (const q of QUESTIONS) {
       if (filterByExam && !examsSet.has(q.exam)) continue;
+      if (filterByTopic && !topicsSet.has(q.topic || "")) continue;
       const s = getSubject(q);
       if (buckets.has(s)) {
         buckets.get(s).push(q);
@@ -6737,12 +6981,15 @@
 
     const chosenSubjs = getSelectedSimSubjects();
     const chosenExams = getSelectedSimExams();
+    const chosenTopics = getSelectedSimTopics();
     const effectiveSubjs = chosenSubjs.size > 0 ? Array.from(chosenSubjs) : getUniqueSubjects();
     const filterByExam = chosenExams.size > 0;
+    const filterByTopic = chosenTopics.size > 0;
     const availableCounts = new Map();
     for (const s of effectiveSubjs) availableCounts.set(s, 0);
     for (const q of QUESTIONS) {
       if (filterByExam && !chosenExams.has(q.exam)) continue;
+      if (filterByTopic && !chosenTopics.has(q.topic || "")) continue;
       const s = getSubject(q);
       if (availableCounts.has(s)) {
         availableCounts.set(s, availableCounts.get(s) + 1);
@@ -6836,11 +7083,13 @@
       btn.onclick = () => {
         btn.classList.toggle("active");
         selectSimTypeRadio("custom");
+        renderSimTopicChips();
         updateCustomSimRatioHint();
       };
       simSubjWrap.appendChild(btn);
     });
     simSubjWrap.dataset.initialized = "1";
+    renderSimTopicChips();
 
     if (el("simHideTimer")) {
       el("simHideTimer").checked = loadSimHideTimerPref();
@@ -7132,8 +7381,9 @@
     } else {
       const chosenSubjs = getSelectedSimSubjects();
       const chosenExams = getSelectedSimExams();
+      const chosenTopics = getSelectedSimTopics();
       const count = Math.max(5, Math.min(200, parseInt(el("simCustomCount").value, 10) || 30));
-      pool = buildWeightedCustomSimPool(chosenSubjs, count, chosenExams);
+      pool = buildWeightedCustomSimPool(chosenSubjs, count, chosenExams, chosenTopics);
       const selectedExamsList = EXAMS.map((ex) => ex.name).filter((name) => chosenExams.has(name));
       const yearsSuffix =
         selectedExamsList.length > 0 && selectedExamsList.length < EXAMS.length
@@ -8503,7 +8753,9 @@
 
     let explanationHtml = "";
     if (q.explanation || q.topic) {
-      const topicHtml = q.topic ? `<span class="q-topic-tag">📌 ${escapeHtml(q.topic)}</span>` : "";
+      const topicHtml = q.topic
+        ? `<button type="button" class="q-topic-tag" data-topic-jump="${escapeHtml(q.topic)}" title="לחץ לתרגול שאלות נוספות מתת-נושא זה">📌 ${escapeHtml(q.topic)}</button>`
+        : "";
       const expHtml = q.explanation ? `<div class="q-explanation-text">${escapeHtml(q.explanation)}</div>` : "";
       explanationHtml = `<div class="q-explanation">${topicHtml}${expHtml}</div>`;
     }
@@ -8708,7 +8960,7 @@
       <div class="kpi-card"><div class="kpi-label">⭐ מועדפים לחזרה</div><div class="kpi-value">${starredCount}</div></div>
     `;
 
-    // By subject
+    // By subject (with expandable sub-topics accordion when classified)
     const subjs = getUniqueSubjects();
     const subjHtml = subjs.map((s) => {
       const qs = QUESTIONS.filter((q) => getSubject(q) === s);
@@ -8716,16 +8968,66 @@
       const ok = solved.filter((q) => progress.attempts[q.id].isCorrect);
       const compPct = Math.round((solved.length / qs.length) * 100);
       const accPct = solved.length > 0 ? Math.round((ok.length / solved.length) * 100) : 0;
-      return `
-        <div class="prog-item">
+
+      const subjTopics = window.ExamTopics ? window.ExamTopics.getTopicsForSubjects(topicIndex, [s]) : [];
+      const topicRows = subjTopics
+        .map((t) => {
+          const tqs = qs.filter((q) => q.topic === t);
+          if (tqs.length === 0) return null;
+          const tSolved = tqs.filter((q) => progress.attempts[q.id]);
+          const tOk = tSolved.filter((q) => progress.attempts[q.id].isCorrect);
+          const tComp = Math.round((tSolved.length / tqs.length) * 100);
+          const tAcc = tSolved.length > 0 ? Math.round((tOk.length / tSolved.length) * 100) : null;
+          return { topic: t, total: tqs.length, solved: tSolved.length, comp: tComp, acc: tAcc };
+        })
+        .filter(Boolean)
+        .sort((a, b) => {
+          if (a.acc === null && b.acc === null) return b.total - a.total;
+          if (a.acc === null) return 1;
+          if (b.acc === null) return -1;
+          return a.acc - b.acc || b.total - a.total;
+        });
+
+      const headerBlock = `
           <div class="prog-item-head">
             <strong>${escapeHtml(formatSubject(s))} (${qs.length})</strong>
             <span>השלמה: ${compPct}% · דיוק: ${solved.length ? accPct + "%" : "—"}</span>
           </div>
-          <div class="prog-bar-bg"><div class="prog-bar-fill" style="width:${compPct}%"></div></div>
-        </div>`;
+          <div class="prog-bar-bg"><div class="prog-bar-fill" style="width:${compPct}%"></div></div>`;
+
+      if (topicRows.length === 0) {
+        return `<div class="prog-item">${headerBlock}</div>`;
+      }
+
+      const subListHtml = topicRows
+        .map((r) => `
+          <div class="prog-subtopic-row">
+            <div class="prog-subtopic-info">
+              <span class="prog-subtopic-name">📌 ${escapeHtml(r.topic)} (${r.total})</span>
+              <span class="prog-subtopic-stats">השלמה: ${r.comp}% · דיוק: ${r.acc !== null ? r.acc + "%" : "—"}</span>
+            </div>
+            <button type="button" class="btn-xs prog-subtopic-btn" data-analytics-topic="${escapeHtml(r.topic)}">תרגל</button>
+          </div>`)
+        .join("");
+
+      return `
+        <details class="prog-item prog-accordion">
+          <summary class="prog-accordion-summary">
+            ${headerBlock}
+            <span class="prog-accordion-hint">📌 ${topicRows.length} תתי-נושא מסווגים — לחץ לפירוט</span>
+          </summary>
+          <div class="prog-subtopics-list">${subListHtml}</div>
+        </details>`;
     }).join("");
-    el("subjectProgressList").innerHTML = subjHtml;
+    const subjListEl = el("subjectProgressList");
+    subjListEl.innerHTML = subjHtml;
+    subjListEl.querySelectorAll("[data-analytics-topic]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        filterByTopicFromTag(btn.dataset.analyticsTopic);
+      };
+    });
 
     // Summary recommendations
     const weakSubjs = subjs
@@ -11096,6 +11398,34 @@
       applyFilters();
       persistStudySession();
     };
+    el("btnToggleAllTopics")?.addEventListener("click", () => {
+      showAllTopicsExpanded = !showAllTopicsExpanded;
+      renderTopicFilterRow();
+    });
+    el("btnAllTopics")?.addEventListener("click", () => {
+      hasUserInteractedWithNav = true;
+      const activeFilters = getActiveFilters();
+      const visible = window.ExamTopics
+        ? window.ExamTopics.getTopicsForSubjects(topicIndex, activeFilters.subjects)
+        : topicIndex.allTopics;
+      const query = topicSearchTerm.trim().toLowerCase();
+      const toAdd = query ? visible.filter((t) => t.toLowerCase().includes(query)) : visible;
+      toAdd.forEach((t) => activeFilters.topics.add(t));
+      renderFilterChips();
+      applyFilters();
+      persistStudySession();
+    });
+    el("btnClearTopics")?.addEventListener("click", () => {
+      hasUserInteractedWithNav = true;
+      getActiveFilters().topics.clear();
+      renderFilterChips();
+      applyFilters();
+      persistStudySession();
+    });
+    el("topicSearchInput")?.addEventListener("input", (e) => {
+      topicSearchTerm = e.target.value || "";
+      renderTopicFilterRow();
+    });
     el("btnAllStatuses").onclick = () => {
       hasUserInteractedWithNav = true;
       filters.statuses = new Set(getStatusKeys());
@@ -11129,9 +11459,13 @@
       const activeFilters = getActiveFilters();
       activeFilters.exams.clear();
       activeFilters.subjects.clear();
+      activeFilters.topics.clear();
       if (currentMode !== "drill") filters.statuses.clear();
       activeFilters.recalledOnly = false;
       activeFilters.search = "";
+      topicSearchTerm = "";
+      showAllTopicsExpanded = false;
+      if (el("topicSearchInput")) el("topicSearchInput").value = "";
       el("searchInput").value = "";
       el("clearSearchBtn").classList.add("hidden");
       renderFilterChips();
@@ -11563,6 +11897,8 @@
     el("btnSimClearYears")?.addEventListener("click", () => setSimExamChipsFilter(() => false));
     el("btnSimAllSubjects")?.addEventListener("click", () => setSimSubjectChipsActive(true));
     el("btnSimClearSubjects")?.addEventListener("click", () => setSimSubjectChipsActive(false));
+    el("btnSimAllTopics")?.addEventListener("click", () => setSimTopicChipsActive(true));
+    el("btnSimClearTopics")?.addEventListener("click", () => setSimTopicChipsActive(false));
     el("simHideTimer")?.addEventListener("change", (e) => {
       saveSimHideTimerPref(e.target.checked);
     });
@@ -16139,6 +16475,7 @@
   initTopbarVisibility();
   initLightbox();
   initRecallDialog();
+  initTopics();
   updateIdentityUI();
   updateSyncStatusUI();
   renderFilterChips();

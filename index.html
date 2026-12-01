@@ -351,6 +351,24 @@
           <div class="chips-wrap" id="subjectChips"></div>
         </div>
 
+        <div class="filter-row hidden" id="topicFilterRow">
+          <div class="filter-label">
+            <div class="topic-label-main">
+              <span>📌 תת-נושא</span>
+              <span class="topic-coverage-hint" id="topicCoverageHint"></span>
+            </div>
+            <div class="filter-mini-links">
+              <button type="button" class="link-btn" id="btnToggleAllTopics">הצג הכל</button>
+              <button type="button" class="link-btn" id="btnAllTopics">הכל</button>
+              <button type="button" class="link-btn" id="btnClearTopics">נקה</button>
+            </div>
+          </div>
+          <div class="topic-search-wrap" id="topicSearchWrap">
+            <input type="search" id="topicSearchInput" class="topic-search-input" placeholder="חפש תת-נושא..." autocomplete="off" />
+          </div>
+          <div class="chips-wrap" id="topicChips"></div>
+        </div>
+
         <div class="filter-row" id="statusFilterRow">
           <div class="filter-label">
             <span>🏷️ סטטוס</span>
@@ -571,6 +589,16 @@
                   </div>
                 </div>
                 <div class="chips-wrap" id="simSubjectChips"></div>
+              </div>
+              <div class="inline-field hidden" id="simTopicField">
+                <div class="sim-field-head">
+                  <label>תתי-נושא (אופציונלי):</label>
+                  <div class="filter-mini-links">
+                    <button type="button" class="link-btn" id="btnSimAllTopics">הכל</button>
+                    <button type="button" class="link-btn" id="btnSimClearTopics">נקה</button>
+                  </div>
+                </div>
+                <div class="chips-wrap" id="simTopicChips"></div>
               </div>
               <p class="muted sim-ratio-hint" id="simRatioHint"></p>
             </div>
@@ -1963,6 +1991,7 @@
   <script src="export.js?v=20261128a"></script>
   <script src="dialog-controls.js?v=20261127a"></script>
   <script src="recall-groups.js?v=20261130-recall1"></script>
-  <script src="app.js?v=20261130-recall2"></script>
+  <script src="topics.js?v=20261201-topics1"></script>
+  <script src="app.js?v=20261201-topics1"></script>
 </body>
 </html>
