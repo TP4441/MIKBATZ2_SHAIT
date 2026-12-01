@@ -18,6 +18,7 @@
   const COMMUNITY_PROBLEMS_CACHE_KEY = "med_exam_cluster2_community_problems_cache_v1";
   const COMMUNITY_PROBLEM_FLAGS_CACHE_KEY = "med_exam_cluster2_community_problem_flags_cache_v1";
   const QUESTION_OVERRIDES_CACHE_KEY = "med_exam_cluster2_question_overrides_cache_v1";
+  const CUSTOM_QUESTIONS_CACHE_KEY = "med_exam_cluster2_custom_questions_cache_v1";
   const TAKEN_NAMES_CACHE_KEY = "med_exam_cluster2_taken_names_cache_v1";
   const CUSTOM_IDENTITIES_CACHE_KEY = "med_exam_cluster2_custom_identities_cache_v1";
   const ADMIN_TOKEN_LOCAL_KEY = "med_exam_cluster2_admin_token_v1";
@@ -314,7 +315,8 @@
 
   const RAW_QUESTIONS = DATA.questions;
   const RAW_Q_MAP = new Map(RAW_QUESTIONS.map((q) => [q.id, q]));
-  const EXAMS = (DATA.exams || []).map((ex) => ({ ...ex }));
+  const RAW_EXAMS = (DATA.exams || []).map((ex) => ({ ...ex }));
+  let EXAMS = RAW_EXAMS.map((ex) => ({ ...ex }));
   let QUESTIONS = [];
   let Q_MAP = new Map();
   let recallIndex = new Map();
@@ -333,6 +335,8 @@
   let communityProblems = loadCommunityProblemsCache(); // { qId: { userId: { type, text, author, emoji, category, updatedAt } } }
   let communityProblemFlags = loadCommunityProblemFlagsCache(); // { qId: { problemUserId: { flaggerUserId: { author, emoji, category, createdAt } } } }
   let questionOverrides = loadQuestionOverridesCache(); // { qId: { hidden, stem, options, correct, allAccepted, appealNote, subject, updatedAt } }
+  let customQuestions = loadCustomQuestionsCache(); // [ { id, kind, examName, subject, topic, stem, options, correct, ... } ]
+  let simSourceFilter = "all"; // 'all' | 'exams' | 'practice'
   let takenNamesMap = loadTakenNamesCache(); // { name: userId }
   let customIdentitiesList = loadCustomIdentitiesCache(); // [ { name, emoji, category, custom: true } ]
   let userBlockedInfo = { blocked: false, reason: "" };
@@ -462,6 +466,7 @@
 
   // Filter state
   const filters = {
+    source: "all", // 'all' | 'exams' | 'practice'
     exams: new Set(), // empty = all
     subjects: new Set(), // empty = all
     topics: new Set(), // empty = all
@@ -473,6 +478,7 @@
 
   // Separate filter state for Drill ("תיקון טעויות") so practice filters don't leak into mistakes
   const drillFilters = {
+    source: "all", // 'all' | 'exams' | 'practice'
     exams: new Set(), // empty = all
     subjects: new Set(), // empty = all
     topics: new Set(), // empty = all
@@ -1367,6 +1373,23 @@
     } catch {}
   }
 
+  function loadCustomQuestionsCache() {
+    try {
+      const raw = localStorage.getItem(CUSTOM_QUESTIONS_CACHE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((q) => q && typeof q.id === "string" && q.stem) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveCustomQuestionsCache() {
+    try {
+      localStorage.setItem(CUSTOM_QUESTIONS_CACHE_KEY, JSON.stringify(customQuestions));
+    } catch {}
+  }
+
   function getFullIdentityCatalog() {
     const merged = [...IDENTITY_CATALOG];
     const seen = new Set(IDENTITY_CATALOG.map((item) => item.name));
@@ -1413,19 +1436,78 @@
     };
   }
 
+  function isPracticeQuestion(q) {
+    return Boolean(q && (q.isPractice || q.kind === "practice" || q.exam === PRACTICE_EXAM_NAME));
+  }
+
+  function matchesSourceFilter(q, source) {
+    if (!source || source === "all") return true;
+    const prac = isPracticeQuestion(q);
+    return source === "practice" ? prac : !prac;
+  }
+
   function rebuildEffectiveQuestions({ render = true } = {}) {
+    const nextExams = RAW_EXAMS.map((ex) => ({
+      ...ex,
+      isPractice: ex.name === PRACTICE_EXAM_NAME,
+    }));
+    const examIndexByName = new Map(nextExams.map((ex, i) => [ex.name, i]));
+
     const nextQuestions = [];
     for (const rawQ of RAW_QUESTIONS) {
       const ov = questionOverrides[rawQ.id];
       if (ov && ov.hidden) continue;
       nextQuestions.push(applyOverrideToQuestion(rawQ, ov));
     }
+
+    const customNumCounter = new Map();
+    for (const q of nextQuestions) {
+      customNumCounter.set(q.exam, Math.max(customNumCounter.get(q.exam) || 0, Number(q.num) || 0));
+    }
+
+    if (Array.isArray(customQuestions) && customQuestions.length > 0 && window.CustomQuestions) {
+      for (const cq of customQuestions) {
+        if (!cq || !cq.id) continue;
+        const ov = questionOverrides[cq.id];
+        if (ov && ov.hidden) continue;
+        const isPrac = cq.kind !== "exam";
+        const examName = String(
+          cq.examName || (isPrac ? window.CustomQuestions.DEFAULT_PRACTICE_EXAM_NAME : "מבחן נוסף")
+        ).trim();
+        let exIdx = examIndexByName.get(examName);
+        if (exIdx === undefined) {
+          exIdx = nextExams.length;
+          examIndexByName.set(examName, exIdx);
+          nextExams.push({
+            index: exIdx,
+            name: examName,
+            expectedCount: 0,
+            pdf: null,
+            isCustom: true,
+            isPractice: isPrac,
+          });
+        }
+        const nextNum = (customNumCounter.get(examName) || 0) + 1;
+        customNumCounter.set(examName, nextNum);
+        const normalized = window.CustomQuestions.normalizeCustomQuestionForBank(cq, exIdx, nextNum);
+        nextQuestions.push(applyOverrideToQuestion(normalized, ov));
+      }
+    }
+
+    EXAMS = nextExams;
     QUESTIONS = nextQuestions;
     Q_MAP = new Map(QUESTIONS.map((q) => [q.id, q]));
 
+    if (window.ExamTopics && topicIndex) {
+      window.ExamTopics.registerCustomQuestionTopics(topicIndex, QUESTIONS);
+      window.ExamTopics.hydrateQuestionTopics(QUESTIONS, topicIndex);
+    }
+
     const countsByExam = new Map();
+    let practiceCount = 0;
     for (const q of QUESTIONS) {
       countsByExam.set(q.exam, (countsByExam.get(q.exam) || 0) + 1);
+      if (isPracticeQuestion(q)) practiceCount += 1;
     }
     EXAMS.forEach((ex) => {
       ex.expectedCount = countsByExam.get(ex.name) || 0;
@@ -1435,7 +1517,10 @@
 
     const statsBadge = el("totalStatsBadge");
     if (statsBadge) {
-      statsBadge.textContent = `${QUESTIONS.length} שאלות · ${EXAMS.length} מבחנים`;
+      const realExamsCount = EXAMS.filter((ex) => !ex.isPractice && ex.expectedCount > 0).length;
+      statsBadge.textContent = practiceCount > 0
+        ? `${QUESTIONS.length} שאלות · ${realExamsCount} מבחנים · ${practiceCount} תרגול`
+        : `${QUESTIONS.length} שאלות · ${realExamsCount} מבחנים`;
     }
 
     if (render) {
@@ -3486,6 +3571,7 @@
       problems = null,
       problemFlags = null,
       overrides = null,
+      customQuestions: incomingCustomQuestions = null,
       takenNames = null,
       customIdentities = null,
       onlineUsers = null,
@@ -3507,10 +3593,13 @@
       });
     }
 
-    const hasCommunityData = Boolean(notes || noteReplies || problems || problemFlags || overrides || takenNames);
+    const hasCommunityData = Boolean(
+      notes || noteReplies || problems || problemFlags || overrides || Array.isArray(incomingCustomQuestions) || takenNames
+    );
     if (!hasCommunityData) return;
 
     const prevOverridesJson = JSON.stringify(questionOverrides);
+    const prevCustomQJson = JSON.stringify(customQuestions);
 
     if (notes && typeof notes === "object") {
       mergeCloudIntoLocal({ version: 1, notes });
@@ -3567,6 +3656,10 @@
       questionOverrides = overrides;
       saveQuestionOverridesCache();
     }
+    if (Array.isArray(incomingCustomQuestions)) {
+      customQuestions = incomingCustomQuestions;
+      saveCustomQuestionsCache();
+    }
 
     if (runIdentityCheck && identityNeedsCloudCheck) {
       identityNeedsCloudCheck = false;
@@ -3620,7 +3713,8 @@
     }
 
     const nextOverridesJson = JSON.stringify(questionOverrides);
-    if (prevOverridesJson !== nextOverridesJson) {
+    const nextCustomQJson = JSON.stringify(customQuestions);
+    if (prevOverridesJson !== nextOverridesJson || prevCustomQJson !== nextCustomQJson) {
       rebuildEffectiveQuestions({ render: true });
     } else {
       refreshActiveNotesUI(null, true);
@@ -3645,6 +3739,7 @@
         problems: data.problems,
         problemFlags: data.problemFlags,
         overrides: data.overrides,
+        customQuestions: Array.isArray(data.customQuestions) ? data.customQuestions : null,
         takenNames: data.takenNames,
         customIdentities: data.customIdentities,
         onlineUsers: data.onlineUsers,
@@ -4736,15 +4831,35 @@
       }
     }
 
+    // Source filter (הכל / מבחני עבר / שאלות תרגול)
+    const sourceGroup = el("sourceFilterGroup");
+    const totalPracticeInBank = QUESTIONS.filter((q) => isPracticeQuestion(q)).length;
+    if (sourceGroup) {
+      sourceGroup.classList.toggle("hidden", totalPracticeInBank === 0);
+      if (totalPracticeInBank === 0 && activeFilters.source !== "all") {
+        activeFilters.source = "all";
+      }
+      const totalExamsQ = QUESTIONS.length - totalPracticeInBank;
+      sourceGroup.querySelectorAll("[data-source-filter]").forEach((btn) => {
+        const val = btn.dataset.sourceFilter;
+        btn.classList.toggle("active", (activeFilters.source || "all") === val);
+        if (val === "all") btn.textContent = `הכל (${QUESTIONS.length})`;
+        else if (val === "exams") btn.textContent = `📝 מבחני עבר (${totalExamsQ})`;
+        else if (val === "practice") btn.textContent = `🎯 שאלות תרגול (${totalPracticeInBank})`;
+      });
+    }
+
     const examWrap = el("examChips");
     examWrap.innerHTML = "";
     EXAMS.forEach((ex) => {
+      const isPractice = Boolean(ex.isPractice || ex.name === PRACTICE_EXAM_NAME);
+      if (activeFilters.source === "exams" && isPractice) return;
+      if (activeFilters.source === "practice" && !isPractice) return;
       const count = isDrill ? (drillExamCounts.get(ex.name) || 0) : ex.expectedCount;
       const isSelected = activeFilters.exams.has(ex.name);
-      const isPractice = ex.name === PRACTICE_EXAM_NAME;
       const btn = document.createElement("button");
       btn.className = "chip" + (isPractice ? " chip-practice" : "") + (isSelected ? " active" : "") + (isDrill && count === 0 && !isSelected ? " chip-empty" : "");
-      btn.textContent = `${ex.name} (${count})`;
+      btn.textContent = `${isPractice ? "🎯 " : ""}${ex.name} (${count})`;
       btn.onclick = () => {
         hasUserInteractedWithNav = true;
         if (activeFilters.exams.has(ex.name)) activeFilters.exams.delete(ex.name);
@@ -4828,10 +4943,11 @@
       }
     }
 
-    // Compute live counts per topic given current exams & subjects
+    // Compute live counts per topic given current source, exams & subjects
     const topicCounts = new Map();
     for (const q of basePool) {
       if (!q.topic) continue;
+      if (!matchesSourceFilter(q, activeFilters.source)) continue;
       if (activeFilters.exams.size > 0 && !activeFilters.exams.has(q.exam)) continue;
       const s = getSubject(q);
       if (activeFilters.subjects.size > 0 && !activeFilters.subjects.has(s)) continue;
@@ -5044,6 +5160,7 @@
     const recalledOnly = isRecallFilterActive(activeFilters);
 
     filteredList = basePool.filter((q) => {
+      if (!matchesSourceFilter(q, activeFilters.source)) return false;
       if (activeFilters.exams.size > 0 && !activeFilters.exams.has(q.exam)) return false;
       const s = getSubject(q);
       if (activeFilters.subjects.size > 0 && !activeFilters.subjects.has(s)) return false;
@@ -5763,7 +5880,7 @@
       .then((response) => (response.ok ? response.json() : null))
       .then((payload) => {
         topicIndex = window.ExamTopics.buildTopicIndex(payload, RAW_Q_MAP);
-        if (topicIndex.topicById.size === 0) return;
+        window.ExamTopics.registerCustomQuestionTopics(topicIndex, QUESTIONS);
         window.ExamTopics.hydrateQuestionTopics(QUESTIONS, topicIndex);
         renderFilterChips();
         renderSimTopicChips();
@@ -6057,9 +6174,19 @@
     if (currentMode === "practice" || currentMode === "drill") updateRecallBadge(recallBadge, q.id);
 
     const examBadge = el("qExamBadge");
-    examBadge.textContent = `${q.exam} · שאלה ${q.num}`;
-    examBadge.classList.toggle("practice-badge", q.exam === PRACTICE_EXAM_NAME);
+    const isPracQ = isPracticeQuestion(q);
+    examBadge.textContent = isPracQ ? `🎯 ${q.exam} · שאלה ${q.num}` : `${q.exam} · שאלה ${q.num}`;
+    examBadge.classList.toggle("practice-badge", isPracQ);
     el("qSubjectBadge").textContent = formatSubject(getSubject(q));
+    const contribBadge = el("qContributorBadge");
+    if (contribBadge) {
+      if (q.isCustom && q.submittedBy && q.submittedBy.name) {
+        contribBadge.textContent = `מאת: ${q.submittedBy.emoji ? q.submittedBy.emoji + " " : ""}${q.submittedBy.name}`;
+        contribBadge.classList.remove("hidden");
+      } else {
+        contribBadge.classList.add("hidden");
+      }
+    }
     el("qAppealBadge").classList.toggle("hidden", !(q.correct.length > 1 || q.allAccepted));
 
     const pdfLink = el("qPdfLink");
@@ -6951,6 +7078,7 @@
       buckets.set(s, []);
     }
     for (const q of QUESTIONS) {
+      if (!matchesSourceFilter(q, simSourceFilter)) continue;
       if (filterByExam && !examsSet.has(q.exam)) continue;
       if (filterByTopic && !topicsSet.has(q.topic || "")) continue;
       const s = getSubject(q);
@@ -6988,6 +7116,7 @@
     const availableCounts = new Map();
     for (const s of effectiveSubjs) availableCounts.set(s, 0);
     for (const q of QUESTIONS) {
+      if (!matchesSourceFilter(q, simSourceFilter)) continue;
       if (filterByExam && !chosenExams.has(q.exam)) continue;
       if (filterByTopic && !chosenTopics.has(q.topic || "")) continue;
       const s = getSubject(q);
@@ -7045,6 +7174,24 @@
       sel.value = prevSelectedExam;
     }
 
+    const simSourceField = el("simSourceFilterField");
+    const hasPracticeForSim = QUESTIONS.some((q) => isPracticeQuestion(q));
+    if (simSourceField) {
+      simSourceField.classList.toggle("hidden", !hasPracticeForSim);
+      if (!hasPracticeForSim) simSourceFilter = "all";
+      simSourceField.querySelectorAll("[data-sim-source]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.simSource === simSourceFilter);
+        btn.onclick = () => {
+          simSourceFilter = btn.dataset.simSource || "all";
+          simSourceField.querySelectorAll("[data-sim-source]").forEach((b) => {
+            b.classList.toggle("active", b.dataset.simSource === simSourceFilter);
+          });
+          selectSimTypeRadio("custom");
+          updateCustomSimRatioHint();
+        };
+      });
+    }
+
     const simExamWrap = el("simExamChips");
     if (simExamWrap) {
       const hadInitializedExams = simExamWrap.dataset.initialized === "1";
@@ -7053,11 +7200,11 @@
       EXAMS.forEach((ex) => {
         const btn = document.createElement("button");
         btn.type = "button";
-        const isPractice = ex.name === PRACTICE_EXAM_NAME;
+        const isPractice = Boolean(ex.isPractice || ex.name === PRACTICE_EXAM_NAME);
         const isActive = hadInitializedExams ? prevExams.has(ex.name) : true;
         btn.className = "chip" + (isPractice ? " chip-practice" : "") + (isActive ? " active" : "");
         btn.dataset.exam = ex.name;
-        btn.textContent = ex.name;
+        btn.textContent = isPractice ? `🎯 ${ex.name}` : ex.name;
         btn.title = `${ex.name} (${ex.expectedCount} שאלות)`;
         btn.onclick = () => {
           btn.classList.toggle("active");
@@ -12559,6 +12706,8 @@
     if (panelLabel) panelLabel.textContent = supOnly ? "דאשבורד למפקח" : "מנהל";
 
     el("adminQuestionActions")?.classList.toggle("hidden", !hasPanel);
+    el("btnOpenContributeModal")?.classList.toggle("hidden", !hasPanel);
+    document.querySelector('[data-tool="btnOpenContributeModal"]')?.classList.toggle("hidden", !hasPanel);
     if (isStudyMode(currentMode) && filteredList.length > 0) {
       const q = filteredList[currentIndex];
       if (q) {
@@ -13165,15 +13314,16 @@
     el("btnAdminLogout")?.classList.toggle("hidden", !full);
     document.querySelectorAll(".admin-tab-btn").forEach((btn) => {
       const tabKey = btn.dataset.adminTab;
-      const allowedForSup = tabKey === "overrides" || tabKey === "moderation";
+      const allowedForSup = tabKey === "overrides" || tabKey === "moderation" || tabKey === "customQuestions";
       btn.classList.toggle("hidden", !full && !allowedForSup);
     });
 
-    if (!full && adminActiveTab !== "overrides" && adminActiveTab !== "moderation") {
-      adminActiveTab = "overrides";
+    if (!full && adminActiveTab !== "overrides" && adminActiveTab !== "moderation" && adminActiveTab !== "customQuestions") {
+      adminActiveTab = "customQuestions";
     }
     el("adminDashboardModal").classList.remove("hidden");
     switchAdminTab(adminActiveTab);
+    loadAdminCustomQuestions(false);
     if (full) {
       loadAdminUsers(false);
       loadAdminFeedback(false);
@@ -13191,7 +13341,8 @@
     if (full) {
       adminActiveTab = tab || "users";
     } else if (canMod) {
-      adminActiveTab = tab === "moderation" ? "moderation" : "overrides";
+      adminActiveTab =
+        tab === "moderation" || tab === "overrides" || tab === "customQuestions" ? tab : "customQuestions";
     } else {
       adminActiveTab = "overrides";
     }
@@ -13201,6 +13352,7 @@
       btn.setAttribute("aria-selected", active ? "true" : "false");
     });
     el("adminTabUsers").classList.toggle("hidden", !full || adminActiveTab !== "users");
+    el("adminTabCustomQuestions")?.classList.toggle("hidden", !canMod || adminActiveTab !== "customQuestions");
     el("adminTabOverrides").classList.toggle("hidden", !canMod || adminActiveTab !== "overrides");
     el("adminTabModeration").classList.toggle("hidden", !canMod || adminActiveTab !== "moderation");
     el("adminTabFeedback")?.classList.toggle("hidden", !full || adminActiveTab !== "feedback");
@@ -13208,6 +13360,10 @@
     el("adminTabTraffic")?.classList.toggle("hidden", !full || adminActiveTab !== "traffic");
 
     if (adminActiveTab === "users" && full) renderAdminUsersTab();
+    else if (adminActiveTab === "customQuestions" && canMod) {
+      renderAdminCustomQuestionsTab();
+      if (!adminCustomQuestionsLoaded && !adminCustomQuestionsLoading) loadAdminCustomQuestions(false);
+    }
     else if (adminActiveTab === "overrides" && canMod) renderAdminOverridesTab();
     else if (adminActiveTab === "moderation" && canMod) renderAdminModerationTab();
     else if (adminActiveTab === "feedback" && full) renderAdminFeedbackTab();
@@ -15765,6 +15921,7 @@
             problems: data.problems && typeof data.problems === "object" ? data.problems : {},
             problemFlags: data.problemFlags && typeof data.problemFlags === "object" ? data.problemFlags : {},
             overrides: data.overrides && typeof data.overrides === "object" ? data.overrides : {},
+            customQuestions: Array.isArray(data.customQuestions) ? data.customQuestions : null,
             communityVersion: Number(data.communityVersion) || 0,
             mirrorToLocalServer: true,
             fromCloud: true,
@@ -16605,6 +16762,1143 @@
   window.addEventListener("pagehide", () => {
     flushPendingCloudSyncOnExit();
   });
+
+  // =========================================================================
+  // Custom Exams & Practice Questions (Contribute Tool + Admin Review Queue)
+  // =========================================================================
+  const CUSTOM_TOPIC_OPTION_VALUE = "__custom__";
+  let contribActiveTab = "single";
+  let contribSingleKind = "practice";
+  let contribBulkKind = "practice";
+  let contribSingleOptions = [
+    { text: "", correct: true },
+    { text: "", correct: false },
+    { text: "", correct: false },
+    { text: "", correct: false },
+  ];
+  let contribSingleImages = []; // [ { previewUrl, blob, width, height, bytes, uploadedUrl?, imageId? } ]
+  let contribBulkParsedItems = [];
+  let mySubmissionsCache = [];
+
+  let adminCustomQuestionsCache = [];
+  let adminCustomQuestionsCounts = { pending: 0, approved: 0, rejected: 0, all: 0 };
+  let adminCustomQuestionsFilter = "pending";
+  let adminCustomQuestionsLoaded = false;
+  let adminCustomQuestionsLoading = false;
+  let activeAdminEditCustomQId = null;
+  let adminCQDraftOptions = [];
+
+  function getAllSubjectChoices() {
+    const set = new Set(getUniqueSubjects());
+    if (topicIndex && topicIndex.topicsBySubject) {
+      for (const s of topicIndex.topicsBySubject.keys()) {
+        if (s) set.add(s);
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "he"));
+  }
+
+  function populateContributeSuggestions() {
+    const examList = el("contribExamNameSuggestions");
+    if (examList) {
+      examList.innerHTML = "";
+      const names = new Set(["שאלות תרגול", ...EXAMS.map((ex) => ex.name)]);
+      names.forEach((name) => {
+        const opt = document.createElement("option");
+        opt.value = name;
+        examList.appendChild(opt);
+      });
+    }
+    const topicList = el("contribTopicSuggestions");
+    if (topicList) {
+      topicList.innerHTML = "";
+      const allT = topicIndex && Array.isArray(topicIndex.allTopics) ? topicIndex.allTopics : [];
+      allT.forEach((t) => {
+        const opt = document.createElement("option");
+        opt.value = t;
+        topicList.appendChild(opt);
+      });
+    }
+  }
+
+  function populateSubjectSelect(selectEl, preferredValue) {
+    if (!selectEl) return;
+    const subjects = getAllSubjectChoices();
+    const prev = preferredValue || selectEl.value;
+    selectEl.innerHTML = "";
+    subjects.forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s;
+      opt.textContent = formatSubject(s);
+      selectEl.appendChild(opt);
+    });
+    if (prev && subjects.includes(prev)) {
+      selectEl.value = prev;
+    }
+  }
+
+  function populateTopicSelectForSubject(selectEl, customInputEl, subject, preferredTopic) {
+    if (!selectEl) return;
+    const topics =
+      window.ExamTopics && topicIndex
+        ? window.ExamTopics.getTopicsForSubjects(topicIndex, subject ? [subject] : [])
+        : [];
+    selectEl.innerHTML = "";
+
+    const emptyOpt = document.createElement("option");
+    emptyOpt.value = "";
+    emptyOpt.textContent = "— ללא תת-נושא (כללי) —";
+    selectEl.appendChild(emptyOpt);
+
+    topics.forEach((t) => {
+      const opt = document.createElement("option");
+      opt.value = t;
+      opt.textContent = t;
+      selectEl.appendChild(opt);
+    });
+
+    const customOpt = document.createElement("option");
+    customOpt.value = CUSTOM_TOPIC_OPTION_VALUE;
+    customOpt.textContent = "➕ תת-נושא חדש...";
+    selectEl.appendChild(customOpt);
+
+    if (preferredTopic) {
+      if (topics.includes(preferredTopic)) {
+        selectEl.value = preferredTopic;
+        customInputEl?.classList.add("hidden");
+        if (customInputEl) customInputEl.value = "";
+      } else {
+        selectEl.value = CUSTOM_TOPIC_OPTION_VALUE;
+        customInputEl?.classList.remove("hidden");
+        if (customInputEl) customInputEl.value = preferredTopic;
+      }
+    } else {
+      selectEl.value = "";
+      customInputEl?.classList.add("hidden");
+      if (customInputEl) customInputEl.value = "";
+    }
+  }
+
+  function readTopicValue(selectEl, customInputEl) {
+    if (!selectEl) return "";
+    if (selectEl.value === CUSTOM_TOPIC_OPTION_VALUE) {
+      return (customInputEl?.value || "").trim();
+    }
+    return (selectEl.value || "").trim();
+  }
+
+  function updateContribKindUI(scope, kind) {
+    const isExam = kind === "exam";
+    if (scope === "single") {
+      contribSingleKind = isExam ? "exam" : "practice";
+      el("contribSingleKindChips")?.querySelectorAll("[data-cq-kind]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.cqKind === contribSingleKind);
+      });
+      const lbl = el("contribSingleExamLabel");
+      const inp = el("contribSingleExamName");
+      if (lbl) lbl.textContent = isExam ? "שם מבחן / מועד *" : "שם מקבץ תרגול (אופציונלי)";
+      if (inp) inp.placeholder = isExam ? "למשל: 2026 · מועד ב׳" : "למשל: שאלות תרגול / סיכום המטולוגיה...";
+    } else {
+      contribBulkKind = isExam ? "exam" : "practice";
+      el("contribBulkKindChips")?.querySelectorAll("[data-cq-kind]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.cqKind === contribBulkKind);
+      });
+      const lbl = el("contribBulkExamLabel");
+      const inp = el("contribBulkExamName");
+      if (lbl) lbl.textContent = isExam ? "שם מבחן / מועד (ברירת מחדל) *" : "שם מקבץ תרגול (ברירת מחדל)";
+      if (inp) inp.placeholder = isExam ? "למשל: 2026 · מועד ב׳" : "למשל: שאלות תרגול";
+      reparseBulkPreview();
+    }
+  }
+
+  function renderContribSingleOptions() {
+    const wrap = el("contribSingleOptionsList");
+    if (!wrap) return;
+    wrap.innerHTML = "";
+    contribSingleOptions.forEach((opt, idx) => {
+      const row = document.createElement("div");
+      row.className = "admin-option-row";
+
+      const checkLabel = document.createElement("label");
+      checkLabel.className = "admin-opt-correct-check";
+      checkLabel.title = "סמן כתשובה נכונה";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = Boolean(opt.correct);
+      cb.addEventListener("change", () => {
+        contribSingleOptions[idx].correct = cb.checked;
+      });
+      const letterSpan = document.createElement("span");
+      letterSpan.className = "admin-opt-letter";
+      letterSpan.textContent = HEBREW_LETTERS[idx] || String(idx + 1);
+      checkLabel.appendChild(cb);
+      checkLabel.appendChild(letterSpan);
+
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "admin-opt-input";
+      input.placeholder = `מסיח ${HEBREW_LETTERS[idx] || idx + 1}...`;
+      input.value = opt.text;
+      input.addEventListener("input", () => {
+        contribSingleOptions[idx].text = input.value;
+      });
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "btn-ghost btn-sm admin-opt-remove";
+      removeBtn.textContent = "✕";
+      removeBtn.title = "הסר מסיח";
+      removeBtn.disabled = contribSingleOptions.length <= 2;
+      removeBtn.addEventListener("click", () => {
+        if (contribSingleOptions.length <= 2) return;
+        contribSingleOptions.splice(idx, 1);
+        renderContribSingleOptions();
+      });
+
+      row.appendChild(checkLabel);
+      row.appendChild(input);
+      row.appendChild(removeBtn);
+      wrap.appendChild(row);
+    });
+    const addBtn = el("btnContribAddOption");
+    if (addBtn) addBtn.disabled = contribSingleOptions.length >= 6;
+  }
+
+  function renderContribSingleImages() {
+    const strip = el("contribSingleImagesPreview");
+    if (!strip) return;
+    strip.innerHTML = "";
+    strip.classList.toggle("hidden", contribSingleImages.length === 0);
+    contribSingleImages.forEach((item, idx) => {
+      const thumb = document.createElement("div");
+      thumb.className = "note-draft-img-item";
+      const img = document.createElement("img");
+      img.className = "note-draft-img-thumb";
+      img.src = item.previewUrl || item.uploadedUrl;
+      img.alt = `תמונה ${idx + 1}`;
+      img.onclick = () => openLightbox(img.src, `תמונה ${idx + 1}`);
+
+      const sizeBadge = document.createElement("span");
+      sizeBadge.className = "note-draft-img-size";
+      sizeBadge.textContent = item.bytes ? formatNoteImageBytes(item.bytes) : "תמונה";
+
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button";
+      rmBtn.className = "note-draft-img-remove";
+      rmBtn.textContent = "✕";
+      rmBtn.title = "הסר תמונה";
+      rmBtn.onclick = () => {
+        if (item.previewUrl) {
+          try { URL.revokeObjectURL(item.previewUrl); } catch {}
+        }
+        contribSingleImages.splice(idx, 1);
+        renderContribSingleImages();
+      };
+
+      thumb.appendChild(img);
+      thumb.appendChild(sizeBadge);
+      thumb.appendChild(rmBtn);
+      strip.appendChild(thumb);
+    });
+  }
+
+  function resetContribSingleForm() {
+    if (el("contribSingleStem")) el("contribSingleStem").value = "";
+    if (el("contribSingleExplanation")) el("contribSingleExplanation").value = "";
+    contribSingleOptions = [
+      { text: "", correct: true },
+      { text: "", correct: false },
+      { text: "", correct: false },
+      { text: "", correct: false },
+    ];
+    contribSingleImages.forEach((item) => {
+      if (item.previewUrl) {
+        try { URL.revokeObjectURL(item.previewUrl); } catch {}
+      }
+    });
+    contribSingleImages = [];
+    renderContribSingleOptions();
+    renderContribSingleImages();
+  }
+
+  function getCustomQuestionAuthHeaders() {
+    const headers = { "Content-Type": "application/json" };
+    if (isFullAdmin() && adminState.token) {
+      headers.Authorization = `Bearer ${adminState.token}`;
+    }
+    if (userIdentity && userIdentity.userId && userIdentity.clientSecret) {
+      headers["X-User-Id"] = userIdentity.userId;
+      headers["X-Client-Secret"] = userIdentity.clientSecret;
+    }
+    return headers;
+  }
+
+  async function submitCustomQuestionsToCloud(questionsList) {
+    if (!isCloudApiConfigured()) {
+      throw new Error("שרת הענן אינו זמין כרגע");
+    }
+    const res = await fetch(`${CLOUD_API_BASE}/api/custom-questions/submit`, {
+      method: "POST",
+      headers: getCustomQuestionAuthHeaders(),
+      body: JSON.stringify({
+        userId: userIdentity?.userId || "",
+        author: userIdentity?.name || "",
+        emoji: userIdentity?.emoji || "",
+        category: userIdentity?.category || "",
+        questions: questionsList,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `שגיאה בשליחה (${res.status})`);
+    }
+    return data;
+  }
+
+  async function handleSubmitSingleCustomQuestion() {
+    const btn = el("btnContribSubmitSingle");
+    const kind = contribSingleKind;
+    const examName = (el("contribSingleExamName")?.value || "").trim() || (kind === "practice" ? "שאלות תרגול" : "");
+    const subject = (el("contribSingleSubject")?.value || "").trim();
+    const topic = readTopicValue(el("contribSingleTopicSelect"), el("contribSingleTopicCustom"));
+    const stem = (el("contribSingleStem")?.value || "").trim();
+    const explanation = (el("contribSingleExplanation")?.value || "").trim();
+
+    const cleanOpts = [];
+    const correct = [];
+    contribSingleOptions.forEach((o) => {
+      const t = (o.text || "").trim();
+      if (!t) return;
+      if (o.correct) correct.push(cleanOpts.length);
+      cleanOpts.push(t);
+    });
+
+    if (kind === "exam" && !examName) {
+      showToast("⚠️ בשאלת מבחן חובה להזין שם מבחן / מועד");
+      return;
+    }
+    if (!subject) {
+      showToast("⚠️ חובה לבחור נושא (מקצוע)");
+      return;
+    }
+    if (stem.length < 4) {
+      showToast("⚠️ יש להזין נוסח שאלה");
+      return;
+    }
+    if (cleanOpts.length < 2) {
+      showToast("⚠️ יש להזין לפחות 2 מסיחים");
+      return;
+    }
+    if (correct.length === 0) {
+      showToast("⚠️ חובה לסמן לפחות תשובה נכונה אחת");
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ שולח...";
+    }
+    try {
+      const uploadedImages = [];
+      for (const item of contribSingleImages) {
+        if (item.uploadedUrl) {
+          uploadedImages.push({ imageId: item.imageId || "", url: item.uploadedUrl });
+        } else if (item.blob) {
+          const uploaded = await uploadNoteImageBlob("custom_q_upload", item);
+          if (uploaded && uploaded.url) {
+            item.uploadedUrl = uploaded.url;
+            item.imageId = uploaded.imageId || "";
+            uploadedImages.push({ imageId: item.imageId, url: uploaded.url });
+          }
+        }
+      }
+
+      const data = await submitCustomQuestionsToCloud([
+        {
+          kind,
+          examName,
+          subject,
+          topic,
+          stem,
+          options: cleanOpts,
+          correct,
+          explanation,
+          images: uploadedImages,
+        },
+      ]);
+
+      resetContribSingleForm();
+      if (data.autoApproved) {
+        showToast("✅ השאלה פורסמה מיד בבנק השאלות!");
+        await bootstrapCloudState(false);
+      } else {
+        showToast("🎉 השאלה נשלחה לבדיקת מנהל! תוכל לעקוב אחריה בלשונית 'ההגשות שלי'.");
+      }
+      loadMySubmissions(false);
+    } catch (err) {
+      showToast(`❌ ${err?.message || "שגיאה בשליחת השאלה"}`);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = canEditQuestions() ? "🚀 פרסם שאלה מיד" : "🚀 שלח שאלה לאישור";
+      }
+    }
+  }
+
+  function reparseBulkPreview() {
+    const raw = el("contribBulkTextarea")?.value || "";
+    const summaryEl = el("contribBulkSummary");
+    const listEl = el("contribBulkPreviewList");
+    const submitBtn = el("btnContribSubmitBulk");
+    if (!window.CustomQuestions || !listEl || !summaryEl || !submitBtn) return;
+
+    if (!raw.trim()) {
+      contribBulkParsedItems = [];
+      listEl.innerHTML = "";
+      summaryEl.textContent = "הדבק שאלות כדי לראות תצוגה מקדימה לפני שליחה";
+      submitBtn.disabled = true;
+      return;
+    }
+
+    const defaults = {
+      kind: contribBulkKind,
+      examName: (el("contribBulkExamName")?.value || "").trim() || (contribBulkKind === "practice" ? "שאלות תרגול" : ""),
+      subject: (el("contribBulkSubject")?.value || "").trim(),
+      topic: readTopicValue(el("contribBulkTopicSelect"), el("contribBulkTopicCustom")),
+    };
+
+    const parsed = window.CustomQuestions.parseBulkQuestions(raw, defaults);
+    contribBulkParsedItems = parsed.items || [];
+    renderBulkPreviewList(parsed.errors || []);
+  }
+
+  function renderBulkPreviewList(errors = []) {
+    const summaryEl = el("contribBulkSummary");
+    const listEl = el("contribBulkPreviewList");
+    const submitBtn = el("btnContribSubmitBulk");
+    if (!listEl || !summaryEl || !submitBtn) return;
+
+    const validItems = contribBulkParsedItems.filter((it) => !it.warnings || it.warnings.length === 0);
+    const invalidCount = contribBulkParsedItems.length - validItems.length;
+
+    if (contribBulkParsedItems.length === 0) {
+      summaryEl.textContent = errors[0] || "לא זוהו שאלות בטקסט";
+      listEl.innerHTML = "";
+      submitBtn.disabled = true;
+      return;
+    }
+
+    summaryEl.textContent =
+      invalidCount > 0
+        ? `זוהו ${contribBulkParsedItems.length} שאלות (${validItems.length} תקינות · ${invalidCount} עם הערות לתיקון)`
+        : `זוהו ${validItems.length} שאלות תקינות ומוכנות לשליחה`;
+    submitBtn.disabled = validItems.length === 0;
+    submitBtn.textContent = canEditQuestions()
+      ? `🚀 פרסם ${validItems.length} שאלות מיד`
+      : `🚀 שלח ${validItems.length} שאלות לאישור`;
+
+    listEl.innerHTML = "";
+    contribBulkParsedItems.forEach((item, idx) => {
+      const card = document.createElement("div");
+      const hasWarn = item.warnings && item.warnings.length > 0;
+      card.className = "contrib-preview-card" + (hasWarn ? " has-warning" : "");
+
+      const correctLetters = (item.correct || []).map((i) => HEBREW_LETTERS[i] || i + 1).join(", ");
+      const kindBadge = item.kind === "exam" ? `📝 ${item.examName || "מבחן"}` : `🎯 ${item.examName || "שאלות תרגול"}`;
+      card.innerHTML = `
+        <div class="contrib-preview-head">
+          <div class="contrib-preview-badges">
+            <span class="q-badge${item.kind === "practice" ? " practice-badge" : ""}">${escapeHtml(kindBadge)}</span>
+            ${item.subject ? `<span class="q-badge subject-badge">${escapeHtml(formatSubject(item.subject))}</span>` : ""}
+            ${item.topic ? `<span class="q-badge contrib-topic-pill">📌 ${escapeHtml(item.topic)}</span>` : ""}
+            <span class="muted tabular-text">#${idx + 1} · ${item.options.length} מסיחים · תשובה: ${escapeHtml(correctLetters || "—")}</span>
+          </div>
+          <button type="button" class="btn-ghost btn-sm" data-remove-bulk-idx="${idx}" title="הסר שאלה זו מהמקבץ">✕</button>
+        </div>
+        <div class="contrib-preview-stem">${escapeHtml(item.stem.slice(0, 220))}${item.stem.length > 220 ? "…" : ""}</div>
+        ${hasWarn ? `<div class="contrib-preview-warn">⚠️ ${escapeHtml(item.warnings.join(" · "))}</div>` : ""}
+      `;
+      card.querySelector(`[data-remove-bulk-idx="${idx}"]`)?.addEventListener("click", () => {
+        contribBulkParsedItems.splice(idx, 1);
+        renderBulkPreviewList();
+      });
+      listEl.appendChild(card);
+    });
+  }
+
+  async function handleSubmitBulkCustomQuestions() {
+    const validItems = contribBulkParsedItems.filter((it) => !it.warnings || it.warnings.length === 0);
+    if (validItems.length === 0) {
+      showToast("⚠️ אין שאלות תקינות לשליחה");
+      return;
+    }
+    const btn = el("btnContribSubmitBulk");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ שולח מקבץ...";
+    }
+    try {
+      const data = await submitCustomQuestionsToCloud(validItems);
+      if (el("contribBulkTextarea")) el("contribBulkTextarea").value = "";
+      contribBulkParsedItems = [];
+      renderBulkPreviewList();
+      if (data.autoApproved) {
+        showToast(`✅ פורסמו ${data.count} שאלות חדשות בבנק השאלות!`);
+        await bootstrapCloudState(false);
+      } else {
+        showToast(`🎉 נשלחו ${data.count} שאלות לאישור מנהל!`);
+      }
+      loadMySubmissions(false);
+    } catch (err) {
+      showToast(`❌ ${err?.message || "שגיאה בשליחת המקבץ"}`);
+    } finally {
+      if (btn) btn.disabled = contribBulkParsedItems.filter((it) => !it.warnings?.length).length === 0;
+    }
+  }
+
+  async function loadMySubmissions(showFeedback = false) {
+    if (!isCloudApiConfigured() || !canEditQuestions()) return;
+    try {
+      const res = await fetch(`${CLOUD_API_BASE}/api/custom-questions/mine`, {
+        headers: getCustomQuestionAuthHeaders(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "שגיאה בטעינת ההגשות");
+      mySubmissionsCache = Array.isArray(data.items) ? data.items : [];
+      const badge = el("mySubmissionsCountBadge");
+      if (badge) {
+        badge.textContent = String(mySubmissionsCache.length);
+        badge.classList.toggle("hidden", mySubmissionsCache.length === 0);
+      }
+      renderMySubmissionsList();
+      if (showFeedback) showToast("🔄 רשימת ההגשות רועננה");
+    } catch (err) {
+      if (showFeedback) showToast(`❌ ${err?.message || "שגיאה בטעינה"}`);
+    }
+  }
+
+  function renderMySubmissionsList() {
+    const wrap = el("contribMineList");
+    if (!wrap) return;
+    if (!mySubmissionsCache.length) {
+      wrap.innerHTML = `<div class="muted admin-empty-box">עדיין לא העלית שאלות מהכינוי הזה. אפשר להתחיל בלשונית "שאלה בודדת" או "העלאה מרוכזת"!</div>`;
+      return;
+    }
+    wrap.innerHTML = "";
+    mySubmissionsCache.forEach((item) => {
+      const card = document.createElement("div");
+      card.className = "admin-feed-item contrib-mine-item";
+      const statusLabel =
+        item.status === "approved"
+          ? "✅ אושר ופורסם"
+          : item.status === "rejected"
+            ? "❌ נדחה"
+            : "⏳ ממתין לאישור";
+      const statusClass = `cq-status-pill cq-status-${item.status}`;
+      const kindLabel = item.kind === "exam" ? `📝 ${item.examName}` : `🎯 ${item.examName}`;
+      card.innerHTML = `
+        <div class="contrib-preview-head">
+          <div class="contrib-preview-badges">
+            <span class="${statusClass}">${statusLabel}</span>
+            <span class="q-badge${item.kind === "practice" ? " practice-badge" : ""}">${escapeHtml(kindLabel)}</span>
+            <span class="q-badge subject-badge">${escapeHtml(formatSubject(item.subject))}</span>
+            ${item.topic ? `<span class="q-badge contrib-topic-pill">📌 ${escapeHtml(item.topic)}</span>` : ""}
+          </div>
+          ${item.status === "pending" ? `<button type="button" class="btn-ghost btn-sm" data-withdraw-cq="${escapeHtml(item.id)}">🗑️ בטל הגשה</button>` : ""}
+        </div>
+        <div class="contrib-preview-stem">${escapeHtml(item.stem)}</div>
+        ${item.reviewNote ? `<div class="contrib-review-note">💬 הערת מנהל: ${escapeHtml(item.reviewNote)}</div>` : ""}
+      `;
+      card.querySelector("[data-withdraw-cq]")?.addEventListener("click", async () => {
+        try {
+          const res = await fetch(`${CLOUD_API_BASE}/api/custom-questions/${encodeURIComponent(item.id)}`, {
+            method: "DELETE",
+            headers: {
+              "X-User-Id": userIdentity.userId,
+              "X-Client-Secret": userIdentity.clientSecret || "",
+            },
+          });
+          if (!res.ok) throw new Error("לא ניתן לבטל הגשה זו");
+          showToast("🗑️ ההגשה בוטלה");
+          loadMySubmissions(false);
+        } catch (err) {
+          showToast(`❌ ${err?.message || "שגיאה"}`);
+        }
+      });
+      wrap.appendChild(card);
+    });
+  }
+
+  function switchContributeTab(tab) {
+    contribActiveTab = tab || "single";
+    document.querySelectorAll(".contribute-tab-btn").forEach((btn) => {
+      const active = btn.dataset.contribTab === contribActiveTab;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    el("contribTabSingle")?.classList.toggle("hidden", contribActiveTab !== "single");
+    el("contribTabBulk")?.classList.toggle("hidden", contribActiveTab !== "bulk");
+    el("contribTabMine")?.classList.toggle("hidden", contribActiveTab !== "mine");
+    if (contribActiveTab === "mine") loadMySubmissions(false);
+  }
+
+  function openContributeModal(preset = null) {
+    if (!canEditQuestions()) {
+      showToast("🎓 העלאת מבחנים ושאלות תרגול זמינה למפקחים ולמנהלים בלבד.");
+      return;
+    }
+    populateContributeSuggestions();
+    const defaultSubject = (preset && preset.subject) || (filters.subjects.size === 1 ? Array.from(filters.subjects)[0] : "");
+    const defaultTopic = (preset && preset.topic) || (filters.topics.size === 1 ? Array.from(filters.topics)[0] : "");
+    const defaultKind = preset && preset.kind === "exam" ? "exam" : "practice";
+
+    populateSubjectSelect(el("contribSingleSubject"), defaultSubject);
+    populateSubjectSelect(el("contribBulkSubject"), defaultSubject);
+    populateTopicSelectForSubject(
+      el("contribSingleTopicSelect"),
+      el("contribSingleTopicCustom"),
+      el("contribSingleSubject")?.value || "",
+      defaultTopic
+    );
+    populateTopicSelectForSubject(
+      el("contribBulkTopicSelect"),
+      el("contribBulkTopicCustom"),
+      el("contribBulkSubject")?.value || "",
+      defaultTopic
+    );
+
+    if (preset && preset.examName) {
+      if (el("contribSingleExamName")) el("contribSingleExamName").value = preset.examName;
+      if (el("contribBulkExamName")) el("contribBulkExamName").value = preset.examName;
+    }
+
+    updateContribKindUI("single", defaultKind);
+    updateContribKindUI("bulk", defaultKind);
+    renderContribSingleOptions();
+    renderContribSingleImages();
+
+    const isPriv = canEditQuestions();
+    const roleBanner = el("contributeRoleBanner");
+    if (roleBanner) {
+      roleBanner.classList.remove("hidden", "is-admin", "is-friend");
+      if (isPriv) {
+        roleBanner.classList.add("is-admin");
+        roleBanner.textContent = "🛡️ מצב מנהל/מפקח: שאלות ומבחנים שתעלה כאן יפורסמו מיד לכל המשתמשים באתר.";
+      } else {
+        roleBanner.classList.add("is-friend");
+        const who = userIdentity ? `${userIdentity.emoji || "🩺"} ${userIdentity.name || "אנונימי"}` : "אורח";
+        roleBanner.textContent = `👋 מעלה כ-${who} — השאלות יועברו לאישור קצר של מנהל ויפורסמו לכולם עם קרדיט לכינוי שלך.`;
+      }
+    }
+    const submitSingleBtn = el("btnContribSubmitSingle");
+    if (submitSingleBtn) {
+      submitSingleBtn.textContent = isPriv ? "🚀 פרסם שאלה מיד" : "🚀 שלח שאלה לאישור";
+    }
+
+    el("contributeModal")?.classList.remove("hidden");
+    switchContributeTab("single");
+    loadMySubmissions(false);
+  }
+
+  function closeContributeModal() {
+    el("contributeModal")?.classList.add("hidden");
+  }
+
+  // ---- Admin Custom Questions Review Queue ----
+  async function loadAdminCustomQuestions(showFeedback = false) {
+    if (!canModerate() || !isCloudApiConfigured()) return;
+    adminCustomQuestionsLoading = true;
+    try {
+      const data = await moderatorFetch("/api/admin/custom-questions?status=all");
+      adminCustomQuestionsCache = Array.isArray(data.items) ? data.items : [];
+      adminCustomQuestionsCounts = data.counts || { pending: 0, approved: 0, rejected: 0, all: adminCustomQuestionsCache.length };
+      adminCustomQuestionsLoaded = true;
+      updateAdminCustomQBadges();
+      if (adminActiveTab === "customQuestions") renderAdminCustomQuestionsTab();
+      if (showFeedback) showToast("🔄 תור השאלות רוענן");
+    } catch (err) {
+      if (showFeedback) showToast(`❌ שגיאה בטעינת שאלות: ${err?.message || ""}`);
+    } finally {
+      adminCustomQuestionsLoading = false;
+    }
+  }
+
+  function updateAdminCustomQBadges() {
+    const pendingCount = Number(adminCustomQuestionsCounts.pending) || 0;
+    const badge = el("adminCustomQCountBadge");
+    if (badge) {
+      badge.textContent = String(pendingCount);
+      badge.classList.toggle("hidden", pendingCount === 0);
+    }
+    const bulkApproveBtn = el("btnAdminApproveAllPending");
+    if (bulkApproveBtn) {
+      bulkApproveBtn.classList.toggle("hidden", pendingCount === 0);
+      bulkApproveBtn.textContent = `✅ אשר את כל הממתינות (${pendingCount})`;
+    }
+  }
+
+  function renderAdminCustomQuestionsTab() {
+    const listEl = el("adminCustomQList");
+    if (!listEl) return;
+    updateAdminCustomQBadges();
+
+    el("adminCustomQFilterChips")?.querySelectorAll("[data-cq-filter]").forEach((btn) => {
+      const key = btn.dataset.cqFilter;
+      btn.classList.toggle("active", key === adminCustomQuestionsFilter);
+      const cnt = adminCustomQuestionsCounts[key] ?? 0;
+      if (key === "pending") btn.textContent = `⏳ ממתין לאישור (${cnt})`;
+      else if (key === "approved") btn.textContent = `✅ אושרו ופורסמו (${cnt})`;
+      else if (key === "rejected") btn.textContent = `❌ נדחו (${cnt})`;
+      else if (key === "all") btn.textContent = `הכל (${cnt})`;
+    });
+
+    const term = (el("adminCustomQSearch")?.value || "").trim().toLowerCase();
+    const filtered = adminCustomQuestionsCache.filter((item) => {
+      if (adminCustomQuestionsFilter !== "all" && item.status !== adminCustomQuestionsFilter) return false;
+      if (term) {
+        const hay = `${item.stem} ${item.subject} ${item.topic} ${item.examName} ${item.submittedBy?.name || ""} ${item.explanation}`.toLowerCase();
+        if (!hay.includes(term)) return false;
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = `<div class="muted admin-empty-box">אין שאלות להצגה בסינון זה.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = "";
+    filtered.forEach((item) => {
+      const card = document.createElement("div");
+      card.className = "admin-feed-item admin-cq-card";
+      const statusLabel =
+        item.status === "approved" ? "✅ אושר" : item.status === "rejected" ? "❌ נדחה" : "⏳ ממתין";
+      const kindLabel = item.kind === "exam" ? `📝 ${item.examName}` : `🎯 ${item.examName}`;
+      const submitterStr = item.submittedBy?.name
+        ? `${item.submittedBy.emoji || "🩺"} ${item.submittedBy.name}`
+        : "אנונימי";
+      const optsHtml = (item.options || [])
+        .map((opt, idx) => {
+          const isCorr = (item.correct || []).includes(idx);
+          return `<li class="${isCorr ? "cq-opt-correct" : ""}"><strong>${HEBREW_LETTERS[idx] || idx + 1}.</strong> ${escapeHtml(opt)}${isCorr ? " ✓" : ""}</li>`;
+        })
+        .join("");
+
+      card.innerHTML = `
+        <div class="contrib-preview-head">
+          <div class="contrib-preview-badges">
+            <span class="cq-status-pill cq-status-${item.status}">${statusLabel}</span>
+            <span class="q-badge${item.kind === "practice" ? " practice-badge" : ""}">${escapeHtml(kindLabel)}</span>
+            <span class="q-badge subject-badge">${escapeHtml(formatSubject(item.subject))}</span>
+            ${item.topic ? `<span class="q-badge contrib-topic-pill">📌 ${escapeHtml(item.topic)}</span>` : ""}
+            <span class="muted">מאת: ${escapeHtml(submitterStr)}</span>
+          </div>
+          <div class="admin-cq-actions">
+            ${item.status !== "approved" ? `<button type="button" class="btn-primary btn-sm" data-cq-approve="${escapeHtml(item.id)}">✅ אשר</button>` : ""}
+            <button type="button" class="btn-secondary btn-sm" data-cq-edit="${escapeHtml(item.id)}">✏️ ערוך</button>
+            ${item.status === "pending" ? `<button type="button" class="btn-secondary btn-sm" data-cq-reject="${escapeHtml(item.id)}">❌ דחה</button>` : ""}
+            <button type="button" class="btn-danger btn-sm" data-cq-delete="${escapeHtml(item.id)}">🗑️</button>
+          </div>
+        </div>
+        <div class="admin-cq-stem">${escapeHtml(item.stem)}</div>
+        <ul class="admin-cq-options">${optsHtml}</ul>
+        ${item.explanation ? `<div class="admin-cq-explanation"><strong>הסבר:</strong> ${escapeHtml(item.explanation)}</div>` : ""}
+        ${item.reviewNote ? `<div class="contrib-review-note">💬 הערת בדיקה: ${escapeHtml(item.reviewNote)}</div>` : ""}
+      `;
+
+      card.querySelector("[data-cq-approve]")?.addEventListener("click", () => quickUpdateAdminCustomQStatus(item, "approved"));
+      card.querySelector("[data-cq-reject]")?.addEventListener("click", () => quickUpdateAdminCustomQStatus(item, "rejected"));
+      card.querySelector("[data-cq-edit]")?.addEventListener("click", () => openAdminCustomQuestionModal(item));
+      card.querySelector("[data-cq-delete]")?.addEventListener("click", () => deleteAdminCustomQuestion(item));
+
+      listEl.appendChild(card);
+    });
+  }
+
+  async function quickUpdateAdminCustomQStatus(item, nextStatus) {
+    try {
+      let reviewNote = item.reviewNote || "";
+      if (nextStatus === "rejected") {
+        const prompted = window.prompt("הערת דחייה לשולח (אופציונלי — אפשר להשאיר ריק):", reviewNote);
+        if (prompted === null) return;
+        reviewNote = prompted.trim();
+      }
+      await moderatorFetch(`/api/admin/custom-questions/${encodeURIComponent(item.id)}`, {
+        method: "PUT",
+        body: JSON.stringify({ status: nextStatus, reviewNote }),
+      });
+      showToast(nextStatus === "approved" ? "✅ השאלה אושרה ופורסמה!" : "❌ השאלה נדחתה");
+      await loadAdminCustomQuestions(false);
+      if (nextStatus === "approved" || item.status === "approved") {
+        await bootstrapCloudState(false);
+      }
+    } catch (err) {
+      showToast(`❌ ${err?.message || "שגיאה בעדכון"}`);
+    }
+  }
+
+  async function deleteAdminCustomQuestion(item) {
+    if (!window.confirm("למחוק את השאלה הזו לצמיתות?")) return;
+    try {
+      await moderatorFetch(`/api/admin/custom-questions/${encodeURIComponent(item.id)}`, {
+        method: "DELETE",
+      });
+      showToast("🗑️ השאלה נמחקה");
+      await loadAdminCustomQuestions(false);
+      if (item.status === "approved") {
+        await bootstrapCloudState(false);
+      }
+    } catch (err) {
+      showToast(`❌ ${err?.message || "שגיאה במחיקה"}`);
+    }
+  }
+
+  function renderAdminCQDraftOptions() {
+    const wrap = el("adminCQOptionsList");
+    if (!wrap) return;
+    wrap.innerHTML = "";
+    adminCQDraftOptions.forEach((opt, idx) => {
+      const row = document.createElement("div");
+      row.className = "admin-option-row";
+
+      const checkLabel = document.createElement("label");
+      checkLabel.className = "admin-opt-correct-check";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = Boolean(opt.correct);
+      cb.addEventListener("change", () => {
+        adminCQDraftOptions[idx].correct = cb.checked;
+      });
+      const letterSpan = document.createElement("span");
+      letterSpan.className = "admin-opt-letter";
+      letterSpan.textContent = HEBREW_LETTERS[idx] || String(idx + 1);
+      checkLabel.appendChild(cb);
+      checkLabel.appendChild(letterSpan);
+
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "admin-opt-input";
+      input.value = opt.text;
+      input.addEventListener("input", () => {
+        adminCQDraftOptions[idx].text = input.value;
+      });
+
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button";
+      rmBtn.className = "btn-ghost btn-sm admin-opt-remove";
+      rmBtn.textContent = "✕";
+      rmBtn.disabled = adminCQDraftOptions.length <= 2;
+      rmBtn.addEventListener("click", () => {
+        if (adminCQDraftOptions.length <= 2) return;
+        adminCQDraftOptions.splice(idx, 1);
+        renderAdminCQDraftOptions();
+      });
+
+      row.appendChild(checkLabel);
+      row.appendChild(input);
+      row.appendChild(rmBtn);
+      wrap.appendChild(row);
+    });
+  }
+
+  function openAdminCustomQuestionModal(item) {
+    activeAdminEditCustomQId = item.id;
+    populateContributeSuggestions();
+    populateSubjectSelect(el("adminCQSubject"), item.subject);
+    if (el("adminCQKind")) el("adminCQKind").value = item.kind === "exam" ? "exam" : "practice";
+    if (el("adminCQExamName")) el("adminCQExamName").value = item.examName || "";
+    if (el("adminCQTopic")) el("adminCQTopic").value = item.topic || "";
+    if (el("adminCQStem")) el("adminCQStem").value = item.stem || "";
+    if (el("adminCQExplanation")) el("adminCQExplanation").value = item.explanation || "";
+    if (el("adminCQReviewNote")) el("adminCQReviewNote").value = item.reviewNote || "";
+    const metaLbl = el("adminCustomQMetaLabel");
+    if (metaLbl) {
+      const who = item.submittedBy?.name ? `${item.submittedBy.emoji || "🩺"} ${item.submittedBy.name}` : "אנונימי";
+      metaLbl.textContent = `מזהה: ${item.id} · מאת: ${who}`;
+    }
+    adminCQDraftOptions = (item.options || []).map((t, i) => ({
+      text: t,
+      correct: (item.correct || []).includes(i),
+    }));
+    renderAdminCQDraftOptions();
+    el("adminCustomQuestionModal")?.classList.remove("hidden");
+  }
+
+  function closeAdminCustomQuestionModal() {
+    activeAdminEditCustomQId = null;
+    el("adminCustomQuestionModal")?.classList.add("hidden");
+  }
+
+  async function saveAdminCustomQuestionModal(targetStatus) {
+    if (!activeAdminEditCustomQId) return;
+    const cleanOpts = [];
+    const correct = [];
+    adminCQDraftOptions.forEach((o) => {
+      const t = (o.text || "").trim();
+      if (!t) return;
+      if (o.correct) correct.push(cleanOpts.length);
+      cleanOpts.push(t);
+    });
+    const payload = {
+      kind: el("adminCQKind")?.value === "exam" ? "exam" : "practice",
+      examName: (el("adminCQExamName")?.value || "").trim(),
+      subject: (el("adminCQSubject")?.value || "").trim(),
+      topic: (el("adminCQTopic")?.value || "").trim(),
+      stem: (el("adminCQStem")?.value || "").trim(),
+      options: cleanOpts,
+      correct,
+      explanation: (el("adminCQExplanation")?.value || "").trim(),
+      reviewNote: (el("adminCQReviewNote")?.value || "").trim(),
+    };
+    if (targetStatus) payload.status = targetStatus;
+
+    try {
+      await moderatorFetch(`/api/admin/custom-questions/${encodeURIComponent(activeAdminEditCustomQId)}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      closeAdminCustomQuestionModal();
+      showToast(
+        targetStatus === "approved"
+          ? "✅ השאלה נשמרה ופורסמה לכולם!"
+          : targetStatus === "rejected"
+            ? "❌ השאלה נדחתה"
+            : "💾 השינויים נשמרו"
+      );
+      await loadAdminCustomQuestions(false);
+      await bootstrapCloudState(false);
+    } catch (err) {
+      showToast(`❌ ${err?.message || "שגיאה בשמירה"}`);
+    }
+  }
+
+  // Wire Source Filter + Contribute Modal + Admin Custom Questions events
+  (function initCustomQuestionsUI() {
+    el("sourceFilterGroup")?.querySelectorAll("[data-source-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        hasUserInteractedWithNav = true;
+        const activeFilters = getActiveFilters();
+        activeFilters.source = btn.dataset.sourceFilter || "all";
+        // Prune selected exams that don't match the new source filter
+        for (const examName of Array.from(activeFilters.exams)) {
+          const exObj = EXAMS.find((e) => e.name === examName);
+          const isPrac = Boolean(exObj && (exObj.isPractice || exObj.name === PRACTICE_EXAM_NAME));
+          if (activeFilters.source === "exams" && isPrac) activeFilters.exams.delete(examName);
+          if (activeFilters.source === "practice" && !isPrac) activeFilters.exams.delete(examName);
+        }
+        renderFilterChips();
+        applyFilters();
+        persistStudySession();
+      });
+    });
+
+    el("btnOpenContributeModal")?.addEventListener("click", () => openContributeModal());
+    el("btnCloseContributeModal")?.addEventListener("click", closeContributeModal);
+    el("contributeModal")?.addEventListener("click", (e) => {
+      if (e.target === el("contributeModal")) closeContributeModal();
+    });
+
+    el("btnCopyContributeLink")?.addEventListener("click", async () => {
+      if (!window.CustomQuestions) return;
+      const isBulk = contribActiveTab === "bulk";
+      const subject = (el(isBulk ? "contribBulkSubject" : "contribSingleSubject")?.value || "").trim();
+      const topic = readTopicValue(
+        el(isBulk ? "contribBulkTopicSelect" : "contribSingleTopicSelect"),
+        el(isBulk ? "contribBulkTopicCustom" : "contribSingleTopicCustom")
+      );
+      const examName = (el(isBulk ? "contribBulkExamName" : "contribSingleExamName")?.value || "").trim();
+      const kind = isBulk ? contribBulkKind : contribSingleKind;
+      const url = window.CustomQuestions.buildShareContributeUrl(window.location.href, {
+        kind,
+        subject,
+        topic,
+        examName,
+      });
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast("🔗 קישור העלאת השאלות הועתק! אפשר לשלוח לחברים בוואטסאפ.");
+      } catch {
+        window.prompt("העתק את הקישור לשיתוף עם חברים:", url);
+      }
+    });
+
+    document.querySelectorAll(".contribute-tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchContributeTab(btn.dataset.contribTab));
+    });
+
+    el("contribSingleKindChips")?.querySelectorAll("[data-cq-kind]").forEach((btn) => {
+      btn.addEventListener("click", () => updateContribKindUI("single", btn.dataset.cqKind));
+    });
+    el("contribBulkKindChips")?.querySelectorAll("[data-cq-kind]").forEach((btn) => {
+      btn.addEventListener("click", () => updateContribKindUI("bulk", btn.dataset.cqKind));
+    });
+
+    el("contribSingleSubject")?.addEventListener("change", () => {
+      populateTopicSelectForSubject(
+        el("contribSingleTopicSelect"),
+        el("contribSingleTopicCustom"),
+        el("contribSingleSubject").value,
+        ""
+      );
+    });
+    el("contribSingleTopicSelect")?.addEventListener("change", () => {
+      const isCustom = el("contribSingleTopicSelect").value === CUSTOM_TOPIC_OPTION_VALUE;
+      el("contribSingleTopicCustom")?.classList.toggle("hidden", !isCustom);
+      if (isCustom) el("contribSingleTopicCustom")?.focus();
+    });
+
+    el("contribBulkSubject")?.addEventListener("change", () => {
+      populateTopicSelectForSubject(
+        el("contribBulkTopicSelect"),
+        el("contribBulkTopicCustom"),
+        el("contribBulkSubject").value,
+        ""
+      );
+      reparseBulkPreview();
+    });
+    el("contribBulkTopicSelect")?.addEventListener("change", () => {
+      const isCustom = el("contribBulkTopicSelect").value === CUSTOM_TOPIC_OPTION_VALUE;
+      el("contribBulkTopicCustom")?.classList.toggle("hidden", !isCustom);
+      if (isCustom) el("contribBulkTopicCustom")?.focus();
+      reparseBulkPreview();
+    });
+    el("contribBulkTopicCustom")?.addEventListener("input", reparseBulkPreview);
+    el("contribBulkExamName")?.addEventListener("input", reparseBulkPreview);
+    el("contribBulkTextarea")?.addEventListener("input", reparseBulkPreview);
+
+    el("btnContribAddOption")?.addEventListener("click", () => {
+      if (contribSingleOptions.length >= 6) return;
+      contribSingleOptions.push({ text: "", correct: false });
+      renderContribSingleOptions();
+    });
+
+    el("btnContribAttachImage")?.addEventListener("click", () => {
+      el("contribSingleImageInput")?.click();
+    });
+    el("contribSingleImageInput")?.addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = "";
+      for (const f of files) {
+        if (contribSingleImages.length >= 3) {
+          showToast("ניתן לצרף עד 3 תמונות לשאלה");
+          break;
+        }
+        try {
+          const compressed = await compressNoteImageFile(f);
+          contribSingleImages.push({
+            previewUrl: URL.createObjectURL(compressed.blob),
+            blob: compressed.blob,
+            width: compressed.width,
+            height: compressed.height,
+            bytes: compressed.bytes,
+          });
+        } catch (err) {
+          showToast(`⚠️ ${err?.message || "שגיאה בעיבוד התמונה"}`);
+        }
+      }
+      renderContribSingleImages();
+    });
+
+    el("btnContribSubmitSingle")?.addEventListener("click", handleSubmitSingleCustomQuestion);
+    el("btnContribResetSingle")?.addEventListener("click", resetContribSingleForm);
+
+    el("btnContribLoadBulkFile")?.addEventListener("click", () => el("contribBulkFileInput")?.click());
+    el("contribBulkFileInput")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      try {
+        const text = await file.text();
+        if (el("contribBulkTextarea")) el("contribBulkTextarea").value = text;
+        reparseBulkPreview();
+      } catch {
+        showToast("❌ לא ניתן לקרוא את הקובץ");
+      }
+    });
+
+    el("btnContribInsertSample")?.addEventListener("click", () => {
+      const sample = [
+        "1. מטופל בן 62 מתייצג עם אנמיה מיקרוציטית (MCV 72), פריטין 8 וטסיות 480,000. מהי הבדיקה החשובה ביותר בשלב הבא?",
+        "א. ניקור מח עצם",
+        "ב. בירור גסטרואנטרולוגי (גסטרוסקופיה וקולונוסקופיה) ✓",
+        "ג. אלקטרופורזה של המוגלובין",
+        "ד. רמת ויטמין B12",
+        "תשובה: ב",
+        "הסבר: בגבר מבוגר עם אנמיה של חסר ברזל יש לשלול דימום סמוי ממערכת העיכול.",
+        "",
+        "2. איזה מהממצאים הבאים אופייני ביותר ל-CML?",
+        "א. טרנסלוקציה t(15;17)",
+        "ב. טרנסלוקציה t(9;22) (כרומוזום פילדלפיה)",
+        "ג. מוטציה ב-JAK2 בלבד",
+        "ד. חסר ב-CD55 ו-CD59",
+        "תשובה: ב",
+      ].join("\n");
+      if (el("contribBulkTextarea")) el("contribBulkTextarea").value = sample;
+      reparseBulkPreview();
+    });
+
+    el("btnContribSubmitBulk")?.addEventListener("click", handleSubmitBulkCustomQuestions);
+    el("btnContribRefreshMine")?.addEventListener("click", () => loadMySubmissions(true));
+
+    // Admin Custom Questions tab wiring
+    el("adminCustomQFilterChips")?.querySelectorAll("[data-cq-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        adminCustomQuestionsFilter = btn.dataset.cqFilter || "pending";
+        renderAdminCustomQuestionsTab();
+      });
+    });
+    el("adminCustomQSearch")?.addEventListener("input", renderAdminCustomQuestionsTab);
+    el("btnAdminRefreshCustomQ")?.addEventListener("click", () => loadAdminCustomQuestions(true));
+    el("btnAdminOpenAddCustomQ")?.addEventListener("click", () => {
+      closeAdminDashboardModal();
+      openContributeModal();
+    });
+    el("btnAdminApproveAllPending")?.addEventListener("click", async () => {
+      const pendingIds = adminCustomQuestionsCache.filter((it) => it.status === "pending").map((it) => it.id);
+      if (!pendingIds.length) return;
+      if (!window.confirm(`לאשר ולפרסם מיד את כל ${pendingIds.length} השאלות הממתינות?`)) return;
+      try {
+        await moderatorFetch("/api/admin/custom-questions/bulk-action", {
+          method: "POST",
+          body: JSON.stringify({ action: "approve", qIds: pendingIds }),
+        });
+        showToast(`✅ אושרו ופורסמו ${pendingIds.length} שאלות!`);
+        await loadAdminCustomQuestions(false);
+        await bootstrapCloudState(false);
+      } catch (err) {
+        showToast(`❌ ${err?.message || "שגיאה באישור"}`);
+      }
+    });
+
+    el("btnCloseAdminCustomQ")?.addEventListener("click", closeAdminCustomQuestionModal);
+    el("btnCancelAdminCQ")?.addEventListener("click", closeAdminCustomQuestionModal);
+    el("adminCustomQuestionModal")?.addEventListener("click", (e) => {
+      if (e.target === el("adminCustomQuestionModal")) closeAdminCustomQuestionModal();
+    });
+    el("btnAdminCQAddOption")?.addEventListener("click", () => {
+      if (adminCQDraftOptions.length >= 6) return;
+      adminCQDraftOptions.push({ text: "", correct: false });
+      renderAdminCQDraftOptions();
+    });
+    el("btnAdminCQApproveSave")?.addEventListener("click", () => saveAdminCustomQuestionModal("approved"));
+    el("btnAdminCQSaveOnly")?.addEventListener("click", () => saveAdminCustomQuestionModal(null));
+    el("btnAdminCQReject")?.addEventListener("click", () => saveAdminCustomQuestionModal("rejected"));
+
+    // Auto-open Contribute modal when visiting a shared friend link (?contribute=1)
+    if (window.CustomQuestions) {
+      const preset = window.CustomQuestions.parseContributeUrlParams(window.location.search);
+      if (preset) {
+        setTimeout(() => {
+          openContributeModal(preset);
+          try {
+            const cleanUrl = new URL(window.location.href);
+            ["contribute", "kind", "subject", "topic", "exam"].forEach((k) => cleanUrl.searchParams.delete(k));
+            history.replaceState(null, "", cleanUrl.pathname + (cleanUrl.search || "") + cleanUrl.hash);
+          } catch {}
+        }, 350);
+      }
+    }
+  })();
 
   setInterval(() => {
     if (document.visibilityState === "hidden") return;

@@ -118,14 +118,49 @@
     let count = 0;
     for (const q of questions) {
       if (!q || !q.id) continue;
-      const topic = index.topicById.get(q.id) || "";
+      const mapped = index.topicById.get(q.id) || "";
+      const topic = mapped || (typeof q.topic === "string" ? q.topic.trim() : "");
       q.topic = topic;
       if (topic) count += 1;
     }
     return count;
   }
 
-  const api = { buildTopicIndex, getTopicsForSubjects, hydrateQuestionTopics };
+  function registerCustomQuestionTopics(index, questions) {
+    if (!index || !Array.isArray(questions)) return 0;
+    let added = 0;
+    for (const q of questions) {
+      if (!q || !q.id) continue;
+      const topic = typeof q.topic === "string" ? q.topic.trim() : "";
+      if (!topic) continue;
+      const subject = (q.subject || q.baseSubject || "").trim();
+      if (!index.topicById.has(q.id)) {
+        index.topicById.set(q.id, topic);
+        added += 1;
+      }
+      if (!index.questionIdsByTopic.has(topic)) index.questionIdsByTopic.set(topic, []);
+      const ids = index.questionIdsByTopic.get(topic);
+      if (!ids.includes(q.id)) ids.push(q.id);
+      if (subject) {
+        if (!index.topicsBySubject.has(subject)) index.topicsBySubject.set(subject, []);
+        const subjTopics = index.topicsBySubject.get(subject);
+        if (!subjTopics.includes(topic)) subjTopics.push(topic);
+        if (!index.subjectByTopic.has(topic)) index.subjectByTopic.set(topic, subject);
+      }
+      if (!index.allTopics.includes(topic)) {
+        index.allTopics.push(topic);
+      }
+    }
+    if (index.coverage) {
+      index.coverage.classifiedCount = index.topicById.size;
+      if (index.coverage.totalCount > 0) {
+        index.coverage.ratio = index.coverage.classifiedCount / index.coverage.totalCount;
+      }
+    }
+    return added;
+  }
+
+  const api = { buildTopicIndex, getTopicsForSubjects, hydrateQuestionTopics, registerCustomQuestionTopics };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof window === "object") window.ExamTopics = api;
 })();

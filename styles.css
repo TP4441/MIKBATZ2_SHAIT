@@ -7948,3 +7948,354 @@ button.q-topic-tag:hover {
   background: var(--primary);
   color: #fff;
 }
+
+
+/* ============================================================
+   Custom Exams & Practice Questions (Contribute + Admin Queue)
+   ============================================================ */
+
+.contribute-nav-btn {
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+  border-color: var(--border-strong);
+  font-weight: 700;
+}
+
+.contribute-nav-btn:hover {
+  background: var(--primary);
+  color: var(--primary-on-solid);
+  border-color: var(--primary);
+}
+
+.source-filter-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.contributor-badge {
+  background: var(--surface-2);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.contribute-modal-box {
+  width: min(820px, 95vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.contribute-modal-header {
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.contribute-modal-sub {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+}
+
+.contribute-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.contribute-role-banner {
+  padding: 9px 13px;
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+}
+
+.contribute-role-banner.is-admin {
+  background: var(--success-soft);
+  color: var(--success-ink);
+  border-color: transparent;
+}
+
+.contribute-role-banner.is-friend {
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+  border-color: transparent;
+}
+
+.contribute-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+
+.contribute-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.contribute-tab-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.contribute-tab-btn.active {
+  background: var(--primary);
+  color: var(--primary-on-solid);
+  border-color: var(--primary);
+}
+
+.contribute-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.contribute-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.contribute-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.contribute-field label {
+  font-size: 0.83rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.contribute-field input[type="text"],
+.contribute-field textarea,
+.contribute-field select {
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+
+.contribute-field textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.contrib-topic-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.contribute-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.contrib-bulk-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.contrib-bulk-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.contrib-bulk-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 290px;
+  overflow-y: auto;
+}
+
+.contrib-preview-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.contrib-preview-card.has-warning {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.contrib-preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.contrib-preview-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.contrib-topic-pill {
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+}
+
+.contrib-preview-stem {
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+.contrib-preview-warn {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--warning-ink);
+}
+
+.contrib-review-note {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 9px;
+}
+
+.contrib-mine-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cq-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.cq-status-pending {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+}
+
+.cq-status-approved {
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+
+.cq-status-rejected {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.admin-cq-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-cq-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.admin-cq-stem {
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+.admin-cq-options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-cq-options li {
+  font-size: 0.85rem;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.admin-cq-options li.cq-opt-correct {
+  background: var(--success-soft);
+  color: var(--success-ink);
+  border-color: transparent;
+  font-weight: 700;
+}
+
+.admin-cq-explanation {
+  font-size: 0.83rem;
+  color: var(--text-muted);
+  background: var(--surface);
+  border-right: 3px solid var(--primary);
+  padding: 6px 10px;
+  border-radius: 4px;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 720px) {
+  .contribute-modal-box {
+    max-height: 94vh;
+    padding: 12px;
+  }
+
+  .contribute-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .contribute-header-actions {
+    flex-wrap: wrap;
+  }
+}

@@ -107,11 +107,20 @@
           <details class="mobile-tools" id="mobileTools">
             <summary class="icon-btn">כלים</summary>
             <div class="mobile-tools-list">
+              <button type="button" class="hidden" data-tool="btnOpenContributeModal">➕ הוסף שאלות</button>
               <button type="button" data-tool="btnExportObsidian">ייצוא</button>
               <button type="button" data-tool="btnBackupMenu">גיבוי ושחזור</button>
               <button type="button" data-tool="btnHelpTour">מדריך</button>
             </div>
           </details>
+          <button type="button" class="icon-btn contribute-nav-btn hidden" id="btnOpenContributeModal" title="העלה מבחן או שאלות תרגול (זמין למפקחים ומנהלים)" aria-label="הוסף שאלות">
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="8" x2="12" y2="16" />
+              <line x1="8" y1="12" x2="16" y2="12" />
+            </svg>
+            <span class="btn-label-desktop">הוסף שאלות</span>
+          </button>
           <button type="button" class="icon-btn" id="btnExportObsidian" title="ייצוא שאלות והערות לפי פילטרים, נושאים ושנים" aria-label="ייצוא שאלות והערות">
             <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19v20H6.5a2.5 2.5 0 0 1 0-5H19" />
@@ -315,6 +324,11 @@
 
       <div class="filter-body" id="filterBody">
         <div class="filter-controls-strip">
+          <div class="source-filter-group hidden" id="sourceFilterGroup" role="group" aria-label="סינון לפי מקור השאלות">
+            <button type="button" class="chip active" data-source-filter="all">הכל</button>
+            <button type="button" class="chip" data-source-filter="exams">📝 מבחני עבר</button>
+            <button type="button" class="chip chip-practice" data-source-filter="practice">🎯 שאלות תרגול</button>
+          </div>
           <label class="toggle-switch" title="אחד את פתולוגיית ריאות ופתולוגיית קרדיולוגיה לתוך ריאות וקרדיולוגיה">
             <input type="checkbox" id="mergePathologyToggle" checked />
             <span class="slider"></span>
@@ -422,6 +436,7 @@
               <span aria-hidden="true">🔁</span><span class="recall-label" aria-hidden="true">משוחזרת ·</span><b class="recall-count" aria-hidden="true"></b>
             </button>
             <span class="q-badge subject-badge" id="qSubjectBadge">🫁 ריאות</span>
+            <span class="q-badge contributor-badge hidden" id="qContributorBadge"></span>
             <span class="q-badge appeal-badge hidden" id="qAppealBadge">⚖️ שאלת ערעור</span>
             <a class="pdf-link hidden" id="qPdfLink" href="#" target="_blank" rel="noopener">📖 פתח במבחן המקורי</a>
           </div>
@@ -469,6 +484,7 @@
         <div class="q-options" id="qOptions"></div>
 
         <div class="q-feedback hidden" id="qFeedback"></div>
+        <div class="q-explanation-box hidden" id="qExplanationBox"></div>
 
         <!-- Flashcard reveal & self-rating controls -->
         <div class="flashcard-controls hidden" id="flashcardControls">
@@ -568,6 +584,16 @@
               <div class="inline-field">
                 <label for="simCustomCount">מספר שאלות:</label>
                 <input type="number" id="simCustomCount" min="5" max="200" value="30" />
+              </div>
+              <div class="inline-field hidden" id="simSourceFilterField">
+                <div class="sim-field-head">
+                  <label>מקור שאלות:</label>
+                </div>
+                <div class="chips-wrap" id="simSourceFilterChips">
+                  <button type="button" class="chip active" data-sim-source="all">הכל</button>
+                  <button type="button" class="chip" data-sim-source="exams">📝 מבחני עבר</button>
+                  <button type="button" class="chip chip-practice" data-sim-source="practice">🎯 שאלות תרגול</button>
+                </div>
               </div>
               <div class="inline-field">
                 <div class="sim-field-head">
@@ -1665,6 +1691,7 @@
 
       <div class="admin-tabs" role="tablist" aria-label="לשוניות לוח בקרה">
         <button type="button" class="admin-tab-btn active" data-admin-tab="users" role="tab" aria-selected="true">👥 משתמשים וכינויים</button>
+        <button type="button" class="admin-tab-btn" data-admin-tab="customQuestions" role="tab" aria-selected="false">📥 שאלות להעלאה <span class="badge-pill hidden" id="adminCustomQCountBadge">0</span></button>
         <button type="button" class="admin-tab-btn" data-admin-tab="overrides" role="tab" aria-selected="false">📝 שאלות ששונו/הוסרו</button>
         <button type="button" class="admin-tab-btn" data-admin-tab="moderation" role="tab" aria-selected="false">💬 מודרציית תגובות ודיווחים</button>
         <button type="button" class="admin-tab-btn" data-admin-tab="feedback" role="tab" aria-selected="false">📬 הצעות ותלונות <span class="badge-pill hidden" id="adminFeedbackCountBadge">0</span></button>
@@ -1702,6 +1729,25 @@
           <div class="admin-names-grid" id="adminNamesGrid"></div>
         </details>
         <div class="admin-table-wrap" id="adminUsersList"></div>
+      </div>
+
+      <!-- Custom Questions Queue & Bank Tab -->
+      <div class="admin-tab-panel hidden" id="adminTabCustomQuestions">
+        <div class="admin-toolbar">
+          <div class="chips-wrap" id="adminCustomQFilterChips">
+            <button type="button" class="chip active" data-cq-filter="pending">⏳ ממתין לאישור</button>
+            <button type="button" class="chip" data-cq-filter="approved">✅ אושרו ופורסמו</button>
+            <button type="button" class="chip" data-cq-filter="rejected">❌ נדחו</button>
+            <button type="button" class="chip" data-cq-filter="all">הכל</button>
+          </div>
+          <input type="text" id="adminCustomQSearch" class="admin-search-input" placeholder="חיפוש לפי נוסח, מקצוע, תת-נושא, מבחן או שולח..." />
+          <div class="admin-toolbar-actions">
+            <button type="button" class="btn-primary btn-sm" id="btnAdminOpenAddCustomQ">➕ הוסף שאלות / מבחן</button>
+            <button type="button" class="btn-secondary btn-sm hidden" id="btnAdminApproveAllPending">✅ אשר את כל הממתינות</button>
+            <button type="button" class="btn-secondary btn-sm" id="btnAdminRefreshCustomQ">🔄 רענן</button>
+          </div>
+        </div>
+        <div class="admin-feed-list" id="adminCustomQList"></div>
       </div>
 
       <!-- Question Overrides Tab -->
@@ -1947,6 +1993,227 @@
     <option value="מותאם אישית"></option>
   </datalist>
 
+  <!-- Contribute / Upload Exam & Practice Questions Modal -->
+  <div class="modal-overlay hidden" id="contributeModal" role="dialog" aria-modal="true" aria-labelledby="contributeModalTitle">
+    <div class="modal-box card contribute-modal-box">
+      <div class="modal-header contribute-modal-header">
+        <div>
+          <h2 id="contributeModalTitle">➕ העלאת מבחנים ושאלות תרגול</h2>
+          <p class="muted contribute-modal-sub" id="contributeModalSub">העלו שאלות תרגול או מבחן חדש לפי נושא ותת-נושא — כל שאלה עוברת בדיקה קצרה לפני פרסום לכולם.</p>
+        </div>
+        <div class="contribute-header-actions">
+          <button type="button" class="btn-secondary btn-sm" id="btnCopyContributeLink" title="העתק קישור ישיר לחברים להעלאת שאלות">🔗 שתף קישור לחברים</button>
+          <button type="button" class="icon-btn icon-only" id="btnCloseContributeModal" aria-label="סגור חלון">
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="contribute-role-banner hidden" id="contributeRoleBanner"></div>
+
+      <div class="contribute-tabs" role="tablist" aria-label="שיטת העלאה">
+        <button type="button" class="contribute-tab-btn active" data-contrib-tab="single" role="tab" aria-selected="true">✍️ שאלה בודדת</button>
+        <button type="button" class="contribute-tab-btn" data-contrib-tab="bulk" role="tab" aria-selected="false">📋 העלאה מרוכזת (טקסט / JSON)</button>
+        <button type="button" class="contribute-tab-btn" data-contrib-tab="mine" role="tab" aria-selected="false">📬 ההגשות שלי <span class="badge-pill hidden" id="mySubmissionsCountBadge">0</span></button>
+      </div>
+
+      <!-- Single Question Form -->
+      <div class="contribute-tab-panel" id="contribTabSingle">
+        <div class="contribute-form-grid">
+          <div class="contribute-field">
+            <label>סוג השאלה</label>
+            <div class="chips-wrap" id="contribSingleKindChips">
+              <button type="button" class="chip chip-practice active" data-cq-kind="practice">🎯 שאלת תרגול</button>
+              <button type="button" class="chip" data-cq-kind="exam">📝 שאלת מבחן / מועד</button>
+            </div>
+          </div>
+
+          <div class="contribute-field">
+            <label for="contribSingleExamName" id="contribSingleExamLabel">שם מקבץ תרגול (אופציונלי)</label>
+            <input type="text" id="contribSingleExamName" list="contribExamNameSuggestions" placeholder="למשל: שאלות תרגול / סיכום המטולוגיה..." maxlength="80" />
+          </div>
+
+          <div class="contribute-field">
+            <label for="contribSingleSubject">נושא (מקצוע) *</label>
+            <select id="contribSingleSubject" class="form-select"></select>
+          </div>
+
+          <div class="contribute-field">
+            <label for="contribSingleTopicSelect">תת-נושא</label>
+            <div class="contrib-topic-picker">
+              <select id="contribSingleTopicSelect" class="form-select"></select>
+              <input type="text" id="contribSingleTopicCustom" class="hidden" placeholder="הקלד שם תת-נושא חדש..." maxlength="100" />
+            </div>
+          </div>
+        </div>
+
+        <div class="contribute-field">
+          <label for="contribSingleStem">נוסח השאלה *</label>
+          <textarea id="contribSingleStem" rows="4" placeholder="כתוב כאן את נוסח השאלה המלא..." maxlength="4000"></textarea>
+        </div>
+
+        <div class="contribute-field">
+          <div class="admin-options-head">
+            <label>מסיחים (סמן ✓ ליד התשובה הנכונה) *</label>
+            <button type="button" class="btn-secondary btn-sm" id="btnContribAddOption">+ הוסף מסיח</button>
+          </div>
+          <div class="admin-options-list" id="contribSingleOptionsList"></div>
+        </div>
+
+        <div class="contribute-field">
+          <label for="contribSingleExplanation">הסבר / פיתרון (אופציונלי — יוצג אחרי מענה)</label>
+          <textarea id="contribSingleExplanation" rows="2" placeholder="הסבר קצר למה התשובה נכונה ומה שולל מסיחים אחרים..." maxlength="2500"></textarea>
+        </div>
+
+        <div class="contribute-field">
+          <div class="admin-options-head">
+            <label>תמונה מצורפת (אופציונלי, עד 3 תמונות)</label>
+            <div>
+              <input type="file" id="contribSingleImageInput" accept="image/*" multiple hidden />
+              <button type="button" class="btn-secondary btn-sm" id="btnContribAttachImage">📷 צרף תמונה</button>
+            </div>
+          </div>
+          <div class="note-draft-images-strip hidden" id="contribSingleImagesPreview"></div>
+        </div>
+
+        <div class="contribute-footer">
+          <button type="button" class="btn-primary" id="btnContribSubmitSingle">🚀 שלח שאלה</button>
+          <button type="button" class="btn-secondary" id="btnContribResetSingle">נקה טופס</button>
+        </div>
+      </div>
+
+      <!-- Bulk Upload Panel -->
+      <div class="contribute-tab-panel hidden" id="contribTabBulk">
+        <div class="contribute-form-grid">
+          <div class="contribute-field">
+            <label>סוג השאלות במקבץ</label>
+            <div class="chips-wrap" id="contribBulkKindChips">
+              <button type="button" class="chip chip-practice active" data-cq-kind="practice">🎯 שאלות תרגול</button>
+              <button type="button" class="chip" data-cq-kind="exam">📝 מבחן / מועד חדש</button>
+            </div>
+          </div>
+
+          <div class="contribute-field">
+            <label for="contribBulkExamName" id="contribBulkExamLabel">שם מקבץ תרגול (ברירת מחדל)</label>
+            <input type="text" id="contribBulkExamName" list="contribExamNameSuggestions" placeholder="למשל: שאלות תרגול / 2026 · מועד ב׳" maxlength="80" />
+          </div>
+
+          <div class="contribute-field">
+            <label for="contribBulkSubject">נושא (ברירת מחדל)</label>
+            <select id="contribBulkSubject" class="form-select"></select>
+          </div>
+
+          <div class="contribute-field">
+            <label for="contribBulkTopicSelect">תת-נושא (ברירת מחדל)</label>
+            <div class="contrib-topic-picker">
+              <select id="contribBulkTopicSelect" class="form-select"></select>
+              <input type="text" id="contribBulkTopicCustom" class="hidden" placeholder="הקלד תת-נושא חדש..." maxlength="100" />
+            </div>
+          </div>
+        </div>
+
+        <div class="contribute-field">
+          <div class="admin-options-head">
+            <label for="contribBulkTextarea">הדבק שאלות בטקסט / Markdown או העלה קובץ JSON / TXT</label>
+            <div class="contrib-bulk-tools">
+              <input type="file" id="contribBulkFileInput" accept=".json,.txt,.md" hidden />
+              <button type="button" class="btn-secondary btn-sm" id="btnContribLoadBulkFile">📂 טען קובץ</button>
+              <button type="button" class="btn-ghost btn-sm" id="btnContribInsertSample">✨ הדבק דוגמה</button>
+            </div>
+          </div>
+          <textarea id="contribBulkTextarea" rows="7" placeholder="1. בן 65 מתייצג עם אנמיה מיקרוציטית...&#10;א. חסר B12&#10;ב. חסר ברזל ✓&#10;ג. תלסמיה מינור&#10;ד. אנמיה של מחלה כרונית&#10;תשובה: ב&#10;הסבר: פריטין נמוך מאשר חסר ברזל."></textarea>
+        </div>
+
+        <div class="contrib-bulk-preview-head">
+          <span class="muted tabular-text" id="contribBulkSummary">הדבק שאלות כדי לראות תצוגה מקדימה לפני שליחה</span>
+          <button type="button" class="btn-primary" id="btnContribSubmitBulk" disabled>🚀 שלח מקבץ שאלות</button>
+        </div>
+        <div class="contrib-bulk-preview-list" id="contribBulkPreviewList"></div>
+      </div>
+
+      <!-- My Submissions Panel -->
+      <div class="contribute-tab-panel hidden" id="contribTabMine">
+        <div class="contrib-mine-toolbar">
+          <span class="muted">כאן תוכל לעקוב אחרי סטטוס השאלות שהעלית מהמכשיר/הכינוי שלך.</span>
+          <button type="button" class="btn-secondary btn-sm" id="btnContribRefreshMine">🔄 רענן</button>
+        </div>
+        <div class="admin-feed-list" id="contribMineList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Edit / Review Custom Question Modal -->
+  <div class="modal-overlay hidden" id="adminCustomQuestionModal" role="dialog" aria-modal="true" aria-labelledby="adminCustomQModalTitle">
+    <div class="modal-box card admin-question-box">
+      <div class="modal-header">
+        <div>
+          <h2 id="adminCustomQModalTitle">✏️ עריכת שאלה שהועלתה</h2>
+          <span class="muted problem-modal-q-label" id="adminCustomQMetaLabel"></span>
+        </div>
+        <button type="button" class="icon-btn icon-only" id="btnCloseAdminCustomQ" aria-label="סגור חלון">
+          <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="admin-question-form">
+        <div class="contribute-form-grid">
+          <div class="admin-field">
+            <label for="adminCQKind">סוג</label>
+            <select id="adminCQKind" class="form-select">
+              <option value="practice">🎯 שאלת תרגול</option>
+              <option value="exam">📝 שאלת מבחן / מועד</option>
+            </select>
+          </div>
+          <div class="admin-field">
+            <label for="adminCQExamName">שם מבחן / מקבץ תרגול</label>
+            <input type="text" id="adminCQExamName" list="contribExamNameSuggestions" maxlength="80" />
+          </div>
+          <div class="admin-field">
+            <label for="adminCQSubject">נושא (מקצוע)</label>
+            <select id="adminCQSubject" class="form-select"></select>
+          </div>
+          <div class="admin-field">
+            <label for="adminCQTopic">תת-נושא</label>
+            <input type="text" id="adminCQTopic" list="contribTopicSuggestions" placeholder="תת-נושא..." maxlength="100" />
+          </div>
+        </div>
+
+        <div class="admin-field">
+          <label for="adminCQStem">נוסח השאלה</label>
+          <textarea id="adminCQStem" rows="4"></textarea>
+        </div>
+
+        <div class="admin-field">
+          <div class="admin-options-head">
+            <label>מסיחים ותשובה נכונה</label>
+            <button type="button" class="btn-secondary btn-sm" id="btnAdminCQAddOption">+ הוסף מסיח</button>
+          </div>
+          <div class="admin-options-list" id="adminCQOptionsList"></div>
+        </div>
+
+        <div class="admin-field">
+          <label for="adminCQExplanation">הסבר / פיתרון</label>
+          <textarea id="adminCQExplanation" rows="2"></textarea>
+        </div>
+
+        <div class="admin-field">
+          <label for="adminCQReviewNote">הערת מנהל לשולח (אופציונלי, למשל סיבת דחייה)</label>
+          <input type="text" id="adminCQReviewNote" maxlength="500" placeholder="הערה אופציונלית..." />
+        </div>
+      </div>
+
+      <div class="admin-modal-footer admin-question-footer">
+        <button type="button" class="btn-primary" id="btnAdminCQApproveSave">✅ שמור ואשר לפרסום</button>
+        <button type="button" class="btn-secondary btn-sm" id="btnAdminCQSaveOnly">💾 שמור ללא שינוי סטטוס</button>
+        <button type="button" class="btn-danger btn-sm" id="btnAdminCQReject">❌ דחה</button>
+        <button type="button" class="btn-secondary" id="btnCancelAdminCQ">ביטול</button>
+      </div>
+    </div>
+  </div>
+
+  <datalist id="contribExamNameSuggestions"></datalist>
+  <datalist id="contribTopicSuggestions"></datalist>
+
   <!-- Onboarding Spotlight Tour -->
   <div class="tour-layer hidden" id="tourLayer" aria-hidden="true">
     <div class="tour-backdrop" id="tourBackdrop"></div>
@@ -1991,7 +2258,8 @@
   <script src="export.js?v=20261128a"></script>
   <script src="dialog-controls.js?v=20261127a"></script>
   <script src="recall-groups.js?v=20261130-recall1"></script>
-  <script src="topics.js?v=20261201-topics1"></script>
-  <script src="app.js?v=20261201-topics1"></script>
+  <script src="topics.js?v=20261201-topics2"></script>
+  <script src="custom-questions.js?v=20261201-cq1"></script>
+  <script src="app.js?v=20261201-cq1"></script>
 </body>
 </html>

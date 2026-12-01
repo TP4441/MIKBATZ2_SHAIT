@@ -1837,7 +1837,7 @@ async function cleanupOrphanNoteImages(env, now = Date.now()) {
 }
 
 async function fetchCommunityData(db) {
-  const [notesRes, noteRepliesRes, probsRes, problemFlagsRes, overridesRes] = await Promise.all([
+  const [notesRes, noteRepliesRes, probsRes, problemFlagsRes, overridesRes, customQuestionsRes] = await Promise.all([
     db.prepare("SELECT q_id, user_id, author, emoji, category, text, images_json, updated_at FROM community_notes").all(),
     db
       .prepare(
@@ -1853,6 +1853,16 @@ async function fetchCommunityData(db) {
     db.prepare(
       "SELECT q_id, hidden, stem, options_json, correct_json, all_accepted, appeal_note, subject, updated_at, updated_by_user_id, updated_by_name, updated_by_emoji, updated_by_role FROM question_overrides"
     ).all(),
+    db
+      .prepare(
+        `SELECT q_id, kind, exam_name, subject, topic, stem, options_json, correct_json, all_accepted, appeal_note, explanation, images_json,
+                submitted_by_user_id, submitted_by_name, submitted_by_emoji, submitted_by_category, created_at, updated_at
+         FROM custom_questions
+         WHERE status = 'approved'
+         ORDER BY created_at ASC`
+      )
+      .all()
+      .catch(() => ({ results: [] })),
   ]);
 
   const notes = {};
@@ -1918,7 +1928,9 @@ async function fetchCommunityData(db) {
     overrides[r.q_id] = formatOverrideRow(r);
   }
 
-  return { notes, noteReplies, problems, problemFlags, overrides };
+  const customQuestions = (customQuestionsRes.results || []).map((r) => formatCustomQuestionRow(r, { publicOnly: true }));
+
+  return { notes, noteReplies, problems, problemFlags, overrides, customQuestions };
 }
 
 async function getCachedCommunityData(db, version) {
@@ -2047,6 +2059,7 @@ async function handlePoll(request, env) {
     payload.problems = communityData.problems;
     payload.problemFlags = communityData.problemFlags;
     payload.overrides = communityData.overrides;
+    payload.customQuestions = communityData.customQuestions || [];
   }
 
   if (hasAuthHeaders && auth) {
@@ -4922,6 +4935,555 @@ async function handleAdminImportLegacy(request, env) {
   });
 }
 
+const CUSTOM_QUESTION_MAX_BATCH = 60;
+const CUSTOM_QUESTION_MAX_PENDING_PER_USER = 80;
+const CUSTOM_QUESTION_MAX_SUBMITS_PER_HOUR = 120;
+const CUSTOM_QUESTION_DEFAULT_PRACTICE_EXAM = "שאלות תרגול";
+
+function parseJsonArraySafe(raw) {
+  if (!raw || typeof raw !== "string") return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function formatCustomQuestionRow(r, { publicOnly = false } = {}) {
+  const options = parseJsonArraySafe(r.options_json).map((o) => String(o || "").trim()).filter(Boolean);
+  const correct = parseJsonArraySafe(r.correct_json)
+    .map((n) => Number(n))
+    .filter((n) => Number.isInteger(n) && n >= 0 && n < options.length);
+  const images = parseJsonArraySafe(r.images_json).filter((img) => {
+    if (typeof img === "string") return Boolean(img.trim());
+    return Boolean(img && typeof img === "object" && (img.url || img.imageId));
+  });
+  const base = {
+    id: r.q_id,
+    kind: r.kind === "exam" ? "exam" : "practice",
+    examName: String(r.exam_name || CUSTOM_QUESTION_DEFAULT_PRACTICE_EXAM).trim() || CUSTOM_QUESTION_DEFAULT_PRACTICE_EXAM,
+    subject: String(r.subject || "").trim(),
+    topic: String(r.topic || "").trim(),
+    stem: String(r.stem || ""),
+    options,
+    correct,
+    allAccepted: Boolean(r.all_accepted),
+    appealNote: String(r.appeal_note || ""),
+    explanation: String(r.explanation || ""),
+    images,
+    submittedBy: {
+      userId: String(r.submitted_by_user_id || ""),
+      name: String(r.submitted_by_name || ""),
+      emoji: String(r.submitted_by_emoji || ""),
+      category: String(r.submitted_by_category || ""),
+    },
+    createdAt: Number(r.created_at) || 0,
+    updatedAt: Number(r.updated_at) || 0,
+  };
+  if (publicOnly) return base;
+  return {
+    ...base,
+    status: String(r.status || "pending"),
+    reviewNote: String(r.review_note || ""),
+    reviewedAt: Number(r.reviewed_at) || 0,
+    reviewedBy: r.reviewed_by_name
+      ? {
+          userId: String(r.reviewed_by_user_id || ""),
+          name: String(r.reviewed_by_name || ""),
+          emoji: String(r.reviewed_by_emoji || ""),
+          role: String(r.reviewed_by_role || ""),
+        }
+      : null,
+  };
+}
+
+function sanitizeCustomQuestionImages(rawImages, env) {
+  if (!Array.isArray(rawImages)) return { images: [], imageIds: [] };
+  const publicBase = getNoteImagesBaseUrl(env);
+  const images = [];
+  const imageIds = [];
+  for (const item of rawImages.slice(0, 3)) {
+    if (typeof item === "string") {
+      const s = item.trim().slice(0, 500);
+      if (!s) continue;
+      if (s.startsWith("assets/") || s.startsWith("/api/note-images/") || (publicBase && s.startsWith(publicBase + "/"))) {
+        images.push(s);
+      }
+    } else if (item && typeof item === "object") {
+      const imageId = String(item.imageId || "").trim().slice(0, 80);
+      const url = String(item.url || "").trim().slice(0, 500);
+      const safeUrl =
+        url && (url.startsWith("/api/note-images/") || (publicBase && url.startsWith(publicBase + "/")))
+          ? url
+          : imageId
+            ? (publicBase ? `${publicBase}/notes/${imageId}.webp` : `/api/note-images/${encodeURIComponent(imageId)}`)
+            : "";
+      if (safeUrl) {
+        images.push(safeUrl);
+        if (imageId) imageIds.push(imageId);
+      }
+    }
+  }
+  return { images, imageIds };
+}
+
+function validateCustomQuestionInput(raw, env) {
+  if (!raw || typeof raw !== "object") {
+    return { ok: false, error: "מבנה שאלה לא תקין" };
+  }
+  const kind = raw.kind === "exam" ? "exam" : "practice";
+  const defaultExamName = kind === "practice" ? CUSTOM_QUESTION_DEFAULT_PRACTICE_EXAM : "";
+  const examName = String(raw.examName || raw.exam || defaultExamName).trim().slice(0, 80);
+  if (kind === "exam" && !examName) {
+    return { ok: false, error: "בשאלת מבחן חובה לציין שם מבחן / מועד" };
+  }
+  const subject = String(raw.subject || "").trim().slice(0, 60);
+  if (!subject) {
+    return { ok: false, error: "חובה לבחור נושא (מקצוע)" };
+  }
+  const topic = String(raw.topic || "").trim().slice(0, 100);
+  const stem = String(raw.stem || "").trim().slice(0, 4000);
+  if (stem.length < 4) {
+    return { ok: false, error: "נוסח השאלה קצר מדי" };
+  }
+  const rawOptions = Array.isArray(raw.options) ? raw.options : [];
+  const options = rawOptions.map((o) => String(o || "").trim().slice(0, 1000)).filter(Boolean);
+  if (options.length < 2 || options.length > 6) {
+    return { ok: false, error: "יש להזין בין 2 ל-6 מסיחים" };
+  }
+  const allAccepted = Boolean(raw.allAccepted);
+  const rawCorrect = Array.isArray(raw.correct) ? raw.correct : [];
+  const correct = Array.from(
+    new Set(
+      rawCorrect
+        .map((n) => Number(n))
+        .filter((n) => Number.isInteger(n) && n >= 0 && n < options.length)
+    )
+  ).sort((a, b) => a - b);
+  if (!allAccepted && correct.length === 0) {
+    return { ok: false, error: "חובה לסמן לפחות תשובה נכונה אחת" };
+  }
+  const appealNote = String(raw.appealNote || "").trim().slice(0, 600);
+  const explanation = String(raw.explanation || "").trim().slice(0, 2500);
+  const { images, imageIds } = sanitizeCustomQuestionImages(raw.images, env);
+
+  return {
+    ok: true,
+    value: {
+      kind,
+      examName: examName || CUSTOM_QUESTION_DEFAULT_PRACTICE_EXAM,
+      subject,
+      topic,
+      stem,
+      options,
+      correct,
+      allAccepted,
+      appealNote,
+      explanation,
+      images,
+      imageIds,
+    },
+  };
+}
+
+function resolveActorInfo(actorAuth) {
+  if (!actorAuth || !actorAuth.ok) {
+    return { userId: "", name: "", emoji: "", role: "" };
+  }
+  if (actorAuth.actorType === "supervisor") {
+    return {
+      userId: String(actorAuth.userId || ""),
+      name: String(actorAuth.identity?.name || "מפקח"),
+      emoji: String(actorAuth.identity?.emoji || "🎓"),
+      role: "supervisor",
+    };
+  }
+  return {
+    userId: String(actorAuth.adminAuth?.userId || ""),
+    name: String(actorAuth.adminAuth?.userName || "מנהל"),
+    emoji: String(actorAuth.adminAuth?.userEmoji || "🛡️"),
+    role: "admin",
+  };
+}
+
+async function handleSubmitCustomQuestions(request, env) {
+  const body = await readJsonBody(request);
+  const rawList = Array.isArray(body.questions)
+    ? body.questions
+    : body.question && typeof body.question === "object"
+      ? [body.question]
+      : body.stem
+        ? [body]
+        : [];
+
+  if (rawList.length === 0) {
+    return errorResponse("לא נשלחו שאלות לשמירה", 400);
+  }
+  if (rawList.length > CUSTOM_QUESTION_MAX_BATCH) {
+    return errorResponse(`ניתן להעלות עד ${CUSTOM_QUESTION_MAX_BATCH} שאלות בבת אחת`, 400);
+  }
+
+  // Restrict uploading to Admin or Supervisor ('מפקח') only
+  const actorAuth = await verifyAdminOrSupervisor(request, env);
+  if (!actorAuth.ok) {
+    if (actorAuth.status === 403) {
+      return errorResponse("העלאת מבחנים ושאלות תרגול זמינה למפקחים ולמנהלים בלבד", 403);
+    }
+    return authFailureResponse(actorAuth);
+  }
+
+  const isPrivileged = true;
+  const actorInfo = resolveActorInfo(actorAuth);
+  const submitter = {
+    userId: actorInfo.userId || String(body.userId || request.headers.get("X-User-Id") || "admin").trim().slice(0, 80),
+    name: actorInfo.name || String(body.author || "מפקח").trim().slice(0, 60),
+    emoji: actorInfo.emoji || String(body.emoji || "🎓").trim().slice(0, 16),
+    category:
+      actorAuth.actorType === "supervisor"
+        ? String(actorAuth.identity?.category || body.category || "").trim().slice(0, 40)
+        : "",
+  };
+
+  const now = Date.now();
+
+  const validated = [];
+  for (let i = 0; i < rawList.length; i++) {
+    const check = validateCustomQuestionInput(rawList[i], env);
+    if (!check.ok) {
+      return errorResponse(`שאלה #${i + 1}: ${check.error}`, 400);
+    }
+    validated.push(check.value);
+  }
+
+  const autoApprove = isPrivileged && body.autoApprove !== false;
+  const status = autoApprove ? "approved" : "pending";
+  const stmts = [];
+  const createdItems = [];
+  const allImageIds = [];
+
+  for (let i = 0; i < validated.length; i++) {
+    const v = validated[i];
+    const rand = crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+    const prefix = v.kind === "exam" ? "cx" : "cp";
+    const qId = `${prefix}_${now.toString(36)}_${rand}`;
+    const ts = now + i;
+    allImageIds.push(...v.imageIds);
+
+    stmts.push(
+      env.DB
+        .prepare(
+          `INSERT INTO custom_questions (
+            q_id, kind, exam_name, subject, topic, stem, options_json, correct_json,
+            all_accepted, appeal_note, explanation, images_json, status,
+            submitted_by_user_id, submitted_by_name, submitted_by_emoji, submitted_by_category,
+            reviewed_by_user_id, reviewed_by_name, reviewed_by_emoji, reviewed_by_role,
+            review_note, created_at, updated_at, reviewed_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`
+        )
+        .bind(
+          qId,
+          v.kind,
+          v.examName,
+          v.subject,
+          v.topic,
+          v.stem,
+          JSON.stringify(v.options),
+          JSON.stringify(v.correct),
+          v.allAccepted ? 1 : 0,
+          v.appealNote,
+          v.explanation,
+          JSON.stringify(v.images),
+          status,
+          submitter.userId,
+          submitter.name,
+          submitter.emoji,
+          submitter.category,
+          autoApprove ? actorInfo.userId : "",
+          autoApprove ? actorInfo.name : "",
+          autoApprove ? actorInfo.emoji : "",
+          autoApprove ? actorInfo.role : "",
+          ts,
+          ts,
+          autoApprove ? ts : 0
+        )
+    );
+
+    createdItems.push({
+      id: qId,
+      kind: v.kind,
+      examName: v.examName,
+      subject: v.subject,
+      topic: v.topic,
+      stem: v.stem,
+      options: v.options,
+      correct: v.correct,
+      allAccepted: v.allAccepted,
+      appealNote: v.appealNote,
+      explanation: v.explanation,
+      images: v.images,
+      status,
+      submittedBy: submitter,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  }
+
+  for (let idx = 0; idx < stmts.length; idx += 30) {
+    await env.DB.batch(stmts.slice(idx, idx + 30));
+  }
+
+  if (allImageIds.length > 0) {
+    const imgStmts = Array.from(new Set(allImageIds)).map((imgId) =>
+      env.DB.prepare("UPDATE note_images SET attached = 1 WHERE image_id = ?").bind(imgId)
+    );
+    for (let idx = 0; idx < imgStmts.length; idx += 30) {
+      await env.DB.batch(imgStmts.slice(idx, idx + 30)).catch(() => {});
+    }
+  }
+
+  let communityVersion = null;
+  if (autoApprove) {
+    communityVersion = await bumpCommunityVersion(env.DB, now);
+  }
+
+  return jsonResponse({
+    ok: true,
+    count: createdItems.length,
+    autoApproved: autoApprove,
+    status,
+    communityVersion,
+    items: createdItems,
+  });
+}
+
+async function handleGetMyCustomQuestions(request, env) {
+  const actorAuth = await verifyAdminOrSupervisor(request, env);
+  if (!actorAuth.ok) {
+    return authFailureResponse(actorAuth);
+  }
+  const actor = resolveActorInfo(actorAuth);
+  const userId = actor.userId || String(request.headers.get("X-User-Id") || "").trim();
+  const res = await env.DB
+    .prepare(
+      `SELECT * FROM custom_questions
+       WHERE submitted_by_user_id = ?
+       ORDER BY created_at DESC
+       LIMIT 200`
+    )
+    .bind(userId)
+    .all()
+    .catch(() => ({ results: [] }));
+  const items = (res.results || []).map((r) => formatCustomQuestionRow(r));
+  return jsonResponse({ ok: true, items });
+}
+
+async function handleDeleteOwnPendingCustomQuestion(request, env, qId) {
+  const actorAuth = await verifyAdminOrSupervisor(request, env);
+  if (!actorAuth.ok) {
+    return authFailureResponse(actorAuth);
+  }
+  const actor = resolveActorInfo(actorAuth);
+  const userId = actor.userId || String(request.headers.get("X-User-Id") || "").trim();
+  const del = await env.DB
+    .prepare("DELETE FROM custom_questions WHERE q_id = ? AND submitted_by_user_id = ? AND status = 'pending'")
+    .bind(qId, userId)
+    .run();
+  if (!(del?.meta?.changes > 0)) {
+    return errorResponse("השאלה לא נמצאה או שכבר טופלה", 404);
+  }
+  return jsonResponse({ ok: true, deletedId: qId });
+}
+
+async function handleAdminListCustomQuestions(request, env) {
+  const url = new URL(request.url);
+  const statusFilter = String(url.searchParams.get("status") || "all").trim();
+  const [countsRes, rowsRes] = await Promise.all([
+    env.DB
+      .prepare("SELECT status, COUNT(*) AS cnt FROM custom_questions GROUP BY status")
+      .all()
+      .catch(() => ({ results: [] })),
+    statusFilter === "pending" || statusFilter === "approved" || statusFilter === "rejected"
+      ? env.DB
+          .prepare("SELECT * FROM custom_questions WHERE status = ? ORDER BY created_at DESC LIMIT 500")
+          .bind(statusFilter)
+          .all()
+          .catch(() => ({ results: [] }))
+      : env.DB
+          .prepare("SELECT * FROM custom_questions ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, created_at DESC LIMIT 500")
+          .all()
+          .catch(() => ({ results: [] })),
+  ]);
+
+  const counts = { pending: 0, approved: 0, rejected: 0, all: 0 };
+  for (const row of countsRes.results || []) {
+    const cnt = Number(row.cnt) || 0;
+    if (row.status === "pending" || row.status === "approved" || row.status === "rejected") {
+      counts[row.status] = cnt;
+    }
+    counts.all += cnt;
+  }
+
+  const items = (rowsRes.results || []).map((r) => formatCustomQuestionRow(r));
+  return jsonResponse({ ok: true, counts, items });
+}
+
+async function handleAdminUpdateCustomQuestion(request, env, qId, actorAuth) {
+  const existing = await env.DB
+    .prepare("SELECT * FROM custom_questions WHERE q_id = ?")
+    .bind(qId)
+    .first();
+  if (!existing) {
+    return errorResponse("השאלה לא נמצאה", 404);
+  }
+
+  const body = await readJsonBody(request);
+  const mergedInput = {
+    kind: body.kind !== undefined ? body.kind : existing.kind,
+    examName: body.examName !== undefined ? body.examName : existing.exam_name,
+    subject: body.subject !== undefined ? body.subject : existing.subject,
+    topic: body.topic !== undefined ? body.topic : existing.topic,
+    stem: body.stem !== undefined ? body.stem : existing.stem,
+    options: body.options !== undefined ? body.options : parseJsonArraySafe(existing.options_json),
+    correct: body.correct !== undefined ? body.correct : parseJsonArraySafe(existing.correct_json),
+    allAccepted: body.allAccepted !== undefined ? body.allAccepted : Boolean(existing.all_accepted),
+    appealNote: body.appealNote !== undefined ? body.appealNote : existing.appeal_note,
+    explanation: body.explanation !== undefined ? body.explanation : existing.explanation,
+    images: body.images !== undefined ? body.images : parseJsonArraySafe(existing.images_json),
+  };
+
+  const check = validateCustomQuestionInput(mergedInput, env);
+  if (!check.ok) {
+    return errorResponse(check.error, 400);
+  }
+  const v = check.value;
+
+  const nextStatus =
+    body.status === "pending" || body.status === "approved" || body.status === "rejected"
+      ? body.status
+      : existing.status;
+  const reviewNote = body.reviewNote !== undefined ? String(body.reviewNote || "").trim().slice(0, 500) : existing.review_note;
+  const now = Date.now();
+  const actor = resolveActorInfo(actorAuth);
+  const statusChanged = nextStatus !== existing.status;
+
+  await env.DB
+    .prepare(
+      `UPDATE custom_questions
+       SET kind = ?, exam_name = ?, subject = ?, topic = ?, stem = ?,
+           options_json = ?, correct_json = ?, all_accepted = ?, appeal_note = ?,
+           explanation = ?, images_json = ?, status = ?, review_note = ?,
+           reviewed_by_user_id = ?, reviewed_by_name = ?, reviewed_by_emoji = ?, reviewed_by_role = ?,
+           updated_at = ?, reviewed_at = ?
+       WHERE q_id = ?`
+    )
+    .bind(
+      v.kind,
+      v.examName,
+      v.subject,
+      v.topic,
+      v.stem,
+      JSON.stringify(v.options),
+      JSON.stringify(v.correct),
+      v.allAccepted ? 1 : 0,
+      v.appealNote,
+      v.explanation,
+      JSON.stringify(v.images),
+      nextStatus,
+      reviewNote,
+      actor.userId,
+      actor.name,
+      actor.emoji,
+      actor.role,
+      now,
+      statusChanged || nextStatus !== "pending" ? now : existing.reviewed_at,
+      qId
+    )
+    .run();
+
+  if (v.imageIds.length > 0) {
+    const imgStmts = Array.from(new Set(v.imageIds)).map((imgId) =>
+      env.DB.prepare("UPDATE note_images SET attached = 1 WHERE image_id = ?").bind(imgId)
+    );
+    await env.DB.batch(imgStmts).catch(() => {});
+  }
+
+  let communityVersion = null;
+  if (existing.status === "approved" || nextStatus === "approved") {
+    communityVersion = await bumpCommunityVersion(env.DB, now);
+  }
+
+  const updated = await env.DB.prepare("SELECT * FROM custom_questions WHERE q_id = ?").bind(qId).first();
+  return jsonResponse({
+    ok: true,
+    communityVersion,
+    item: formatCustomQuestionRow(updated),
+  });
+}
+
+async function handleAdminBulkCustomQuestions(request, env, actorAuth) {
+  const body = await readJsonBody(request);
+  const action = String(body.action || "").trim();
+  const qIds = Array.isArray(body.qIds)
+    ? Array.from(new Set(body.qIds.map((id) => String(id || "").trim()).filter(Boolean))).slice(0, 100)
+    : [];
+  if (!qIds.length) {
+    return errorResponse("לא נבחרו שאלות", 400);
+  }
+  if (action !== "approve" && action !== "reject" && action !== "delete") {
+    return errorResponse("פעולה לא חוקית", 400);
+  }
+
+  const now = Date.now();
+  const actor = resolveActorInfo(actorAuth);
+  const reviewNote = String(body.reviewNote || "").trim().slice(0, 500);
+  const stmts = [];
+
+  if (action === "delete") {
+    for (const qId of qIds) {
+      stmts.push(env.DB.prepare("DELETE FROM custom_questions WHERE q_id = ?").bind(qId));
+    }
+  } else {
+    const targetStatus = action === "approve" ? "approved" : "rejected";
+    for (const qId of qIds) {
+      stmts.push(
+        env.DB
+          .prepare(
+            `UPDATE custom_questions
+             SET status = ?, review_note = CASE WHEN ? != '' THEN ? ELSE review_note END,
+                 reviewed_by_user_id = ?, reviewed_by_name = ?, reviewed_by_emoji = ?, reviewed_by_role = ?,
+                 updated_at = ?, reviewed_at = ?
+             WHERE q_id = ?`
+          )
+          .bind(targetStatus, reviewNote, reviewNote, actor.userId, actor.name, actor.emoji, actor.role, now, now, qId)
+      );
+    }
+  }
+
+  for (let idx = 0; idx < stmts.length; idx += 30) {
+    await env.DB.batch(stmts.slice(idx, idx + 30));
+  }
+
+  const communityVersion = await bumpCommunityVersion(env.DB, now);
+  return jsonResponse({ ok: true, action, count: qIds.length, communityVersion });
+}
+
+async function handleAdminDeleteCustomQuestion(env, qId) {
+  const existing = await env.DB
+    .prepare("SELECT status FROM custom_questions WHERE q_id = ?")
+    .bind(qId)
+    .first();
+  if (!existing) {
+    return errorResponse("השאלה לא נמצאה", 404);
+  }
+  await env.DB.prepare("DELETE FROM custom_questions WHERE q_id = ?").bind(qId).run();
+  let communityVersion = null;
+  if (existing.status === "approved") {
+    communityVersion = await bumpCommunityVersion(env.DB, Date.now());
+  }
+  return jsonResponse({ ok: true, deletedId: qId, communityVersion });
+}
+
 function getUtcDayKey(ts = Date.now()) {
   return new Date(ts).toISOString().slice(0, 10);
 }
@@ -4941,6 +5503,7 @@ function classifyEndpointBucket(path) {
   if (path.startsWith("/api/note-replies/")) return "/api/note-replies/*";
   if (path.startsWith("/api/problems/")) return "/api/problems/*";
   if (path.startsWith("/api/problem-flags/")) return "/api/problem-flags/*";
+  if (path.startsWith("/api/custom-questions")) return "/api/custom-questions/*";
   if (path.startsWith("/api/admin/")) return "/api/admin/*";
   return "other";
 }
@@ -5765,8 +6328,46 @@ export default {
         if (method === "DELETE") return finalize(await handleDeleteProblemFlag(request, trackedEnv, qId, problemUserId));
       }
 
+      if (method === "POST" && path === "/api/custom-questions/submit") {
+        return finalize(await handleSubmitCustomQuestions(request, trackedEnv));
+      }
+
+      if (method === "GET" && path === "/api/custom-questions/mine") {
+        return finalize(await handleGetMyCustomQuestions(request, trackedEnv));
+      }
+
+      const ownCustomQMatch = path.match(/^\/api\/custom-questions\/([^/]+)$/);
+      if (ownCustomQMatch && method === "DELETE") {
+        const qId = decodeURIComponent(ownCustomQMatch[1]);
+        return finalize(await handleDeleteOwnPendingCustomQuestion(request, trackedEnv, qId));
+      }
+
       if (method === "POST" && path === "/api/admin/login") {
         return finalize(await handleAdminLogin(request, trackedEnv));
+      }
+
+      // Custom questions moderation (accessible to both Admin and Supervisor)
+      if (method === "GET" && path === "/api/admin/custom-questions") {
+        const actorAuth = await verifyAdminOrSupervisor(request, trackedEnv);
+        if (!actorAuth.ok) return finalize(authFailureResponse(actorAuth));
+        return finalize(await handleAdminListCustomQuestions(request, trackedEnv));
+      }
+
+      if (method === "POST" && path === "/api/admin/custom-questions/bulk-action") {
+        const actorAuth = await verifyAdminOrSupervisor(request, trackedEnv);
+        if (!actorAuth.ok) return finalize(authFailureResponse(actorAuth));
+        return finalize(await handleAdminBulkCustomQuestions(request, trackedEnv, actorAuth));
+      }
+
+      const adminCustomQMatch = path.match(/^\/api\/admin\/custom-questions\/([^/]+)$/);
+      if (adminCustomQMatch && (method === "PUT" || method === "DELETE")) {
+        const actorAuth = await verifyAdminOrSupervisor(request, trackedEnv);
+        if (!actorAuth.ok) return finalize(authFailureResponse(actorAuth));
+        const qId = decodeURIComponent(adminCustomQMatch[1]);
+        if (method === "PUT") {
+          return finalize(await handleAdminUpdateCustomQuestion(request, trackedEnv, qId, actorAuth));
+        }
+        return finalize(await handleAdminDeleteCustomQuestion(trackedEnv, qId));
       }
 
       // Question overrides & community moderation can be performed by either full Admin OR designated Supervisor ('מפקח')
