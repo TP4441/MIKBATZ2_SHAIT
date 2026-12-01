@@ -22,6 +22,10 @@ DEFAULT_ALIASES = {
     "c.difficile": "Clostridioides difficile",
     "mgus וmm": "MGUS ו-MM",
     "ibd": "מחלת מעי דלקתית IBD",
+    "גישה ל vte והפרעות בתיפקודי קרישה": "VTE",
+    "זיהומים בcns": "זיהומים במערכת העצבים המרכזית",
+    "mpn": "מחלות מיילופרוליפרטיביות CML, MPN",
+    "מחלות מיילופרוליפרטיביות cml": "מחלות מיילופרוליפרטיביות CML, MPN",
 }
 
 MD_ESCAPE_RE = re.compile(r"\\([+\-=.#*_\[\]()|`~<>!\\])")
@@ -145,7 +149,9 @@ def parse_markdown_file(path: Path) -> list[dict[str, str]]:
             continue
 
         header_map = map_header_indices(cells)
-        if "stem" in header_map and ("topic" in header_map or "subject" in header_map):
+        has_stem_header = "stem" in header_map and ("topic" in header_map or "subject" in header_map)
+        has_id_header = "exam" in header_map and "num" in header_map and "topic" in header_map
+        if has_stem_header or has_id_header:
             current_headers = header_map
             continue
 
@@ -159,15 +165,17 @@ def parse_markdown_file(path: Path) -> list[dict[str, str]]:
             return unescape_md(cells[pos])
 
         stem = get_cell("stem")
-        if not stem:
+        exam = get_cell("exam")
+        num = get_cell("num")
+        if not stem and not (exam and num):
             continue
         rows.append(
             {
                 "subject": get_cell("subject"),
                 "topic": get_cell("topic"),
                 "stem": stem,
-                "num": get_cell("num"),
-                "exam": get_cell("exam"),
+                "num": num,
+                "exam": exam,
                 "source": path.name,
             }
         )
@@ -191,15 +199,17 @@ def parse_delimited_file(path: Path) -> list[dict[str, str]]:
                 return unescape_md(cells[pos])
 
             stem = get_cell("stem")
-            if not stem:
+            exam = get_cell("exam")
+            num = get_cell("num")
+            if not stem and not (exam and num):
                 continue
             rows.append(
                 {
                     "subject": get_cell("subject"),
                     "topic": get_cell("topic"),
                     "stem": stem,
-                    "num": get_cell("num"),
-                    "exam": get_cell("exam"),
+                    "num": num,
+                    "exam": exam,
                     "source": path.name,
                 }
             )
@@ -296,14 +306,17 @@ def match_row_to_question(
     num_str = row.get("num", "").strip()
     num_val = int(num_str) if num_str.isdigit() else None
 
-    # Stage 1: Direct exam + num match with text similarity verification
+    # Stage 1: Direct exam + num match (with text similarity verification when stem is provided)
     if num_val is not None:
         for exam in exam_candidates:
             q = by_exam_num.get((exam, num_val))
             if q:
-                sim = stem_similarity(row["stem"], q.get("stem", ""))
-                if sim >= 0.45:
-                    return q, sim, "exact_exam_num"
+                if row["stem"]:
+                    sim = stem_similarity(row["stem"], q.get("stem", ""))
+                    if sim >= 0.45:
+                        return q, sim, "exact_exam_num"
+                elif len(exam_candidates) == 1:
+                    return q, 1.0, "exact_exam_num"
 
     # Stage 2: Fuzzy stem match within candidate exams (preferring same subject)
     row_subject = row.get("subject", "").strip()
