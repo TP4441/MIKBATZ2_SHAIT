@@ -2619,6 +2619,50 @@ async function run() {
     console.log("✓ Cache invalidation, progress no-op guard, and in-place leaderboard update OK");
   }
 
+  // 8b. Stale /api/identities/ping must NOT revert a user-initiated /api/identities/change-name
+  {
+    const staleUser = {
+      userId: "u_stale_ping_regression_" + Date.now(),
+      name: "סכין שף",
+      emoji: "🔪",
+      category: "כלי מטבח",
+      clientSecret: "stale_ping_secret_123456",
+    };
+    const initPing = await req("/api/identities/ping", { method: "POST", body: staleUser });
+    assert.equal(initPing.status, 200);
+    assert.equal(initPing.data.identity?.name, "סכין שף");
+
+    const renameRes = await req("/api/identities/change-name", {
+      method: "POST",
+      body: {
+        userId: staleUser.userId,
+        clientSecret: staleUser.clientSecret,
+        name: "ענבים",
+        emoji: "🍇",
+        category: "פירות",
+      },
+    });
+    assert.equal(renameRes.status, 200);
+    assert.equal(renameRes.data.identity?.name, "ענבים");
+
+    // Simulate another synced device waking up and pinging with the old cached nickname
+    const stalePing = await req("/api/identities/ping", { method: "POST", body: staleUser });
+    assert.equal(stalePing.status, 200);
+    assert.equal(stalePing.data.identity?.name, "ענבים", "Stale ping must return canonical server name");
+    assert.equal(stalePing.data.identity?.emoji, "🍇");
+
+    const takenAfter = await req("/api/identities/taken");
+    assert.equal(takenAfter.status, 200);
+    assert.equal(takenAfter.data.takenNames["ענבים"], staleUser.userId);
+    assert.equal(takenAfter.data.takenNames["סכין שף"], undefined);
+
+    await req(`/api/admin/users/${staleUser.userId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    console.log("✓ Stale /api/identities/ping preserves canonical nickname after change-name");
+  }
+
   // 9. Rate-limit lockout after 5 consecutive wrong password attempts
   {
     for (let i = 0; i < 4; i++) {

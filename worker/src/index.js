@@ -1855,7 +1855,7 @@ async function fetchCommunityData(db) {
     ).all(),
     db
       .prepare(
-        `SELECT q_id, kind, exam_name, subject, topic, stem, options_json, correct_json, all_accepted, appeal_note, explanation, images_json,
+        `SELECT q_id, kind, exam_name, subject, topic, difficulty, stem, options_json, correct_json, all_accepted, appeal_note, explanation, images_json,
                 submitted_by_user_id, submitted_by_name, submitted_by_emoji, submitted_by_category, created_at, updated_at
          FROM custom_questions
          WHERE status = 'approved'
@@ -2309,11 +2309,13 @@ async function handleIdentityPing(request, env) {
   }
 
   const now = Date.now();
-  const isAdminRenamed = Boolean(existing && Number(existing.admin_renamed_at) > 0);
   const effectiveRole = normalizeUserRole(existing?.role);
   let effectiveIdentity = { userId, name, emoji, category, adminRenamedAt: 0, role: effectiveRole };
 
-  if (isAdminRenamed) {
+  if (existing) {
+    // Never let a heartbeat/ping from a device with a stale cached nickname
+    // overwrite the canonical identity name stored on the server.
+    // Renames must go through /api/identities/change-name or admin rename.
     await env.DB
       .prepare(
         `UPDATE identities
@@ -2347,42 +2349,16 @@ async function handleIdentityPing(request, env) {
       return jsonResponse({ ok: false, conflict: true, takenNames }, 409);
     }
 
-    if (existing) {
-      const profileChanged =
-        existing.name !== name ||
-        existing.emoji !== emoji ||
-        String(existing.category || "") !== category;
-      await env.DB
-        .prepare(
-          `UPDATE identities
-           SET name = ?, emoji = ?, category = ?, client_secret_hash = COALESCE(client_secret_hash, ?), last_seen_at = ?
-           WHERE user_id = ?`
-        )
-        .bind(name, emoji, category, secretHash, now, userId)
-        .run();
-      if (matchedDeviceSecret) {
-        await env.DB
-          .prepare("UPDATE user_device_secrets SET last_seen_at = ? WHERE secret_hash = ?")
-          .bind(now, secretHash)
-          .run();
-      }
-      if (profileChanged) {
-        invalidateLeaderboardCache();
-        invalidateOnlineUsersCache();
-        invalidateTakenNamesCache();
-      }
-    } else {
-      await env.DB
-        .prepare(
-          `INSERT INTO identities (user_id, name, emoji, category, client_secret_hash, first_seen_at, last_seen_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(userId, name, emoji, category, secretHash, now, now)
-        .run();
-      invalidateLeaderboardCache();
-      invalidateOnlineUsersCache();
-      invalidateTakenNamesCache();
-    }
+    await env.DB
+      .prepare(
+        `INSERT INTO identities (user_id, name, emoji, category, client_secret_hash, first_seen_at, last_seen_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(userId, name, emoji, category, secretHash, now, now)
+      .run();
+    invalidateLeaderboardCache();
+    invalidateOnlineUsersCache();
+    invalidateTakenNamesCache();
   }
 
   const onlineUsers = await getCachedOnlineUsersList(env.DB, now);
@@ -4940,6 +4916,17 @@ const CUSTOM_QUESTION_MAX_PENDING_PER_USER = 80;
 const CUSTOM_QUESTION_MAX_SUBMITS_PER_HOUR = 120;
 const CUSTOM_QUESTION_DEFAULT_PRACTICE_EXAM = "שאלות תרגול";
 
+function normalizeCustomDifficulty(raw) {
+  if (raw === null || raw === undefined) return "";
+  const s = String(raw).trim().toLowerCase().replace(/[\s_-]+/g, " ");
+  if (!s) return "";
+  if (s === "קל" || s === "קלה" || s === "easy" || s === "1" || s === "בסיסי" || s === "בסיסית") return "קל";
+  if (s === "בינוני" || s === "בינונית" || s === "medium" || s === "med" || s === "moderate" || s === "2") return "בינוני";
+  if (s === "קשה" || s === "hard" || s === "difficult" || s === "3") return "קשה";
+  if (s === "מאתגר" || s === "מאתגרת" || s === "challenging" || s === "challenge" || s === "very hard" || s === "expert" || s === "4") return "מאתגר";
+  return "";
+}
+
 function parseJsonArraySafe(raw) {
   if (!raw || typeof raw !== "string") return [];
   try {
@@ -4965,6 +4952,7 @@ function formatCustomQuestionRow(r, { publicOnly = false } = {}) {
     examName: String(r.exam_name || CUSTOM_QUESTION_DEFAULT_PRACTICE_EXAM).trim() || CUSTOM_QUESTION_DEFAULT_PRACTICE_EXAM,
     subject: String(r.subject || "").trim(),
     topic: String(r.topic || "").trim(),
+    difficulty: normalizeCustomDifficulty(r.difficulty),
     stem: String(r.stem || ""),
     options,
     correct,
@@ -5043,6 +5031,9 @@ function validateCustomQuestionInput(raw, env) {
     return { ok: false, error: "חובה לבחור נושא (מקצוע)" };
   }
   const topic = String(raw.topic || "").trim().slice(0, 100);
+  const difficulty = normalizeCustomDifficulty(
+    raw.difficulty !== undefined ? raw.difficulty : raw.level
+  );
   const stem = String(raw.stem || "").trim().slice(0, 4000);
   if (stem.length < 4) {
     return { ok: false, error: "נוסח השאלה קצר מדי" };
@@ -5075,6 +5066,7 @@ function validateCustomQuestionInput(raw, env) {
       examName: examName || CUSTOM_QUESTION_DEFAULT_PRACTICE_EXAM,
       subject,
       topic,
+      difficulty,
       stem,
       options,
       correct,
@@ -5174,12 +5166,12 @@ async function handleSubmitCustomQuestions(request, env) {
       env.DB
         .prepare(
           `INSERT INTO custom_questions (
-            q_id, kind, exam_name, subject, topic, stem, options_json, correct_json,
+            q_id, kind, exam_name, subject, topic, difficulty, stem, options_json, correct_json,
             all_accepted, appeal_note, explanation, images_json, status,
             submitted_by_user_id, submitted_by_name, submitted_by_emoji, submitted_by_category,
             reviewed_by_user_id, reviewed_by_name, reviewed_by_emoji, reviewed_by_role,
             review_note, created_at, updated_at, reviewed_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`
         )
         .bind(
           qId,
@@ -5187,6 +5179,7 @@ async function handleSubmitCustomQuestions(request, env) {
           v.examName,
           v.subject,
           v.topic,
+          v.difficulty,
           v.stem,
           JSON.stringify(v.options),
           JSON.stringify(v.correct),
@@ -5215,6 +5208,7 @@ async function handleSubmitCustomQuestions(request, env) {
       examName: v.examName,
       subject: v.subject,
       topic: v.topic,
+      difficulty: v.difficulty,
       stem: v.stem,
       options: v.options,
       correct: v.correct,
@@ -5343,6 +5337,7 @@ async function handleAdminUpdateCustomQuestion(request, env, qId, actorAuth) {
     examName: body.examName !== undefined ? body.examName : existing.exam_name,
     subject: body.subject !== undefined ? body.subject : existing.subject,
     topic: body.topic !== undefined ? body.topic : existing.topic,
+    difficulty: body.difficulty !== undefined ? body.difficulty : existing.difficulty,
     stem: body.stem !== undefined ? body.stem : existing.stem,
     options: body.options !== undefined ? body.options : parseJsonArraySafe(existing.options_json),
     correct: body.correct !== undefined ? body.correct : parseJsonArraySafe(existing.correct_json),
@@ -5370,7 +5365,7 @@ async function handleAdminUpdateCustomQuestion(request, env, qId, actorAuth) {
   await env.DB
     .prepare(
       `UPDATE custom_questions
-       SET kind = ?, exam_name = ?, subject = ?, topic = ?, stem = ?,
+       SET kind = ?, exam_name = ?, subject = ?, topic = ?, difficulty = ?, stem = ?,
            options_json = ?, correct_json = ?, all_accepted = ?, appeal_note = ?,
            explanation = ?, images_json = ?, status = ?, review_note = ?,
            reviewed_by_user_id = ?, reviewed_by_name = ?, reviewed_by_emoji = ?, reviewed_by_role = ?,
@@ -5382,6 +5377,7 @@ async function handleAdminUpdateCustomQuestion(request, env, qId, actorAuth) {
       v.examName,
       v.subject,
       v.topic,
+      v.difficulty,
       v.stem,
       JSON.stringify(v.options),
       JSON.stringify(v.correct),
