@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=20261201-mdimport1" />
+  <link rel="stylesheet" href="styles.css?v=20261201-topicsfold1" />
 </head>
 <body>
   <header class="topbar">
@@ -113,7 +113,7 @@
               <button type="button" data-tool="btnHelpTour">מדריך</button>
             </div>
           </details>
-          <button type="button" class="icon-btn contribute-nav-btn" id="btnOpenContributeModal" title="העלה מבחן או שאלות תרגול" aria-label="הוסף שאלות">
+          <button type="button" class="icon-btn contribute-nav-btn" id="btnOpenContributeModal" title="העלה מבחן או תרגוליישן" aria-label="הוסף שאלות">
             <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="10" />
               <line x1="12" y1="8" x2="12" y2="16" />
@@ -327,7 +327,7 @@
           <div class="source-filter-group hidden" id="sourceFilterGroup" role="group" aria-label="סינון לפי מקור השאלות">
             <button type="button" class="chip active" data-source-filter="all">הכל</button>
             <button type="button" class="chip" data-source-filter="exams">📝 מבחני עבר</button>
-            <button type="button" class="chip chip-practice" data-source-filter="practice">🎯 שאלות תרגול</button>
+            <button type="button" class="chip chip-practice" data-source-filter="practice">🎯 תרגוליישן</button>
           </div>
           <label class="toggle-switch" title="אחד את פתולוגיית ריאות ופתולוגיית קרדיולוגיה לתוך ריאות וקרדיולוגיה">
             <input type="checkbox" id="mergePathologyToggle" checked />
@@ -365,22 +365,31 @@
           <div class="chips-wrap" id="subjectChips"></div>
         </div>
 
-        <div class="filter-row hidden" id="topicFilterRow">
-          <div class="filter-label">
-            <div class="topic-label-main">
-              <span>📌 תת-נושא</span>
+        <div class="filter-row filter-row-topics hidden" id="topicFilterRow">
+          <div class="topic-filter-head">
+            <div class="topic-head-start">
+              <button type="button" class="topic-fold-btn" id="btnToggleTopicsFold" aria-expanded="false" aria-controls="topicFilterBody">
+                <svg class="ui-ico topic-fold-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+                <span>📌 תת-נושא</span>
+                <span class="topic-fold-count" id="topicFoldCount"></span>
+              </button>
               <span class="topic-coverage-hint" id="topicCoverageHint"></span>
             </div>
-            <div class="filter-mini-links">
-              <button type="button" class="link-btn" id="btnToggleAllTopics">הצג הכל</button>
-              <button type="button" class="link-btn" id="btnAllTopics">הכל</button>
-              <button type="button" class="link-btn" id="btnClearTopics">נקה</button>
+            <div class="topic-head-actions">
+              <div class="topic-search-wrap" id="topicSearchWrap">
+                <input type="search" id="topicSearchInput" class="topic-search-input" placeholder="חפש תת-נושא..." autocomplete="off" />
+              </div>
+              <div class="filter-mini-links">
+                <button type="button" class="link-btn" id="btnAllTopics">הכל</button>
+                <button type="button" class="link-btn" id="btnClearTopics">נקה</button>
+              </div>
             </div>
           </div>
-          <div class="topic-search-wrap" id="topicSearchWrap">
-            <input type="search" id="topicSearchInput" class="topic-search-input" placeholder="חפש תת-נושא..." autocomplete="off" />
+          <div class="topic-filter-body" id="topicFilterBody">
+            <div class="chips-wrap topic-chips-wrap" id="topicChips"></div>
           </div>
-          <div class="chips-wrap" id="topicChips"></div>
         </div>
 
         <div class="filter-row" id="statusFilterRow">
@@ -593,7 +602,7 @@
                 <div class="chips-wrap" id="simSourceFilterChips">
                   <button type="button" class="chip active" data-sim-source="all">הכל</button>
                   <button type="button" class="chip" data-sim-source="exams">📝 מבחני עבר</button>
-                  <button type="button" class="chip chip-practice" data-sim-source="practice">🎯 שאלות תרגול</button>
+                  <button type="button" class="chip chip-practice" data-sim-source="practice">🎯 תרגוליישן</button>
                 </div>
               </div>
               <div class="inline-field">
@@ -1999,8 +2008,8 @@
     <div class="modal-box card contribute-modal-box">
       <div class="modal-header contribute-modal-header">
         <div>
-          <h2 id="contributeModalTitle">➕ העלאת מבחנים ושאלות תרגול</h2>
-          <p class="muted contribute-modal-sub" id="contributeModalSub">העלו שאלות תרגול או מבחן חדש לפי נושא ותת-נושא — כל שאלה עוברת בדיקה קצרה לפני פרסום לכולם.</p>
+          <h2 id="contributeModalTitle">➕ העלאת מבחנים ותרגוליישן</h2>
+          <p class="muted contribute-modal-sub" id="contributeModalSub">העלו שאלות תרגוליישן או מבחן חדש לפי נושא ותת-נושא — כל שאלה עוברת בדיקה קצרה לפני פרסום לכולם.</p>
         </div>
         <div class="contribute-header-actions">
           <button type="button" class="btn-secondary btn-sm" id="btnCopyContributeLink" title="העתק קישור ישיר לחברים להעלאת שאלות">🔗 שתף קישור לחברים</button>
@@ -2024,14 +2033,14 @@
           <div class="contribute-field">
             <label>סוג השאלה</label>
             <div class="chips-wrap" id="contribSingleKindChips">
-              <button type="button" class="chip chip-practice active" data-cq-kind="practice">🎯 שאלת תרגול</button>
+              <button type="button" class="chip chip-practice active" data-cq-kind="practice">🎯 תרגוליישן</button>
               <button type="button" class="chip" data-cq-kind="exam">📝 שאלת מבחן / מועד</button>
             </div>
           </div>
 
           <div class="contribute-field">
             <label for="contribSingleExamName" id="contribSingleExamLabel">שם מקבץ תרגול (אופציונלי)</label>
-            <input type="text" id="contribSingleExamName" list="contribExamNameSuggestions" placeholder="למשל: שאלות תרגול / סיכום המטולוגיה..." maxlength="80" />
+            <input type="text" id="contribSingleExamName" list="contribExamNameSuggestions" placeholder="למשל: תרגוליישן / סיכום המטולוגיה..." maxlength="80" />
           </div>
 
           <div class="contribute-field">
@@ -2100,14 +2109,14 @@
           <div class="contribute-field">
             <label>סוג השאלות במקבץ</label>
             <div class="chips-wrap" id="contribBulkKindChips">
-              <button type="button" class="chip chip-practice active" data-cq-kind="practice">🎯 שאלות תרגול</button>
+              <button type="button" class="chip chip-practice active" data-cq-kind="practice">🎯 תרגוליישן</button>
               <button type="button" class="chip" data-cq-kind="exam">📝 מבחן / מועד חדש</button>
             </div>
           </div>
 
           <div class="contribute-field">
             <label for="contribBulkExamName" id="contribBulkExamLabel">שם מקבץ תרגול (ברירת מחדל)</label>
-            <input type="text" id="contribBulkExamName" list="contribExamNameSuggestions" placeholder="למשל: שאלות תרגול / 2026 · מועד ב׳" maxlength="80" />
+            <input type="text" id="contribBulkExamName" list="contribExamNameSuggestions" placeholder="למשל: תרגוליישן / 2026 · מועד ב׳" maxlength="80" />
           </div>
 
           <div class="contribute-field">
@@ -2183,7 +2192,7 @@
           <div class="admin-field">
             <label for="adminCQKind">סוג</label>
             <select id="adminCQKind" class="form-select">
-              <option value="practice">🎯 שאלת תרגול</option>
+              <option value="practice">🎯 תרגוליישן</option>
               <option value="exam">📝 שאלת מבחן / מועד</option>
             </select>
           </div>
@@ -2292,7 +2301,7 @@
   <script src="dialog-controls.js?v=20261127a"></script>
   <script src="recall-groups.js?v=20261130-recall1"></script>
   <script src="topics.js?v=20261201-topics2"></script>
-  <script src="custom-questions.js?v=20261201-mdimport1"></script>
-  <script src="app.js?v=20261201-cqboot1"></script>
+  <script src="custom-questions.js?v=20261201-topicsfold1"></script>
+  <script src="app.js?v=20261201-topicsfold1"></script>
 </body>
 </html>

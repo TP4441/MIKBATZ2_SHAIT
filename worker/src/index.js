@@ -4914,7 +4914,7 @@ async function handleAdminImportLegacy(request, env) {
 const CUSTOM_QUESTION_MAX_BATCH = 60;
 const CUSTOM_QUESTION_MAX_PENDING_PER_USER = 80;
 const CUSTOM_QUESTION_MAX_SUBMITS_PER_HOUR = 120;
-const CUSTOM_QUESTION_DEFAULT_PRACTICE_EXAM = "שאלות תרגול";
+const CUSTOM_QUESTION_DEFAULT_PRACTICE_EXAM = "תרגוליישן";
 
 function normalizeCustomDifficulty(raw) {
   if (raw === null || raw === undefined) return "";

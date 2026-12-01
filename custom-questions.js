@@ -1,7 +1,8 @@
 (function () {
   "use strict";
 
-  const DEFAULT_PRACTICE_EXAM_NAME = "שאלות תרגול";
+  const DEFAULT_PRACTICE_EXAM_NAME = "תרגוליישן";
+  const LEGACY_PRACTICE_EXAM_NAME = "שאלות תרגול";
   const HEBREW_LETTERS = ["א", "ב", "ג", "ד", "ה", "ו"];
   const ENGLISH_LETTERS = ["A", "B", "C", "D", "E", "F"];
   const DIFFICULTY_LEVELS = ["קל", "בינוני", "קשה", "מאתגר"];
@@ -768,7 +769,11 @@
 
   function normalizeCustomQuestionForBank(cq, examIndex, numInExam) {
     const kind = cq && cq.kind === "exam" ? "exam" : "practice";
-    const examName = String(cq.examName || (kind === "practice" ? DEFAULT_PRACTICE_EXAM_NAME : "מבחן נוסף")).trim();
+    const rawExamName = String(cq.examName || "").trim();
+    const examName =
+      kind === "practice"
+        ? (!rawExamName || rawExamName === LEGACY_PRACTICE_EXAM_NAME ? DEFAULT_PRACTICE_EXAM_NAME : rawExamName)
+        : rawExamName || "מבחן נוסף";
     const subject = String(cq.subject || "").trim();
     const rawOpts = Array.isArray(cq.options) ? cq.options : [];
     const options = rawOpts

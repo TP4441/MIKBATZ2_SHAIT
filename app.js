@@ -324,7 +324,7 @@
   let topicIndex = window.ExamTopics
     ? window.ExamTopics.buildTopicIndex(null, RAW_Q_MAP)
     : { topicById: new Map(), subjectByTopic: new Map(), topicsBySubject: new Map(), allTopics: [], questionIdsByTopic: new Map(), coverage: { classifiedCount: 0, totalCount: QUESTIONS.length, ratio: 0, exams: [] } };
-  let showAllTopicsExpanded = false;
+  let topicsFoldPreference = null; // null = auto (expanded when subject selected), true = folded, false = expanded
   let topicSearchTerm = "";
   let recallView = null;
 
@@ -1544,9 +1544,12 @@
         const ov = questionOverrides[cq.id];
         if (ov && ov.hidden) continue;
         const isPrac = cq.kind !== "exam";
-        const examName = String(
-          cq.examName || (isPrac ? window.CustomQuestions.DEFAULT_PRACTICE_EXAM_NAME : "מבחן נוסף")
-        ).trim();
+        const rawExamName = String(cq.examName || "").trim();
+        const examName = isPrac
+          ? (!rawExamName || rawExamName === "שאלות תרגול"
+            ? PRACTICE_EXAM_NAME
+            : rawExamName)
+          : rawExamName || "מבחן נוסף";
         let exIdx = examIndexByName.get(examName);
         if (exIdx === undefined) {
           exIdx = nextExams.length;
@@ -4903,7 +4906,7 @@
       }
     }
 
-    // Source filter (הכל / מבחני עבר / שאלות תרגול)
+    // Source filter (הכל / מבחני עבר / תרגוליישן)
     const sourceGroup = el("sourceFilterGroup");
     const totalPracticeInBank = QUESTIONS.filter((q) => isPracticeQuestion(q)).length;
     if (sourceGroup) {
@@ -4917,7 +4920,7 @@
         btn.classList.toggle("active", (activeFilters.source || "all") === val);
         if (val === "all") btn.textContent = `הכל (${QUESTIONS.length})`;
         else if (val === "exams") btn.textContent = `📝 מבחני עבר (${totalExamsQ})`;
-        else if (val === "practice") btn.textContent = `🎯 שאלות תרגול (${totalPracticeInBank})`;
+        else if (val === "practice") btn.textContent = `🎯 תרגוליישן (${totalPracticeInBank})`;
       });
     }
 
@@ -4988,8 +4991,11 @@
   function renderTopicFilterRow() {
     const row = el("topicFilterRow");
     const wrap = el("topicChips");
+    const bodyEl = el("topicFilterBody");
     const hint = el("topicCoverageHint");
-    const toggleBtn = el("btnToggleAllTopics");
+    const foldBtn = el("btnToggleTopicsFold");
+    const countBadge = el("topicFoldCount");
+    const searchWrap = el("topicSearchWrap");
     const btnAll = el("btnAllTopics");
     const btnClear = el("btnClearTopics");
     if (!row || !wrap) return;
@@ -5034,27 +5040,35 @@
       ? availableTopics.filter((t) => t.toLowerCase().includes(query))
       : availableTopics;
 
-    const isAutoExpanded = activeFilters.subjects.size > 0 || showAllTopicsExpanded || query.length > 0;
+    const isExpanded =
+      query.length > 0
+        ? true
+        : topicsFoldPreference !== null
+          ? !topicsFoldPreference
+          : activeFilters.subjects.size > 0;
 
-    if (toggleBtn) {
-      if (activeFilters.subjects.size > 0 || query.length > 0) {
-        toggleBtn.classList.add("hidden");
-      } else {
-        toggleBtn.classList.remove("hidden");
-        toggleBtn.textContent = showAllTopicsExpanded
-          ? "הסתר תתי-נושא"
-          : `הצג את כל תתי-הנושא (${availableTopics.length})`;
-      }
+    row.classList.toggle("is-collapsed", !isExpanded);
+    if (foldBtn) {
+      foldBtn.setAttribute("aria-expanded", String(isExpanded));
+      foldBtn.title = isExpanded ? "צמצם תתי-נושא" : "הרחב תתי-נושא";
     }
-    if (btnAll) btnAll.classList.toggle("hidden", !isAutoExpanded);
-    if (btnClear) btnClear.classList.toggle("hidden", activeFilters.topics.size === 0 && !isAutoExpanded);
+    if (countBadge) {
+      const selectedCount = availableTopics.filter((t) => activeFilters.topics.has(t)).length;
+      countBadge.textContent =
+        selectedCount > 0
+          ? `${selectedCount} נבחרו · ${availableTopics.length}`
+          : `${availableTopics.length}`;
+      countBadge.classList.toggle("has-selection", selectedCount > 0);
+    }
+    if (bodyEl) bodyEl.classList.toggle("hidden", !isExpanded);
+    if (searchWrap) searchWrap.classList.toggle("hidden", !isExpanded);
+    if (btnAll) btnAll.classList.toggle("hidden", !isExpanded);
+    if (btnClear) btnClear.classList.toggle("hidden", activeFilters.topics.size === 0 && !isExpanded);
 
     wrap.innerHTML = "";
-    const topicsToRender = isAutoExpanded
-      ? filteredTopics
-      : availableTopics.filter((t) => activeFilters.topics.has(t));
+    if (!isExpanded) return;
 
-    if (isAutoExpanded && topicsToRender.length === 0) {
+    if (filteredTopics.length === 0) {
       const empty = document.createElement("span");
       empty.className = "muted topic-empty-hint";
       empty.textContent = "לא נמצאו תתי-נושא תואמים";
@@ -5062,7 +5076,7 @@
       return;
     }
 
-    topicsToRender.forEach((topic) => {
+    filteredTopics.forEach((topic) => {
       const count = topicCounts.get(topic) || 0;
       const isSelected = activeFilters.topics.has(topic);
       const btn = document.createElement("button");
@@ -6713,7 +6727,7 @@
     drillFilters.search = "";
     drillFilters.recalledOnly = false;
     topicSearchTerm = "";
-    showAllTopicsExpanded = false;
+    topicsFoldPreference = null;
     if (el("topicSearchInput")) el("topicSearchInput").value = "";
     if (el("mergePathologyToggle")) el("mergePathologyToggle").checked = true;
     if (el("searchInput")) el("searchInput").value = "";
@@ -11625,8 +11639,20 @@
       applyFilters();
       persistStudySession();
     };
-    el("btnToggleAllTopics")?.addEventListener("click", () => {
-      showAllTopicsExpanded = !showAllTopicsExpanded;
+    el("btnToggleTopicsFold")?.addEventListener("click", () => {
+      const activeFilters = getActiveFilters();
+      const query = topicSearchTerm.trim();
+      const currentlyExpanded =
+        query.length > 0
+          ? true
+          : topicsFoldPreference !== null
+            ? !topicsFoldPreference
+            : activeFilters.subjects.size > 0;
+      topicsFoldPreference = currentlyExpanded;
+      if (topicsFoldPreference && query.length > 0) {
+        topicSearchTerm = "";
+        if (el("topicSearchInput")) el("topicSearchInput").value = "";
+      }
       renderTopicFilterRow();
     });
     el("btnAllTopics")?.addEventListener("click", () => {
@@ -11651,6 +11677,9 @@
     });
     el("topicSearchInput")?.addEventListener("input", (e) => {
       topicSearchTerm = e.target.value || "";
+      if (topicSearchTerm.trim().length > 0) {
+        topicsFoldPreference = false;
+      }
       renderTopicFilterRow();
     });
     el("btnAllStatuses").onclick = () => {
@@ -11691,7 +11720,7 @@
       activeFilters.recalledOnly = false;
       activeFilters.search = "";
       topicSearchTerm = "";
-      showAllTopicsExpanded = false;
+      topicsFoldPreference = null;
       if (el("topicSearchInput")) el("topicSearchInput").value = "";
       el("searchInput").value = "";
       el("clearSearchBtn").classList.add("hidden");
@@ -12790,8 +12819,8 @@
     if (contribBtn) {
       contribBtn.classList.remove("hidden");
       contribBtn.title = hasPanel
-        ? "העלה מבחן או שאלות תרגול (פרסום מיידי ללא אישור)"
-        : "העלה מבחן או שאלות תרגול (נשלח לאישור בדאשבורד)";
+        ? "העלה מבחן או תרגוליישן (פרסום מיידי ללא אישור)"
+        : "העלה מבחן או תרגוליישן (נשלח לאישור בדאשבורד)";
     }
     document.querySelector('[data-tool="btnOpenContributeModal"]')?.classList.remove("hidden");
     if (isStudyMode(currentMode) && filteredList.length > 0) {
@@ -16888,7 +16917,7 @@
     const examList = el("contribExamNameSuggestions");
     if (examList) {
       examList.innerHTML = "";
-      const names = new Set(["שאלות תרגול", ...EXAMS.map((ex) => ex.name)]);
+      const names = new Set([PRACTICE_EXAM_NAME, ...EXAMS.map((ex) => ex.name)]);
       names.forEach((name) => {
         const opt = document.createElement("option");
         opt.value = name;
@@ -16983,7 +17012,7 @@
       const lbl = el("contribSingleExamLabel");
       const inp = el("contribSingleExamName");
       if (lbl) lbl.textContent = isExam ? "שם מבחן / מועד *" : "שם מקבץ תרגול (אופציונלי)";
-      if (inp) inp.placeholder = isExam ? "למשל: 2026 · מועד ב׳" : "למשל: שאלות תרגול / סיכום המטולוגיה...";
+      if (inp) inp.placeholder = isExam ? "למשל: 2026 · מועד ב׳" : "למשל: תרגוליישן / סיכום המטולוגיה...";
     } else {
       contribBulkKind = isExam ? "exam" : "practice";
       el("contribBulkKindChips")?.querySelectorAll("[data-cq-kind]").forEach((btn) => {
@@ -16992,7 +17021,7 @@
       const lbl = el("contribBulkExamLabel");
       const inp = el("contribBulkExamName");
       if (lbl) lbl.textContent = isExam ? "שם מבחן / מועד (ברירת מחדל) *" : "שם מקבץ תרגול (ברירת מחדל)";
-      if (inp) inp.placeholder = isExam ? "למשל: 2026 · מועד ב׳" : "למשל: שאלות תרגול";
+      if (inp) inp.placeholder = isExam ? "למשל: 2026 · מועד ב׳" : "למשל: תרגוליישן";
       reparseBulkPreview();
     }
   }
@@ -17145,7 +17174,7 @@
   async function handleSubmitSingleCustomQuestion() {
     const btn = el("btnContribSubmitSingle");
     const kind = contribSingleKind;
-    const examName = (el("contribSingleExamName")?.value || "").trim() || (kind === "practice" ? "שאלות תרגול" : "");
+    const examName = (el("contribSingleExamName")?.value || "").trim() || (kind === "practice" ? PRACTICE_EXAM_NAME : "");
     const subject = (el("contribSingleSubject")?.value || "").trim();
     const topic = readTopicValue(el("contribSingleTopicSelect"), el("contribSingleTopicCustom"));
     const difficulty = (el("contribSingleDifficulty")?.value || "").trim();
@@ -17251,7 +17280,7 @@
 
     const defaults = {
       kind: contribBulkKind,
-      examName: (el("contribBulkExamName")?.value || "").trim() || (contribBulkKind === "practice" ? "שאלות תרגול" : ""),
+      examName: (el("contribBulkExamName")?.value || "").trim() || (contribBulkKind === "practice" ? PRACTICE_EXAM_NAME : ""),
       subject: (el("contribBulkSubject")?.value || "").trim(),
       topic: readTopicValue(el("contribBulkTopicSelect"), el("contribBulkTopicCustom")),
       difficulty: (el("contribBulkDifficulty")?.value || "").trim(),
@@ -17295,7 +17324,7 @@
       card.className = "contrib-preview-card" + (hasWarn ? " has-warning" : "");
 
       const correctLetters = (item.correct || []).map((i) => HEBREW_LETTERS[i] || i + 1).join(", ");
-      const kindBadge = item.kind === "exam" ? `📝 ${item.examName || "מבחן"}` : `🎯 ${item.examName || "שאלות תרגול"}`;
+      const kindBadge = item.kind === "exam" ? `📝 ${item.examName || "מבחן"}` : `🎯 ${item.examName || PRACTICE_EXAM_NAME}`;
       card.innerHTML = `
         <div class="contrib-preview-head">
           <div class="contrib-preview-badges">
