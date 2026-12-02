@@ -13280,17 +13280,41 @@
     renderAdminDraftOptions();
   }
 
+  function findCustomQuestionById(qId) {
+    if (!qId) return null;
+    if (Array.isArray(adminCustomQuestionsCache)) {
+      const cached = adminCustomQuestionsCache.find((item) => item && item.id === qId);
+      if (cached) return cached;
+    }
+    if (Array.isArray(customQuestions)) {
+      const pub = customQuestions.find((item) => item && item.id === qId);
+      if (pub) return { ...pub, status: pub.status || "approved" };
+    }
+    return null;
+  }
+
   function openAdminQuestionModal(qId) {
     if (!canEditQuestions()) {
       openAdminLoginModal();
       return;
     }
-    const rawQ = RAW_Q_MAP.get(qId) || Q_MAP.get(qId);
-    if (!rawQ) return;
+    const rawQ = RAW_Q_MAP.get(qId);
+    if (!rawQ) {
+      const cq = findCustomQuestionById(qId);
+      if (cq) {
+        openAdminCustomQuestionModal(cq);
+        return;
+      }
+    }
+    const baseQ = rawQ || Q_MAP.get(qId);
+    if (!baseQ) {
+      showToast("⚠️ לא ניתן לפתוח עריכה עבור שאלה זו.");
+      return;
+    }
     activeAdminEditQId = qId;
 
     const ov = questionOverrides[qId];
-    const effective = applyOverrideToQuestion(rawQ, ov);
+    const effective = applyOverrideToQuestion(baseQ, ov);
     const currentTopic =
       typeof effective.topic === "string"
         ? effective.topic.trim()
@@ -13299,7 +13323,7 @@
     const actorSuffix = ov?.updatedByName
       ? ` · ${ov.hidden ? "הוסרה" : "שונתה"} ע״י ${ov.updatedByEmoji || (ov.updatedByRole === "supervisor" ? "🎓" : "🛡️")} ${ov.updatedByName}`
       : "";
-    el("adminEditQLabel").textContent = `${rawQ.exam} · שאלה ${rawQ.num} · ${rawQ.id}${actorSuffix}`;
+    el("adminEditQLabel").textContent = `${baseQ.exam} · שאלה ${baseQ.num} · ${baseQ.id}${actorSuffix}`;
 
     const subjSelect = el("adminEditSubject");
     subjSelect.innerHTML = "";
@@ -13411,7 +13435,17 @@
 
   async function adminToggleHideQuestion(qId, shouldHide) {
     const rawQ = RAW_Q_MAP.get(qId);
-    if (!rawQ) return;
+    if (!rawQ) {
+      if (shouldHide) {
+        const cq = findCustomQuestionById(qId);
+        if (cq) {
+          await deleteAdminCustomQuestion(cq);
+        } else {
+          showToast("⚠️ לא ניתן להסיר שאלה זו.");
+        }
+      }
+      return;
+    }
     if (shouldHide && !confirm(`להסיר את שאלה ${rawQ.num} (${rawQ.exam}) מהבנק עבור כל המשתמשים? ניתן לשחזר מלוח הבקרה.`)) {
       return;
     }
@@ -17836,7 +17870,7 @@
       });
       showToast("🗑️ השאלה נמחקה");
       await loadAdminCustomQuestions(false);
-      if (item.status === "approved") {
+      if (!item.status || item.status === "approved") {
         await bootstrapCloudState(false);
       }
     } catch (err) {
