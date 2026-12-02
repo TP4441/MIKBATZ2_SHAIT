@@ -8817,7 +8817,7 @@ button.q-topic-tag:hover {
   will-change: transform;
 }
 
-/* Hebrew reads right-to-left, so the line enters from the left: the start of the sentence appears first. */
+/* The line runs right-to-left: it enters from the right edge, so the start of the sentence appears first. */
 .lecturer-ticker-track.is-running {
   animation-name: lecturer-ticker-scroll;
   animation-timing-function: linear;
@@ -8849,7 +8849,7 @@ button.q-topic-tag:hover {
   font-weight: 600;
 }
 
-.lecturer-ticker-pause {
+.lecturer-ticker-btn {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -8863,18 +8863,19 @@ button.q-topic-tag:hover {
   color: var(--primary-ink);
   cursor: pointer;
   order: -1; /* sits at the start (right edge) in RTL */
+  cursor: pointer;
 }
 
-.lecturer-ticker-pause:hover {
+.lecturer-ticker-btn:hover {
   background: var(--surface-hover);
 }
 
-.lecturer-ticker-pause:focus-visible {
+.lecturer-ticker-btn:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: -2px;
 }
 
-.lecturer-ticker-pause svg {
+.lecturer-ticker-btn svg {
   width: 12px;
   height: 12px;
   fill: currentColor;
@@ -8898,26 +8899,14 @@ body.topbar-hidden .lecturer-ticker {
   .lecturer-ticker { display: none; }
 }
 
-/* No motion: show the quote statically (truncated, full text on hover via title). */
-@media (prefers-reduced-motion: reduce) {
-  .lecturer-ticker-viewport {
-    direction: rtl;
-    -webkit-mask-image: none;
-    mask-image: none;
-  }
-  .lecturer-ticker-track,
-  .lecturer-ticker-track.is-running {
-    animation: none;
-    position: static;
-    transform: none;
-    display: block;
-    height: 100%;
-    padding: 0 12px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    line-height: 30px;
-  }
-  .lecturer-ticker-pause {
-    display: none;
-  }
-}
+/* Fold: collapse the ticker to a slim strip with just the toggle button. */
+.lecturer-ticker-btn { border-inline-end: 1px solid var(--shell-border); }
+.lecturer-ticker-fold .ico-unfold,
+.lecturer-ticker.is-folded .lecturer-ticker-fold .ico-fold { display: none; }
+.lecturer-ticker.is-folded .lecturer-ticker-fold .ico-unfold { display: block; }
+.lecturer-ticker.is-folded { height: 16px; }
+.lecturer-ticker.is-folded .lecturer-ticker-viewport,
+.lecturer-ticker.is-folded .lecturer-ticker-pause,
+.lecturer-ticker.is-folded .lecturer-ticker-next { display: none; }
+.lecturer-ticker.is-folded .lecturer-ticker-fold { width: 100%; border-inline-end: none; }
+.lecturer-ticker.is-folded .lecturer-ticker-fold svg { height: 12px; }

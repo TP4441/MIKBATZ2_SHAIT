@@ -9,6 +9,7 @@
   var SPEED_PX_PER_SEC = 70;
   var QUEUE_KEY = 'lecturerQuotesQueue_v1';
   var PAUSE_KEY = 'lecturerQuotesPaused_v1';
+  var FOLD_KEY = 'lecturerQuotesFolded_v1';
 
   var QUOTES = [
     // ── הקדמה למערכת העיכול ──
@@ -131,17 +132,28 @@
     track.appendChild(byEl);
     viewport.appendChild(track);
 
-    var pauseBtn = document.createElement('button');
-    pauseBtn.type = 'button';
-    pauseBtn.className = 'lecturer-ticker-pause';
-    pauseBtn.innerHTML =
+    function mkBtn(cls, label, svg) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lecturer-ticker-btn ' + cls;
+      b.setAttribute('aria-label', label);
+      b.title = label;
+      b.innerHTML = svg;
+      return b;
+    }
+    var pauseBtn = mkBtn('lecturer-ticker-pause', 'עצור את השורה הרצה',
       '<svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>' +
-      '<svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>';
+      '<svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>');
+    var nextBtn = mkBtn('lecturer-ticker-next', 'ציטוט הבא',
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5.5v13a1 1 0 0 0 1.5.86L16 14.2V18a1 1 0 0 0 2 0V6a1 1 0 0 0-2 0v3.8L7.5 4.64A1 1 0 0 0 6 5.5z" transform="translate(24 0) scale(-1 1)"/></svg>');
+    var foldBtn = mkBtn('lecturer-ticker-fold', 'קפל את הציטוטים',
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="ico-fold" d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path class="ico-unfold" d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>');
 
     bar.appendChild(viewport);
     bar.appendChild(pauseBtn);
+    bar.appendChild(nextBtn);
+    bar.appendChild(foldBtn);
     topbar.insertBefore(bar, topbar.firstChild);
-
     var shownAt = 0;
 
     function setPaused(paused) {
@@ -152,12 +164,21 @@
       pauseBtn.title = label;
     }
 
+    function setFolded(folded) {
+      bar.classList.toggle('is-folded', folded);
+      foldBtn.setAttribute('aria-expanded', folded ? 'false' : 'true');
+      var l = folded ? 'הצג את הציטוטים' : 'קפל את הציטוטים';
+      foldBtn.setAttribute('aria-label', l);
+      foldBtn.title = l;
+      if (!folded) layout();
+    }
+
     function layout() {
       var vw = viewport.clientWidth;
       var tw = track.scrollWidth;
       var dist = vw + tw;
-      track.style.setProperty('--ticker-from', (-tw) + 'px');
-      track.style.setProperty('--ticker-to', vw + 'px');
+      track.style.setProperty('--ticker-from', vw + 'px');
+      track.style.setProperty('--ticker-to', (-tw) + 'px');
       track.style.animationDuration = Math.max(12, dist / SPEED_PX_PER_SEC) + 's';
     }
 
@@ -197,6 +218,13 @@
       try { localStorage.setItem(PAUSE_KEY, paused ? '1' : '0'); } catch (e) { /* ignore */ }
     });
 
+    nextBtn.addEventListener('click', function () { show(nextIndex()); });
+    foldBtn.addEventListener('click', function () {
+      var folded = !bar.classList.contains('is-folded');
+      setFolded(folded);
+      try { localStorage.setItem(FOLD_KEY, folded ? '1' : '0'); } catch (e) { /* ignore */ }
+    });
+
     var resizeTimer = null;
     window.addEventListener('resize', function () {
       clearTimeout(resizeTimer);
@@ -206,7 +234,10 @@
     var storedPaused = false;
     try { storedPaused = localStorage.getItem(PAUSE_KEY) === '1'; } catch (e) { /* ignore */ }
     setPaused(storedPaused);
+    var storedFolded = false;
+    try { storedFolded = localStorage.getItem(FOLD_KEY) === '1'; } catch (e) { /* ignore */ }
     show(nextIndex());
+    setFolded(storedFolded);
 
     // Heebo may load after first layout; re-measure once fonts are ready.
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
