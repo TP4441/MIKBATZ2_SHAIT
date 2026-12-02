@@ -308,6 +308,7 @@ def match_row_to_question(
 
     # Stage 1: Direct exam + num match (with text similarity verification when stem is provided)
     if num_val is not None:
+        no_stem_matches: list[dict[str, Any]] = []
         for exam in exam_candidates:
             q = by_exam_num.get((exam, num_val))
             if q:
@@ -317,6 +318,21 @@ def match_row_to_question(
                         return q, sim, "exact_exam_num"
                 elif len(exam_candidates) == 1:
                     return q, 1.0, "exact_exam_num"
+                else:
+                    no_stem_matches.append(q)
+
+        if not row["stem"] and no_stem_matches:
+            if len(no_stem_matches) == 1:
+                return no_stem_matches[0], 1.0, "exact_exam_num"
+            row_subj = row.get("subject", "").strip()
+            if row_subj:
+                subj_matches = [
+                    q
+                    for q in no_stem_matches
+                    if q.get("subject") == row_subj or q.get("baseSubject") == row_subj
+                ]
+                if len(subj_matches) == 1:
+                    return subj_matches[0], 1.0, "exact_exam_num_subject"
 
     # Stage 2: Fuzzy stem match within candidate exams (preferring same subject)
     row_subject = row.get("subject", "").strip()
