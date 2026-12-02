@@ -162,6 +162,10 @@
       var label = paused ? 'הפעל את השורה הרצה' : 'עצור את השורה הרצה';
       pauseBtn.setAttribute('aria-label', label);
       pauseBtn.title = label;
+      if (!paused && !bar.classList.contains('is-folded')) {
+        layout();
+        restartAnimation();
+      }
     }
 
     function setFolded(folded) {
@@ -194,8 +198,10 @@
       quoteEl.textContent = '"' + q[1] + '"';
       bar.title = q[0] + ' – "' + q[1] + '" ' + ATTRIBUTION;
       shownAt = Date.now();
-      layout();
-      restartAnimation();
+      if (!bar.classList.contains('is-paused')) {
+        layout();
+        restartAnimation();
+      }
     }
 
     // Swap only at the end of a full pass, so the text never jumps mid-scroll.
@@ -231,8 +237,11 @@
       resizeTimer = setTimeout(layout, 150);
     });
 
-    var storedPaused = false;
-    try { storedPaused = localStorage.getItem(PAUSE_KEY) === '1'; } catch (e) { /* ignore */ }
+    var storedPaused = true;
+    try {
+      var rawPaused = localStorage.getItem(PAUSE_KEY);
+      if (rawPaused !== null) storedPaused = rawPaused === '1';
+    } catch (e) { /* ignore */ }
     setPaused(storedPaused);
     var storedFolded = false;
     try { storedFolded = localStorage.getItem(FOLD_KEY) === '1'; } catch (e) { /* ignore */ }

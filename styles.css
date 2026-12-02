@@ -8796,6 +8796,7 @@ button.q-topic-tag:hover {
 .lecturer-ticker-viewport {
   position: relative;
   flex: 1 1 auto;
+  min-width: 0;
   height: 100%;
   overflow: hidden;
   direction: ltr; /* positioning math is LTR; the text itself is RTL */
@@ -8830,9 +8831,74 @@ button.q-topic-tag:hover {
 }
 
 .lecturer-ticker:hover .lecturer-ticker-track,
-.lecturer-ticker:focus-within .lecturer-ticker-track,
-.lecturer-ticker.is-paused .lecturer-ticker-track {
+.lecturer-ticker:focus-within .lecturer-ticker-track {
   animation-play-state: paused;
+}
+
+/* Static (default / paused) mode: centered, wrapped, and fully visible on desktop & mobile. */
+.lecturer-ticker.is-paused:not(.is-folded) {
+  height: auto;
+  min-height: 30px;
+}
+
+.lecturer-ticker.is-paused .lecturer-ticker-viewport {
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.lecturer-ticker.is-paused .lecturer-ticker-track {
+  position: static;
+  width: 100%;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  line-height: 1.4;
+  transform: none;
+  animation: none;
+  will-change: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lecturer-ticker:not(.is-folded) {
+    height: auto;
+    min-height: 30px;
+  }
+  .lecturer-ticker .lecturer-ticker-viewport {
+    height: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 12px;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .lecturer-ticker .lecturer-ticker-track {
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+    line-height: 1.4;
+    transform: none;
+    animation: none;
+    will-change: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .lecturer-ticker {
+    font-size: 0.78rem;
+  }
+  .lecturer-ticker.is-paused .lecturer-ticker-viewport {
+    padding: 6px 10px;
+  }
 }
 
 .lecturer-ticker-title {
@@ -8851,11 +8917,13 @@ button.q-topic-tag:hover {
 
 .lecturer-ticker-btn {
   flex: 0 0 auto;
+  align-self: stretch;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 30px;
-  height: 100%;
+  min-height: 30px;
+  height: auto;
   padding: 0;
   border: none;
   border-inline-end: 1px solid var(--shell-border);
@@ -8863,7 +8931,6 @@ button.q-topic-tag:hover {
   color: var(--primary-ink);
   cursor: pointer;
   order: -1; /* sits at the start (right edge) in RTL */
-  cursor: pointer;
 }
 
 .lecturer-ticker-btn:hover {
@@ -8900,7 +8967,6 @@ body.topbar-hidden .lecturer-ticker {
 }
 
 /* Fold: collapse the ticker to a slim strip with just the toggle button. */
-.lecturer-ticker-btn { border-inline-end: 1px solid var(--shell-border); }
 .lecturer-ticker-fold .ico-unfold,
 .lecturer-ticker.is-folded .lecturer-ticker-fold .ico-fold { display: none; }
 .lecturer-ticker.is-folded .lecturer-ticker-fold .ico-unfold { display: block; }
@@ -8908,5 +8974,5 @@ body.topbar-hidden .lecturer-ticker {
 .lecturer-ticker.is-folded .lecturer-ticker-viewport,
 .lecturer-ticker.is-folded .lecturer-ticker-pause,
 .lecturer-ticker.is-folded .lecturer-ticker-next { display: none; }
-.lecturer-ticker.is-folded .lecturer-ticker-fold { width: 100%; border-inline-end: none; }
+.lecturer-ticker.is-folded .lecturer-ticker-fold { width: 100%; min-height: 0; height: 100%; border-inline-end: none; }
 .lecturer-ticker.is-folded .lecturer-ticker-fold svg { height: 12px; }
