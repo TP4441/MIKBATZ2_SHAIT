@@ -153,6 +153,7 @@ async function run() {
     const pingA = await req("/api/identities/ping", { method: "POST", body: studentA });
     assert.equal(pingA.status, 200);
     assert.equal(pingA.data.conflict, false);
+    assert.equal(pingA.data.identity?.hasSyncCode, false, "New identity before register-code should have hasSyncCode: false");
 
     // Student B trying to claim Student A's nickname -> 409 conflict
     const pingConflict = await req("/api/identities/ping", {
@@ -650,6 +651,17 @@ async function run() {
     const syncCodeA2 = "NPQR-STUV-WXYZ";
     const deviceBSecret = "secret_device_b_789012";
 
+    // Before register-code: both /api/identities/ping and /api/poll report hasSyncCode: false
+    const pingBeforeReg = await req("/api/identities/ping", { method: "POST", body: studentA });
+    assert.equal(pingBeforeReg.status, 200);
+    assert.equal(pingBeforeReg.data.identity?.hasSyncCode, false, "Existing identity before register-code should have hasSyncCode: false");
+
+    const pollBeforeReg = await req("/api/poll?communityVersion=0&progressVersion=0&touchPresence=0", {
+      headers: { "X-User-Id": studentA.userId, "X-Client-Secret": studentA.clientSecret },
+    });
+    assert.equal(pollBeforeReg.status, 200);
+    assert.equal(pollBeforeReg.data.identity?.hasSyncCode, false, "/api/poll before register-code should report hasSyncCode: false");
+
     // Register sync code for Student A
     const regA = await req("/api/sync/register-code", {
       method: "POST",
@@ -661,6 +673,17 @@ async function run() {
     });
     assert.equal(regA.status, 200);
     assert.equal(regA.data.registered, true);
+
+    // After register-code: both /api/identities/ping and /api/poll report hasSyncCode: true
+    const pingAfterReg = await req("/api/identities/ping", { method: "POST", body: studentA });
+    assert.equal(pingAfterReg.status, 200);
+    assert.equal(pingAfterReg.data.identity?.hasSyncCode, true, "/api/identities/ping after register-code should report hasSyncCode: true");
+
+    const pollAfterReg = await req("/api/poll?communityVersion=0&progressVersion=0&touchPresence=0", {
+      headers: { "X-User-Id": studentA.userId, "X-Client-Secret": studentA.clientSecret },
+    });
+    assert.equal(pollAfterReg.status, 200);
+    assert.equal(pollAfterReg.data.identity?.hasSyncCode, true, "/api/poll after register-code should report hasSyncCode: true");
 
     // Idempotent re-register with same code
     const regAIdem = await req("/api/sync/register-code", {
@@ -2624,40 +2647,43 @@ async function run() {
 
   // 8b. Stale /api/identities/ping must NOT revert a user-initiated /api/identities/change-name
   {
+    const staleTag = Date.now();
+    const staleInitName = `סכין שף ${staleTag}`;
+    const staleNewName = `ענבים ${staleTag}`;
     const staleUser = {
-      userId: "u_stale_ping_regression_" + Date.now(),
-      name: "סכין שף",
+      userId: "u_stale_ping_regression_" + staleTag,
+      name: staleInitName,
       emoji: "🔪",
       category: "כלי מטבח",
       clientSecret: "stale_ping_secret_123456",
     };
     const initPing = await req("/api/identities/ping", { method: "POST", body: staleUser });
     assert.equal(initPing.status, 200);
-    assert.equal(initPing.data.identity?.name, "סכין שף");
+    assert.equal(initPing.data.identity?.name, staleInitName);
 
     const renameRes = await req("/api/identities/change-name", {
       method: "POST",
       body: {
         userId: staleUser.userId,
         clientSecret: staleUser.clientSecret,
-        name: "ענבים",
+        name: staleNewName,
         emoji: "🍇",
         category: "פירות",
       },
     });
     assert.equal(renameRes.status, 200);
-    assert.equal(renameRes.data.identity?.name, "ענבים");
+    assert.equal(renameRes.data.identity?.name, staleNewName);
 
     // Simulate another synced device waking up and pinging with the old cached nickname
     const stalePing = await req("/api/identities/ping", { method: "POST", body: staleUser });
     assert.equal(stalePing.status, 200);
-    assert.equal(stalePing.data.identity?.name, "ענבים", "Stale ping must return canonical server name");
+    assert.equal(stalePing.data.identity?.name, staleNewName, "Stale ping must return canonical server name");
     assert.equal(stalePing.data.identity?.emoji, "🍇");
 
     const takenAfter = await req("/api/identities/taken");
     assert.equal(takenAfter.status, 200);
-    assert.equal(takenAfter.data.takenNames["ענבים"], staleUser.userId);
-    assert.equal(takenAfter.data.takenNames["סכין שף"], undefined);
+    assert.equal(takenAfter.data.takenNames[staleNewName], staleUser.userId);
+    assert.equal(takenAfter.data.takenNames[staleInitName], undefined);
 
     await req(`/api/admin/users/${staleUser.userId}`, {
       method: "DELETE",

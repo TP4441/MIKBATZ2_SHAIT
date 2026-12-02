@@ -2093,6 +2093,7 @@ async function handlePoll(request, env) {
           category: auth.identity.category,
           adminRenamedAt: Number(auth.identity.admin_renamed_at) || 0,
           role: normalizeUserRole(auth.identity.role),
+          hasSyncCode: Boolean(auth.identity.sync_code_hash),
         };
       }
       if (!progressRow) {
@@ -2283,7 +2284,7 @@ async function handleIdentityPing(request, env) {
   const secretHash = await sha256Hex(clientSecret);
   const existing = await env.DB
     .prepare(
-      `SELECT user_id, name, emoji, category, client_secret_hash,
+      `SELECT user_id, name, emoji, category, client_secret_hash, sync_code_hash,
               blocked, blocked_at, blocked_reason, admin_renamed_at, COALESCE(role, 'user') AS role
        FROM identities WHERE user_id = ?`
     )
@@ -2313,7 +2314,7 @@ async function handleIdentityPing(request, env) {
 
   const now = Date.now();
   const effectiveRole = normalizeUserRole(existing?.role);
-  let effectiveIdentity = { userId, name, emoji, category, adminRenamedAt: 0, role: effectiveRole };
+  let effectiveIdentity = { userId, name, emoji, category, adminRenamedAt: 0, role: effectiveRole, hasSyncCode: false };
 
   if (existing) {
     // Never let a heartbeat/ping from a device with a stale cached nickname
@@ -2340,6 +2341,7 @@ async function handleIdentityPing(request, env) {
       category: existing.category || "",
       adminRenamedAt: Number(existing.admin_renamed_at) || 0,
       role: effectiveRole,
+      hasSyncCode: Boolean(existing.sync_code_hash),
     };
   } else {
     const conflictRow = await env.DB

@@ -368,6 +368,9 @@
   let lastCloudPollAt = 0;
   let cloudPollInFlight = null;
   let pendingSyncPreview = null;
+  let syncCodeRegisterPromise = null;
+  let syncCodeRegisterState = "idle"; // "idle" | "registering" | "registered" | "error" | "already_registered"
+  let syncCodeRegisterError = "";
   let onlineUsersList = [];
   let onlineUsersLoaded = false;
   let onlineUsersLoading = false;
@@ -3260,6 +3263,22 @@
     const prevRole = userIdentity.role === "supervisor" ? "supervisor" : "user";
     const nextRole = serverIdentity.role === "supervisor" ? "supervisor" : "user";
     const roleChanged = serverIdentity.role !== undefined && nextRole !== prevRole;
+
+    if (serverIdentity.hasSyncCode === false) {
+      const wasRegistered = Boolean(userIdentity.syncCodeRegistered);
+      if (wasRegistered) {
+        userIdentity = { ...userIdentity, syncCodeRegistered: false };
+        saveUserIdentity();
+      }
+      if (syncCodeRegisterState === "registered" || syncCodeRegisterState === "already_registered") {
+        syncCodeRegisterState = "idle";
+        syncCodeRegisterError = "";
+      }
+      if (isCloudApiConfigured()) {
+        ensureSyncCodeRegistered();
+      }
+    }
+
     if (!changed && !roleChanged && (!isAdminRenamed || userIdentity.adminAssigned)) return false;
 
     const oldName = userIdentity.name;
@@ -12356,20 +12375,29 @@
       if (e.target === el("syncModal")) closeSyncModal();
     });
     el("btnCopySyncCode")?.addEventListener("click", () => {
+      if (isCloudApiConfigured() && !userIdentity.syncCodeRegistered) return;
       if (!userIdentity.syncCode) return;
       copyTextToClipboard(userIdentity.syncCode, "📋 קוד הסנכרון הועתק!");
     });
     el("btnCopyMagicLink")?.addEventListener("click", () => {
+      if (isCloudApiConfigured() && !userIdentity.syncCodeRegistered) return;
       if (!userIdentity.syncCode) return;
       copyTextToClipboard(buildMagicLink(userIdentity.syncCode), "🔗 קישור הקסם הועתק!");
     });
     el("btnToggleQr")?.addEventListener("click", () => {
+      if (isCloudApiConfigured() && !userIdentity.syncCodeRegistered) return;
       const wrap = el("syncQrWrap");
       if (!wrap) return;
       const willShow = wrap.classList.contains("hidden");
       wrap.classList.toggle("hidden", !willShow);
       el("btnToggleQr").textContent = willShow ? "📱 הסתר QR" : "📱 הצג QR לסריקה";
       if (willShow) renderSyncQrCode();
+    });
+    el("btnRetrySyncCodeReg")?.addEventListener("click", async () => {
+      await retrySyncCodeRegistration();
+    });
+    el("btnResolveSyncCodeConflict")?.addEventListener("click", async () => {
+      await rotateSyncCodeFlow();
     });
     el("btnSyncNow")?.addEventListener("click", async () => {
       await syncNowManual();
@@ -15695,14 +15723,72 @@
       const myNotesCount = getMyLocalNotesCount();
       statsEl.textContent = `${solved} שאלות פתורות · ${myNotesCount} הערות קהילה`;
     }
+    const isCloudCodeReady = !isCloudApiConfigured() || Boolean(userIdentity.syncCodeRegistered);
     const codeEl = el("syncCodeDisplay");
     if (codeEl) {
-      codeEl.textContent = userIdentity.syncCode || "---- ---- ----";
+      if (isCloudCodeReady) {
+        codeEl.textContent = userIdentity.syncCode || "---- ---- ----";
+        codeEl.classList.remove("is-inactive");
+      } else {
+        codeEl.textContent = syncCodeRegisterState === "registering" ? "⏳ רושם קוד בענן..." : "לא רשום בענן";
+        codeEl.classList.add("is-inactive");
+      }
     }
+    const copyCodeBtn = el("btnCopySyncCode");
+    const copyLinkBtn = el("btnCopyMagicLink");
+    const toggleQrBtn = el("btnToggleQr");
+    if (copyCodeBtn) copyCodeBtn.disabled = !isCloudCodeReady;
+    if (copyLinkBtn) copyLinkBtn.disabled = !isCloudCodeReady;
+    if (toggleQrBtn) toggleQrBtn.disabled = !isCloudCodeReady;
+
     const qrWrap = el("syncQrWrap");
-    if (qrWrap && !qrWrap.classList.contains("hidden")) {
-      renderSyncQrCode();
+    if (qrWrap) {
+      if (!isCloudCodeReady) {
+        qrWrap.classList.add("hidden");
+        if (toggleQrBtn) toggleQrBtn.textContent = "📱 הצג QR לסריקה";
+      } else if (!qrWrap.classList.contains("hidden")) {
+        renderSyncQrCode();
+      }
     }
+
+    const regBanner = el("syncCodeRegBanner");
+    const regText = el("syncCodeRegText");
+    const retryBtn = el("btnRetrySyncCodeReg");
+    const resolveBtn = el("btnResolveSyncCodeConflict");
+    if (regBanner && regText) {
+      if (isCloudCodeReady) {
+        regBanner.classList.add("hidden");
+        regBanner.classList.remove("is-error", "is-pending");
+        regText.textContent = "";
+        retryBtn?.classList.add("hidden");
+        resolveBtn?.classList.add("hidden");
+      } else {
+        regBanner.classList.remove("hidden");
+        if (syncCodeRegisterState === "registering") {
+          regBanner.classList.add("is-pending");
+          regBanner.classList.remove("is-error");
+          regText.textContent = "⏳ רושם את קוד הסנכרון בענן...";
+          retryBtn?.classList.add("hidden");
+          resolveBtn?.classList.add("hidden");
+        } else if (syncCodeRegisterState === "already_registered") {
+          regBanner.classList.add("is-error");
+          regBanner.classList.remove("is-pending");
+          regText.textContent =
+            syncCodeRegisterError || "לפרופיל שלך כבר רשום קוד סנכרון אחר בענן (ממכשיר אחר).";
+          retryBtn?.classList.add("hidden");
+          resolveBtn?.classList.remove("hidden");
+        } else {
+          regBanner.classList.add("is-error");
+          regBanner.classList.remove("is-pending");
+          regText.textContent =
+            syncCodeRegisterError ||
+            "הקוד עדיין לא רשום בענן ולא יעבוד במכשיר אחר. בדוק חיבור לאינטרנט ונסה שוב.";
+          retryBtn?.classList.remove("hidden");
+          resolveBtn?.classList.add("hidden");
+        }
+      }
+    }
+
     const previewCard = el("syncPreviewCard");
     if (previewCard) {
       if (pendingSyncPreview) {
@@ -15719,17 +15805,36 @@
     updateSyncStatusUI();
   }
 
-  function openSyncModal() {
+  async function openSyncModal() {
     const errEl = el("syncConnectError");
     if (errEl) {
       errEl.classList.add("hidden");
       errEl.textContent = "";
     }
-    renderSyncModal();
     el("syncModal")?.classList.remove("hidden");
-    if (isCloudApiConfigured()) {
-      ensureSyncCodeRegistered();
+    if (isCloudApiConfigured() && !userIdentity.syncCodeRegistered) {
+      syncCodeRegisterState = "registering";
+      syncCodeRegisterError = "";
+      renderSyncModal();
+      await ensureSyncCodeRegistered();
+      renderSyncModal();
+    } else {
+      renderSyncModal();
     }
+  }
+
+  async function retrySyncCodeRegistration() {
+    if (!isCloudApiConfigured()) return false;
+    syncCodeRegisterState = "registering";
+    syncCodeRegisterError = "";
+    renderSyncModal();
+    await registerIdentityPing(false);
+    const ok = await ensureSyncCodeRegistered();
+    renderSyncModal();
+    if (ok) {
+      showToast("☁️ קוד הסנכרון נרשם בענן בהצלחה!");
+    }
+    return ok;
   }
 
   function closeSyncModal() {
@@ -15767,58 +15872,93 @@
     }
   }
 
-  async function ensureSyncCodeRegistered(retried = false) {
+  async function ensureSyncCodeRegistered() {
     if (!isCloudApiConfigured()) return false;
     if (!userIdentity.syncCode) {
       userIdentity.syncCode = generateSyncCode();
       userIdentity.syncCodeRegistered = false;
       saveUserIdentity();
     }
-    if (userIdentity.syncCodeRegistered) return true;
-    try {
-      const res = await fetch(`${CLOUD_API_BASE}/api/sync/register-code`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: userIdentity.userId,
-          clientSecret: userIdentity.clientSecret,
-          syncCode: userIdentity.syncCode,
-          name: userIdentity.name,
-          emoji: userIdentity.emoji,
-          category: userIdentity.category,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 409 && !retried) {
-        if (data.conflict) {
-          if (data.takenNames && typeof data.takenNames === "object") {
-            takenNamesMap = data.takenNames;
-            saveTakenNamesCache();
-          }
-          const fresh = pickRandomIdentity(true);
-          userIdentity = { ...userIdentity, name: fresh.name, emoji: fresh.emoji, category: fresh.category };
-          saveUserIdentity();
-          return ensureSyncCodeRegistered(true);
-        }
-        if (data.codeConflict) {
-          userIdentity.syncCode = generateSyncCode();
-          userIdentity.syncCodeRegistered = false;
-          saveUserIdentity();
-          return ensureSyncCodeRegistered(true);
-        }
-        if (data.alreadyRegistered) {
+    if (userIdentity.syncCodeRegistered) {
+      syncCodeRegisterState = "registered";
+      syncCodeRegisterError = "";
+      return true;
+    }
+    if (syncCodeRegisterPromise) return syncCodeRegisterPromise;
+
+    syncCodeRegisterState = "registering";
+    syncCodeRegisterError = "";
+
+    const runRegister = async (retried = false) => {
+      try {
+        const res = await fetch(`${CLOUD_API_BASE}/api/sync/register-code`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            userId: userIdentity.userId,
+            clientSecret: userIdentity.clientSecret,
+            syncCode: userIdentity.syncCode,
+            name: userIdentity.name,
+            emoji: userIdentity.emoji,
+            category: userIdentity.category,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 403 && data.blocked) {
+          handleUserBlockedState(true, data.blockedReason || "");
+          syncCodeRegisterState = "error";
+          syncCodeRegisterError = "החשבון חסום ולכן לא ניתן לרשום קוד סנכרון בענן.";
           return false;
         }
+        if (res.status === 409) {
+          if (data.alreadyRegistered) {
+            syncCodeRegisterState = "already_registered";
+            syncCodeRegisterError = "לפרופיל שלך כבר רשום קוד סנכרון אחר בענן (ממכשיר אחר).";
+            return false;
+          }
+          if (!retried && data.conflict) {
+            if (data.takenNames && typeof data.takenNames === "object") {
+              takenNamesMap = data.takenNames;
+              saveTakenNamesCache();
+            }
+            const fresh = pickRandomIdentity(true);
+            userIdentity = { ...userIdentity, name: fresh.name, emoji: fresh.emoji, category: fresh.category };
+            saveUserIdentity();
+            return runRegister(true);
+          }
+          if (!retried && data.codeConflict) {
+            userIdentity.syncCode = generateSyncCode();
+            userIdentity.syncCodeRegistered = false;
+            saveUserIdentity();
+            return runRegister(true);
+          }
+        }
+        if (res.ok) {
+          userIdentity.syncCodeRegistered = true;
+          syncCodeRegisterState = "registered";
+          syncCodeRegisterError = "";
+          markCloudIdentityRegistered();
+          saveUserIdentity();
+          takenNamesMap[userIdentity.name] = userIdentity.userId;
+          saveTakenNamesCache();
+          return true;
+        }
+        syncCodeRegisterState = "error";
+        syncCodeRegisterError = "הרישום לענן נכשל. בדוק חיבור לאינטרנט ונסה שוב.";
+      } catch {
+        syncCodeRegisterState = "error";
+        syncCodeRegisterError = "הרישום לענן נכשל. בדוק חיבור לאינטרנט ונסה שוב.";
       }
-      if (res.ok) {
-        userIdentity.syncCodeRegistered = true;
-        markCloudIdentityRegistered();
-        takenNamesMap[userIdentity.name] = userIdentity.userId;
-        saveTakenNamesCache();
-        return true;
+      return false;
+    };
+
+    syncCodeRegisterPromise = runRegister(false).finally(() => {
+      syncCodeRegisterPromise = null;
+      if (!el("syncModal")?.classList.contains("hidden")) {
+        renderSyncModal();
       }
-    } catch {}
-    return false;
+    });
+    return syncCodeRegisterPromise;
   }
 
   function applyMergedCloudProgress(serverProgress, { rerender = true } = {}) {
@@ -16283,7 +16423,9 @@
       return;
     }
     await registerIdentityPing(false);
-    await ensureSyncCodeRegistered();
+    if (syncCodeRegisterState !== "already_registered") {
+      await ensureSyncCodeRegistered();
+    }
     const nextCode = generateSyncCode();
     try {
       const res = await fetch(`${CLOUD_API_BASE}/api/sync/rotate-code`, {
@@ -16301,6 +16443,8 @@
       }
       userIdentity.syncCode = nextCode;
       userIdentity.syncCodeRegistered = true;
+      syncCodeRegisterState = "registered";
+      syncCodeRegisterError = "";
       saveUserIdentity();
       renderSyncModal();
       showToast("🔑 הופק קוד סנכרון חדש!");
@@ -16455,6 +16599,8 @@
       identityNeedsCloudCheck = false;
       clearLazyRegistrationTimer();
       identityRegisteredInCloud = true;
+      syncCodeRegisterState = "registered";
+      syncCodeRegisterError = "";
       saveUserIdentity();
       updateAdminUI();
 
