@@ -4,7 +4,7 @@ const { join } = require("node:path");
 const { test } = require("node:test");
 const { runInNewContext } = require("node:vm");
 
-const { buildTopicIndex, getTopicsForSubjects, hydrateQuestionTopics } = require("../topics.js");
+const { buildTopicIndex, getTopicsForSubjects, hydrateQuestionTopics, applyTopicOverrides } = require("../topics.js");
 const topicsData = require("../Cluster-2-Topics.json");
 
 const source = readFileSync(join(__dirname, "../questions_data.js"), "utf8");
@@ -60,4 +60,39 @@ test("missing, malformed, or unrelated payloads degrade gracefully", () => {
     assert.deepEqual(getTopicsForSubjects(index, new Set(["המטולוגיה"])), []);
     assert.equal(index.coverage.classifiedCount, 0);
   }
+});
+
+test("applyTopicOverrides updates, clears, and hides question topics", () => {
+  const index = buildTopicIndex(topicsData, bank);
+  const sampleEntries = Object.entries(topicsData.topicByQuestionId);
+  const [firstId, origTopic] = sampleEntries[0];
+  const [secondId, secondOrigTopic] = sampleEntries[1];
+  const firstQ = bank.get(firstId);
+  const clones = [
+    { ...firstQ, topic: origTopic },
+    { ...bank.get(secondId), topic: secondOrigTopic },
+  ];
+
+  // Override first question to a custom subtopic, and clear second question's subtopic
+  applyTopicOverrides(index, clones, {
+    [firstId]: { hidden: false, subject: firstQ.subject, topic: "תת-נושא מותאם" },
+    [secondId]: { hidden: false, topic: "" },
+  });
+  hydrateQuestionTopics(clones, index);
+
+  assert.equal(index.topicById.get(firstId), "תת-נושא מותאם");
+  assert.equal(clones[0].topic, "תת-נושא מותאם");
+  assert.ok(index.allTopics.includes("תת-נושא מותאם"));
+  assert.ok(index.topicsBySubject.get(firstQ.subject).includes("תת-נושא מותאם"));
+  assert.ok(!index.questionIdsByTopic.get(origTopic)?.includes(firstId));
+
+  assert.equal(index.topicById.has(secondId), false);
+  assert.equal(clones[1].topic, "");
+
+  // Hidden question is removed from topic index
+  applyTopicOverrides(index, clones, {
+    [firstId]: { hidden: true },
+  });
+  assert.equal(index.topicById.has(firstId), false);
+  assert.ok(!index.questionIdsByTopic.get("תת-נושא מותאם")?.includes(firstId));
 });

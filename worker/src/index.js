@@ -437,6 +437,9 @@ function formatOverrideRow(row) {
   if (row.subject !== null && row.subject !== undefined) {
     obj.subject = row.subject;
   }
+  if (row.topic !== null && row.topic !== undefined) {
+    obj.topic = row.topic;
+  }
   if (row.updated_by_user_id) {
     obj.updatedByUserId = String(row.updated_by_user_id);
   }
@@ -1851,7 +1854,7 @@ async function fetchCommunityData(db) {
       .prepare("SELECT q_id, problem_user_id, flagger_user_id, author, emoji, category, created_at FROM problem_flags")
       .all(),
     db.prepare(
-      "SELECT q_id, hidden, stem, options_json, correct_json, all_accepted, appeal_note, subject, updated_at, updated_by_user_id, updated_by_name, updated_by_emoji, updated_by_role FROM question_overrides"
+      "SELECT q_id, hidden, stem, options_json, correct_json, all_accepted, appeal_note, subject, topic, updated_at, updated_by_user_id, updated_by_name, updated_by_emoji, updated_by_role FROM question_overrides"
     ).all(),
     db
       .prepare(
@@ -4681,7 +4684,7 @@ async function handleAdminPutOverride(request, env, qId, actorAuth = null) {
 
   const existingRow = await env.DB
     .prepare(
-      "SELECT q_id, hidden, stem, options_json, correct_json, all_accepted, appeal_note, subject FROM question_overrides WHERE q_id = ?"
+      "SELECT q_id, hidden, stem, options_json, correct_json, all_accepted, appeal_note, subject, topic FROM question_overrides WHERE q_id = ?"
     )
     .bind(qId)
     .first();
@@ -4743,13 +4746,20 @@ async function handleAdminPutOverride(request, env, qId, actorAuth = null) {
         : String(body.subject).trim()
       : existingRow?.subject ?? null;
 
+  const topic =
+    body.topic !== undefined
+      ? body.topic === null
+        ? null
+        : String(body.topic).trim().slice(0, 120)
+      : existingRow?.topic ?? null;
+
   const updatedAt = Date.now();
 
   await env.DB
     .prepare(
       `INSERT INTO question_overrides
-         (q_id, hidden, stem, options_json, correct_json, all_accepted, appeal_note, subject, updated_at, updated_by_user_id, updated_by_name, updated_by_emoji, updated_by_role)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (q_id, hidden, stem, options_json, correct_json, all_accepted, appeal_note, subject, topic, updated_at, updated_by_user_id, updated_by_name, updated_by_emoji, updated_by_role)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(q_id) DO UPDATE SET
          hidden = excluded.hidden,
          stem = excluded.stem,
@@ -4758,6 +4768,7 @@ async function handleAdminPutOverride(request, env, qId, actorAuth = null) {
          all_accepted = excluded.all_accepted,
          appeal_note = excluded.appeal_note,
          subject = excluded.subject,
+         topic = excluded.topic,
          updated_at = excluded.updated_at,
          updated_by_user_id = excluded.updated_by_user_id,
          updated_by_name = excluded.updated_by_name,
@@ -4773,6 +4784,7 @@ async function handleAdminPutOverride(request, env, qId, actorAuth = null) {
       allAccepted,
       appealNote,
       subject,
+      topic,
       updatedAt,
       actor.userId,
       actor.name,
@@ -4784,7 +4796,7 @@ async function handleAdminPutOverride(request, env, qId, actorAuth = null) {
 
   const savedRow = await env.DB
     .prepare(
-      "SELECT q_id, hidden, stem, options_json, correct_json, all_accepted, appeal_note, subject, updated_at, updated_by_user_id, updated_by_name, updated_by_emoji, updated_by_role FROM question_overrides WHERE q_id = ?"
+      "SELECT q_id, hidden, stem, options_json, correct_json, all_accepted, appeal_note, subject, topic, updated_at, updated_by_user_id, updated_by_name, updated_by_emoji, updated_by_role FROM question_overrides WHERE q_id = ?"
     )
     .bind(qId)
     .first();

@@ -126,6 +126,90 @@
     return count;
   }
 
+  function applyTopicOverrides(index, questions, overrides) {
+    if (!index || !(index.topicById instanceof Map) || !overrides || typeof overrides !== "object") {
+      return 0;
+    }
+    const qById = new Map();
+    if (Array.isArray(questions)) {
+      for (const q of questions) {
+        if (q && q.id) qById.set(q.id, q);
+      }
+    }
+
+    let changed = 0;
+    for (const [qId, ov] of Object.entries(overrides)) {
+      if (!ov || typeof ov !== "object") continue;
+
+      if (ov.hidden) {
+        const oldTopic = index.topicById.get(qId) || "";
+        if (oldTopic) {
+          index.topicById.delete(qId);
+          const oldIds = index.questionIdsByTopic.get(oldTopic);
+          if (Array.isArray(oldIds)) {
+            const nextIds = oldIds.filter((id) => id !== qId);
+            if (nextIds.length > 0) index.questionIdsByTopic.set(oldTopic, nextIds);
+            else index.questionIdsByTopic.delete(oldTopic);
+          }
+          changed += 1;
+        }
+        continue;
+      }
+
+      if (typeof ov.topic === "string") {
+        const nextTopic = ov.topic.trim();
+        const oldTopic = index.topicById.get(qId) || "";
+        if (oldTopic !== nextTopic) {
+          if (oldTopic) {
+            index.topicById.delete(qId);
+            const oldIds = index.questionIdsByTopic.get(oldTopic);
+            if (Array.isArray(oldIds)) {
+              const nextIds = oldIds.filter((id) => id !== qId);
+              if (nextIds.length > 0) index.questionIdsByTopic.set(oldTopic, nextIds);
+              else index.questionIdsByTopic.delete(oldTopic);
+            }
+          }
+          if (nextTopic) {
+            index.topicById.set(qId, nextTopic);
+            if (!index.questionIdsByTopic.has(nextTopic)) index.questionIdsByTopic.set(nextTopic, []);
+            const ids = index.questionIdsByTopic.get(nextTopic);
+            if (!ids.includes(qId)) ids.push(qId);
+          }
+          changed += 1;
+        }
+
+        const qForClear = qById.get(qId);
+        if (qForClear) qForClear.topic = nextTopic;
+
+        if (nextTopic) {
+          const q = qById.get(qId);
+          const subject = (
+            (typeof ov.subject === "string" && ov.subject.trim()) ||
+            (q && (q.subject || q.baseSubject)) ||
+            ""
+          ).trim();
+          if (subject) {
+            if (!index.topicsBySubject.has(subject)) index.topicsBySubject.set(subject, []);
+            const subjTopics = index.topicsBySubject.get(subject);
+            if (!subjTopics.includes(nextTopic)) subjTopics.push(nextTopic);
+            if (!index.subjectByTopic.has(nextTopic)) index.subjectByTopic.set(nextTopic, subject);
+          }
+          if (!index.allTopics.includes(nextTopic)) {
+            index.allTopics.push(nextTopic);
+          }
+        }
+      }
+    }
+
+    if (index.coverage) {
+      index.coverage.classifiedCount = index.topicById.size;
+      if (index.coverage.totalCount > 0) {
+        index.coverage.ratio = index.coverage.classifiedCount / index.coverage.totalCount;
+      }
+    }
+    return changed;
+  }
+
   function registerCustomQuestionTopics(index, questions) {
     if (!index || !Array.isArray(questions)) return 0;
     let added = 0;
@@ -133,11 +217,10 @@
       if (!q || !q.id) continue;
       const topic = typeof q.topic === "string" ? q.topic.trim() : "";
       if (!topic) continue;
+      if (index.topicById.has(q.id)) continue;
       const subject = (q.subject || q.baseSubject || "").trim();
-      if (!index.topicById.has(q.id)) {
-        index.topicById.set(q.id, topic);
-        added += 1;
-      }
+      index.topicById.set(q.id, topic);
+      added += 1;
       if (!index.questionIdsByTopic.has(topic)) index.questionIdsByTopic.set(topic, []);
       const ids = index.questionIdsByTopic.get(topic);
       if (!ids.includes(q.id)) ids.push(q.id);
@@ -160,7 +243,13 @@
     return added;
   }
 
-  const api = { buildTopicIndex, getTopicsForSubjects, hydrateQuestionTopics, registerCustomQuestionTopics };
+  const api = {
+    buildTopicIndex,
+    getTopicsForSubjects,
+    hydrateQuestionTopics,
+    applyTopicOverrides,
+    registerCustomQuestionTopics,
+  };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof window === "object") window.ExamTopics = api;
 })();

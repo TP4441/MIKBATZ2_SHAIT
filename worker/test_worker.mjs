@@ -2200,20 +2200,22 @@ async function run() {
     const supHideOk = await req("/api/admin/overrides/2026_q099", {
       method: "PUT",
       headers: supHeaders,
-      body: { hidden: true },
+      body: { hidden: true, topic: "תת-נושא מפקח" },
     });
     assert.equal(supHideOk.status, 200);
     assert.equal(supHideOk.data.override.hidden, true);
+    assert.equal(supHideOk.data.override.topic, "תת-נושא מפקח");
     assert.equal(supHideOk.data.override.updatedByName, supUser.name);
     assert.equal(supHideOk.data.override.updatedByRole, "supervisor");
 
-    // Bootstrap exposes override actor fields too
+    // Bootstrap exposes override actor & topic fields too
     const bootAfterSup = await req("/api/bootstrap");
     assert.equal(bootAfterSup.status, 200);
+    assert.equal(bootAfterSup.data.overrides["2026_q099"]?.topic, "תת-נושא מפקח");
     assert.equal(bootAfterSup.data.overrides["2026_q099"]?.updatedByName, supUser.name);
     assert.equal(bootAfterSup.data.overrides["2026_q099"]?.updatedByRole, "supervisor");
 
-    // Admin login with identity also records admin's nickname on overrides
+    // Admin login with identity also records admin's nickname on overrides and can clear topic
     const namedAdminLogin = await req("/api/admin/login", {
       method: "POST",
       body: {
@@ -2230,9 +2232,10 @@ async function run() {
     const adminEditWithName = await req("/api/admin/overrides/2026_q099", {
       method: "PUT",
       headers: { Authorization: `Bearer ${namedAdminLogin.data.token}` },
-      body: { hidden: false, stem: "שאלה ערוכה ע״י מנהל מזוהה" },
+      body: { hidden: false, stem: "שאלה ערוכה ע״י מנהל מזוהה", topic: "" },
     });
     assert.equal(adminEditWithName.status, 200);
+    assert.equal(adminEditWithName.data.override.topic, "");
     assert.equal(adminEditWithName.data.override.updatedByUserId, studentA.userId);
     assert.equal(adminEditWithName.data.override.updatedByName, studentA.name);
     assert.equal(adminEditWithName.data.override.updatedByEmoji, studentA.emoji);

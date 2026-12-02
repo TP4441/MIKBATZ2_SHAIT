@@ -321,6 +321,7 @@
   let QUESTIONS = [];
   let Q_MAP = new Map();
   let recallIndex = new Map();
+  let rawTopicsPayload = null;
   let topicIndex = window.ExamTopics
     ? window.ExamTopics.buildTopicIndex(null, RAW_Q_MAP)
     : { topicById: new Map(), subjectByTopic: new Map(), topicsBySubject: new Map(), allTopics: [], questionIdsByTopic: new Map(), coverage: { classifiedCount: 0, totalCount: QUESTIONS.length, ratio: 0, exams: [] } };
@@ -1428,6 +1429,7 @@
       : rawQ.options;
     const rawCorrect = Array.isArray(ov.correct) && ov.correct.length > 0 ? ov.correct : rawQ.correct;
     const correct = rawCorrect.filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < options.length);
+    const topic = typeof ov.topic === "string" ? ov.topic.trim() : rawQ.topic;
     return {
       ...rawQ,
       stem: typeof ov.stem === "string" ? ov.stem : rawQ.stem,
@@ -1437,6 +1439,7 @@
       appealNote: typeof ov.appealNote === "string" ? ov.appealNote : rawQ.appealNote,
       subject,
       baseSubject,
+      topic,
       isOverridden: true,
     };
   }
@@ -1599,8 +1602,7 @@
     Q_MAP = new Map(QUESTIONS.map((q) => [q.id, q]));
 
     if (window.ExamTopics && topicIndex) {
-      window.ExamTopics.registerCustomQuestionTopics(topicIndex, QUESTIONS);
-      window.ExamTopics.hydrateQuestionTopics(QUESTIONS, topicIndex);
+      rebuildTopicIndex();
     }
 
     const countsByExam = new Map();
@@ -1625,6 +1627,7 @@
 
     if (render) {
       renderFilterChips();
+      if (typeof renderSimTopicChips === "function") renderSimTopicChips();
       if (!simState.active) initExamSetup();
       updateDrillBadge();
       renderCurrentView();
@@ -6018,6 +6021,16 @@
       });
   }
 
+  function rebuildTopicIndex() {
+    if (!window.ExamTopics) return;
+    topicIndex = window.ExamTopics.buildTopicIndex(rawTopicsPayload, RAW_Q_MAP);
+    if (typeof window.ExamTopics.applyTopicOverrides === "function") {
+      window.ExamTopics.applyTopicOverrides(topicIndex, QUESTIONS, questionOverrides);
+    }
+    window.ExamTopics.registerCustomQuestionTopics(topicIndex, QUESTIONS);
+    window.ExamTopics.hydrateQuestionTopics(QUESTIONS, topicIndex);
+  }
+
   function initTopics() {
     document.addEventListener("click", (event) => {
       const btn = event.target.closest(".q-topic-tag[data-topic-jump]");
@@ -6030,9 +6043,8 @@
     fetch("Cluster-2-Topics.json")
       .then((response) => (response.ok ? response.json() : null))
       .then((payload) => {
-        topicIndex = window.ExamTopics.buildTopicIndex(payload, RAW_Q_MAP);
-        window.ExamTopics.registerCustomQuestionTopics(topicIndex, QUESTIONS);
-        window.ExamTopics.hydrateQuestionTopics(QUESTIONS, topicIndex);
+        rawTopicsPayload = payload;
+        rebuildTopicIndex();
         renderFilterChips();
         renderSimTopicChips();
         if (isStudyMode()) {
@@ -12549,6 +12561,20 @@
 
     el("btnCloseAdminQuestion")?.addEventListener("click", closeAdminQuestionModal);
     el("btnCancelAdminQuestion")?.addEventListener("click", closeAdminQuestionModal);
+    el("adminEditSubject")?.addEventListener("change", () => {
+      const currentTopic = readTopicValue(el("adminEditTopicSelect"), el("adminEditTopicCustom"));
+      populateTopicSelectForSubject(
+        el("adminEditTopicSelect"),
+        el("adminEditTopicCustom"),
+        el("adminEditSubject").value,
+        currentTopic
+      );
+    });
+    el("adminEditTopicSelect")?.addEventListener("change", () => {
+      const isCustom = el("adminEditTopicSelect").value === CUSTOM_TOPIC_OPTION_VALUE;
+      el("adminEditTopicCustom")?.classList.toggle("hidden", !isCustom);
+      if (isCustom) el("adminEditTopicCustom")?.focus();
+    });
     el("adminQuestionModal")?.addEventListener("click", (e) => {
       if (e.target === el("adminQuestionModal")) closeAdminQuestionModal();
     });
@@ -13259,12 +13285,16 @@
       openAdminLoginModal();
       return;
     }
-    const rawQ = RAW_Q_MAP.get(qId);
+    const rawQ = RAW_Q_MAP.get(qId) || Q_MAP.get(qId);
     if (!rawQ) return;
     activeAdminEditQId = qId;
 
     const ov = questionOverrides[qId];
     const effective = applyOverrideToQuestion(rawQ, ov);
+    const currentTopic =
+      typeof effective.topic === "string"
+        ? effective.topic.trim()
+        : (topicIndex?.topicById?.get(qId) || "");
 
     const actorSuffix = ov?.updatedByName
       ? ` · ${ov.hidden ? "הוסרה" : "שונתה"} ע״י ${ov.updatedByEmoji || (ov.updatedByRole === "supervisor" ? "🎓" : "🛡️")} ${ov.updatedByName}`
@@ -13280,6 +13310,13 @@
       subjSelect.appendChild(opt);
     });
     subjSelect.value = effective.subject;
+
+    populateTopicSelectForSubject(
+      el("adminEditTopicSelect"),
+      el("adminEditTopicCustom"),
+      effective.subject,
+      currentTopic
+    );
 
     el("adminEditStem").value = effective.stem;
     el("adminEditAllAccepted").checked = Boolean(effective.allAccepted);
@@ -13313,6 +13350,7 @@
 
     const stem = el("adminEditStem").value.trim();
     const subject = el("adminEditSubject").value;
+    const topic = readTopicValue(el("adminEditTopicSelect"), el("adminEditTopicCustom"));
     const allAccepted = el("adminEditAllAccepted").checked;
     const appealNote = el("adminEditAppealNote").value.trim();
 
@@ -13351,6 +13389,7 @@
           allAccepted,
           appealNote,
           subject,
+          topic,
         }),
       });
       if (data.override) {
@@ -14282,14 +14321,14 @@
     listWrap.innerHTML = "";
 
     const entries = Object.entries(questionOverrides)
-      .map(([qId, ov]) => ({ qId, ov, rawQ: RAW_Q_MAP.get(qId) }))
+      .map(([qId, ov]) => ({ qId, ov, rawQ: RAW_Q_MAP.get(qId) || Q_MAP.get(qId) }))
       .filter(({ qId, ov, rawQ }) => {
         if (!ov) return false;
         if (adminOverridesFilter === "hidden" && !ov.hidden) return false;
         if (adminOverridesFilter === "edited" && ov.hidden) return false;
         if (!term) return true;
         const stem = ov.stem || rawQ?.stem || "";
-        const hay = `${qId} ${rawQ?.exam || ""} ${rawQ?.num || ""} ${ov.subject || rawQ?.subject || ""} ${stem} ${ov.updatedByName || ""}`.toLowerCase();
+        const hay = `${qId} ${rawQ?.exam || ""} ${rawQ?.num || ""} ${ov.subject || rawQ?.subject || ""} ${ov.topic || ""} ${stem} ${ov.updatedByName || ""}`.toLowerCase();
         return hay.includes(term);
       })
       .sort((a, b) => (b.ov.updatedAt || 0) - (a.ov.updatedAt || 0));
@@ -14338,7 +14377,14 @@
       timeSpan.className = "muted";
       timeSpan.textContent = formatNoteTime(ov.updatedAt);
 
-      badges.append(badge, refSpan, actorSpan, timeSpan);
+      badges.append(badge, refSpan);
+      if (typeof ov.topic === "string" && !ov.hidden) {
+        const topicBadge = document.createElement("span");
+        topicBadge.className = "admin-feed-qref";
+        topicBadge.textContent = ov.topic.trim() ? `📌 ${ov.topic.trim()}` : "📌 ללא תת-נושא";
+        badges.append(topicBadge);
+      }
+      badges.append(actorSpan, timeSpan);
 
       const actions = document.createElement("div");
       actions.className = "admin-feed-actions";

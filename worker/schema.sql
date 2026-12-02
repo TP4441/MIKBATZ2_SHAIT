@@ -189,6 +189,7 @@ CREATE TABLE IF NOT EXISTS question_overrides (
   all_accepted INTEGER,
   appeal_note TEXT,
   subject TEXT,
+  topic TEXT,
   updated_at INTEGER NOT NULL,
   updated_by_user_id TEXT NOT NULL DEFAULT '',
   updated_by_name TEXT NOT NULL DEFAULT '',
