@@ -1574,9 +1574,7 @@
         const isPrac = cq.kind !== "exam";
         const rawExamName = String(cq.examName || "").trim();
         const examName = isPrac
-          ? (!rawExamName || rawExamName === "שאלות תרגול"
-            ? PRACTICE_EXAM_NAME
-            : rawExamName)
+          ? PRACTICE_EXAM_NAME
           : rawExamName || "מבחן נוסף";
         let exIdx = examIndexByName.get(examName);
         if (exIdx === undefined) {
@@ -17354,6 +17352,7 @@
       });
       const lbl = el("contribSingleExamLabel");
       const inp = el("contribSingleExamName");
+      inp?.closest(".contribute-field")?.classList.toggle("hidden", !isExam);
       if (lbl) lbl.textContent = isExam ? "שם מבחן / מועד *" : "שם מקבץ תרגול (אופציונלי)";
       if (inp) inp.placeholder = isExam ? "למשל: 2026 · מועד ב׳" : "למשל: תרגוליישן / סיכום המטולוגיה...";
     } else {
@@ -17363,6 +17362,7 @@
       });
       const lbl = el("contribBulkExamLabel");
       const inp = el("contribBulkExamName");
+      inp?.closest(".contribute-field")?.classList.toggle("hidden", !isExam);
       if (lbl) lbl.textContent = isExam ? "שם מבחן / מועד (ברירת מחדל) *" : "שם מקבץ תרגול (ברירת מחדל)";
       if (inp) inp.placeholder = isExam ? "למשל: 2026 · מועד ב׳" : "למשל: תרגוליישן";
       reparseBulkPreview();
@@ -17517,7 +17517,7 @@
   async function handleSubmitSingleCustomQuestion() {
     const btn = el("btnContribSubmitSingle");
     const kind = contribSingleKind;
-    const examName = (el("contribSingleExamName")?.value || "").trim() || (kind === "practice" ? PRACTICE_EXAM_NAME : "");
+    const examName = kind === "practice" ? PRACTICE_EXAM_NAME : (el("contribSingleExamName")?.value || "").trim();
     const subject = (el("contribSingleSubject")?.value || "").trim();
     const topic = readTopicValue(el("contribSingleTopicSelect"), el("contribSingleTopicCustom"));
     const difficulty = (el("contribSingleDifficulty")?.value || "").trim();
@@ -17623,7 +17623,7 @@
 
     const defaults = {
       kind: contribBulkKind,
-      examName: (el("contribBulkExamName")?.value || "").trim() || (contribBulkKind === "practice" ? PRACTICE_EXAM_NAME : ""),
+      examName: contribBulkKind === "practice" ? PRACTICE_EXAM_NAME : (el("contribBulkExamName")?.value || "").trim(),
       subject: (el("contribBulkSubject")?.value || "").trim(),
       topic: readTopicValue(el("contribBulkTopicSelect"), el("contribBulkTopicCustom")),
       difficulty: (el("contribBulkDifficulty")?.value || "").trim(),

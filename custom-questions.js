@@ -85,7 +85,10 @@
           ? "exam"
           : "practice";
     const defaultExam = kind === "practice" ? DEFAULT_PRACTICE_EXAM_NAME : "";
-    const examName = String(raw.examName || raw.exam || def.examName || defaultExam).trim();
+    const examName =
+      kind === "practice"
+        ? DEFAULT_PRACTICE_EXAM_NAME
+        : String(raw.examName || raw.exam || def.examName || "").trim();
     const subject = String(raw.subject || def.subject || "").trim();
     const topic = String(raw.topic || raw.subtopic || def.topic || "").trim();
     const difficulty = normalizeDifficulty(
@@ -772,7 +775,7 @@
     const rawExamName = String(cq.examName || "").trim();
     const examName =
       kind === "practice"
-        ? (!rawExamName || rawExamName === LEGACY_PRACTICE_EXAM_NAME ? DEFAULT_PRACTICE_EXAM_NAME : rawExamName)
+        ? DEFAULT_PRACTICE_EXAM_NAME
         : rawExamName || "מבחן נוסף";
     const subject = String(cq.subject || "").trim();
     const rawOpts = Array.isArray(cq.options) ? cq.options : [];
