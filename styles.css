@@ -7221,10 +7221,6 @@ body.drawboard-resizing {
   color: var(--text);
 }
 
-.export-merge-toggle {
-  margin-bottom: 2px;
-}
-
 .export-extra-controls {
   display: flex;
   flex-wrap: wrap;

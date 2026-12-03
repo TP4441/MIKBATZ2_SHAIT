@@ -6831,7 +6831,6 @@
     topicSearchTerm = "";
     topicsFoldPreference = null;
     if (el("topicSearchInput")) el("topicSearchInput").value = "";
-    if (el("mergePathologyToggle")) el("mergePathologyToggle").checked = true;
     if (el("searchInput")) el("searchInput").value = "";
     el("clearSearchBtn")?.classList.add("hidden");
     setShuffleOptionsEnabled(false);
@@ -6857,9 +6856,6 @@
     try {
       const f = clean.filters || {};
       filters.mergePathology = f.mergePathology !== undefined ? Boolean(f.mergePathology) : true;
-      if (el("mergePathologyToggle")) {
-        el("mergePathologyToggle").checked = filters.mergePathology;
-      }
 
       const validExamNames = new Set(EXAMS.map((ex) => ex.name));
       filters.exams = new Set((f.exams || []).filter((x) => validExamNames.has(x)));
@@ -10708,9 +10704,6 @@
     const correctToggle = el("wisdomCorrectOnlyToggle");
     if (correctToggle) correctToggle.checked = Boolean(wisdomState.correctOnly);
 
-    const mergeToggle = el("wisdomMergePathologyToggle");
-    if (mergeToggle) mergeToggle.checked = Boolean(wisdomState.mergePathology);
-
     const refreshBtn = el("btnRefreshWisdom");
     if (refreshBtn) {
       refreshBtn.classList.toggle("is-spinning", Boolean(wisdomState.refreshing));
@@ -11087,9 +11080,6 @@
     el("exportAttemptChips")?.querySelectorAll(".chip[data-export-attempt]").forEach((c) => {
       c.classList.toggle("active", exportState.attempts.has(c.dataset.exportAttempt));
     });
-
-    const mergeToggle = el("exportMergePathologyToggle");
-    if (mergeToggle) mergeToggle.checked = exportState.mergePathology;
 
     // Subject chips with counts
     const subjCounts = new Map();
@@ -11471,13 +11461,6 @@
       saveWisdomPrefs();
       renderWisdomView({ preserveScroll: true });
     });
-    el("wisdomMergePathologyToggle")?.addEventListener("change", (e) => {
-      wisdomState.mergePathology = Boolean(e.target.checked);
-      wisdomState.subjects.clear();
-      wisdomState.renderLimit = WISDOM_RENDER_CHUNK;
-      saveWisdomPrefs();
-      renderWisdomView();
-    });
     el("btnWisdomAllYears")?.addEventListener("click", () => {
       const notedPool = getWisdomNotedQuestionsPool();
       wisdomState.exams = new Set(notedPool.map((q) => q.exam));
@@ -11568,12 +11551,6 @@
       renderExportModalUI();
     });
 
-    el("exportMergePathologyToggle")?.addEventListener("change", (e) => {
-      exportState.activePreset = null;
-      exportState.mergePathology = Boolean(e.target.checked);
-      exportState.subjects.clear();
-      renderExportModalUI();
-    });
     el("btnExportSubjectsAll")?.addEventListener("click", () => {
       exportState.activePreset = null;
       exportState.subjects = new Set(getExportUniqueSubjects());
@@ -11699,18 +11676,6 @@
       activeFilters.recalledOnly = !activeFilters.recalledOnly;
       renderFilterChips();
       applyFilters(filteredList[currentIndex]?.id, { preserveShuffle: true });
-      persistStudySession();
-    };
-
-    // Merge pathology toggle
-    el("mergePathologyToggle").onchange = (e) => {
-      hasUserInteractedWithNav = true;
-      filters.mergePathology = e.target.checked;
-      filters.subjects.clear();
-      drillFilters.subjects.clear();
-      renderFilterChips();
-      initExamSetup();
-      applyFilters();
       persistStudySession();
     };
 
