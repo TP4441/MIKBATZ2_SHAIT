@@ -3341,61 +3341,67 @@ async function handlePutProgress(request, env) {
     return authFailureResponse(auth);
   }
 
-  const existingRow = await env.DB
-    .prepare("SELECT progress_json, version, updated_at FROM user_progress WHERE user_id = ?")
-    .bind(userId)
-    .first();
+  return persistProgress(env.DB, userId, auth.identity, incomingProgress, replace);
+}
 
-  const serverProgress = !replace && existingRow ? parseJsonSafe(existingRow.progress_json, {}) : {};
-  const merged = mergeProgressPayloads(serverProgress, incomingProgress);
-  if (auth.identity) {
-    merged.identity = {
-      userId: auth.identity.user_id,
-      name: auth.identity.name,
-      emoji: auth.identity.emoji,
-      category: auth.identity.category,
-    };
-  }
+async function persistProgress(db, userId, identity, incomingProgress, replace) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const existingRow = await db
+      .prepare("SELECT progress_json, version, updated_at FROM user_progress WHERE user_id = ?")
+      .bind(userId)
+      .first();
 
-  const serialized = JSON.stringify(merged);
-  if (serialized.length > MAX_PROGRESS_JSON_BYTES) {
-    return errorResponse("Progress payload too large", 413);
-  }
+    const serverProgress = !replace && existingRow ? parseJsonSafe(existingRow.progress_json, {}) : {};
+    const merged = mergeProgressPayloads(serverProgress, incomingProgress);
+    if (identity) {
+      merged.identity = {
+        userId: identity.user_id,
+        name: identity.name,
+        emoji: identity.emoji,
+        category: identity.category,
+      };
+    }
 
-  if (existingRow && serialized === existingRow.progress_json) {
+    const serialized = JSON.stringify(merged);
+    if (serialized.length > MAX_PROGRESS_JSON_BYTES) {
+      return errorResponse("Progress payload too large", 413);
+    }
+
+    if (existingRow && serialized === existingRow.progress_json) {
+      return jsonResponse({
+        ok: true,
+        progress: merged,
+        updatedAt: Number(existingRow.updated_at) || Date.now(),
+        version: Number(existingRow.version) || 1,
+        unchanged: true,
+      });
+    }
+
+    const now = Date.now();
+    const nextVersion = (Number(existingRow?.version) || 0) + 1;
+    const write = existingRow
+      ? db.prepare(
+          "UPDATE user_progress SET progress_json = ?, updated_at = ?, version = ? WHERE user_id = ? AND version = ?"
+        ).bind(serialized, now, nextVersion, userId, existingRow.version)
+      : db.prepare(
+          "INSERT INTO user_progress (user_id, progress_json, updated_at, version) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING"
+        ).bind(userId, serialized, now, nextVersion);
+    const result = await write.run();
+    if (result.meta.changes === 0) continue;
+
+    const solvedCount = merged?.attempts && typeof merged.attempts === "object"
+      ? Object.keys(merged.attempts).length
+      : 0;
+    updateLeaderboardCacheForUser(userId, identity, solvedCount, now);
+
     return jsonResponse({
       ok: true,
       progress: merged,
-      updatedAt: Number(existingRow.updated_at) || Date.now(),
-      version: Number(existingRow.version) || 1,
-      unchanged: true,
+      updatedAt: now,
+      version: nextVersion,
     });
   }
-
-  const now = Date.now();
-  const nextVersion = (Number(existingRow?.version) || 0) + 1;
-  await env.DB
-    .prepare(
-      `INSERT INTO user_progress (user_id, progress_json, updated_at, version)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(user_id) DO UPDATE SET
-         progress_json = excluded.progress_json,
-         updated_at = excluded.updated_at,
-         version = excluded.version`
-    )
-    .bind(userId, serialized, now, nextVersion)
-    .run();
-  const solvedCount = merged?.attempts && typeof merged.attempts === "object"
-    ? Object.keys(merged.attempts).length
-    : 0;
-  updateLeaderboardCacheForUser(userId, auth.identity, solvedCount, now);
-
-  return jsonResponse({
-    ok: true,
-    progress: merged,
-    updatedAt: now,
-    version: nextVersion,
-  });
+  return errorResponse("Progress changed during save. Retry the request.", 503);
 }
 
 async function handleSyncRegisterCode(request, env) {
@@ -6746,4 +6752,4 @@ export default {
   },
 };
 
-export { mergeProgressPayloads, normalizeSyncCode };
+export { mergeProgressPayloads, normalizeSyncCode, persistProgress };
