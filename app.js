@@ -4970,6 +4970,11 @@
       });
     }
 
+    const examFilterRow = el("examFilterRow");
+    if (examFilterRow) {
+      examFilterRow.classList.toggle("hidden", activeFilters.source === "practice");
+    }
+
     const examWrap = el("examChips");
     examWrap.innerHTML = "";
     EXAMS.forEach((ex) => {
@@ -5083,7 +5088,7 @@
     for (const q of basePool) {
       if (!q.topic) continue;
       if (!matchesSourceFilter(q, activeFilters.source)) continue;
-      if (activeFilters.exams.size > 0 && !activeFilters.exams.has(q.exam)) continue;
+      if (activeFilters.source !== "practice" && activeFilters.exams.size > 0 && !activeFilters.exams.has(q.exam)) continue;
       const s = getSubject(q);
       if (activeFilters.subjects.size > 0 && !activeFilters.subjects.has(s)) continue;
       topicCounts.set(q.topic, (topicCounts.get(q.topic) || 0) + 1);
@@ -5304,10 +5309,11 @@
     }
     const term = activeFilters.search.trim().toLowerCase();
     const recalledOnly = isRecallFilterActive(activeFilters);
+    const isPracticeOnly = activeFilters.source === "practice";
 
     filteredList = basePool.filter((q) => {
       if (!matchesSourceFilter(q, activeFilters.source)) return false;
-      if (activeFilters.exams.size > 0 && !activeFilters.exams.has(q.exam)) return false;
+      if (!isPracticeOnly && activeFilters.exams.size > 0 && !activeFilters.exams.has(q.exam)) return false;
       const s = getSubject(q);
       if (activeFilters.subjects.size > 0 && !activeFilters.subjects.has(s)) return false;
       if (activeFilters.topics && activeFilters.topics.size > 0 && !activeFilters.topics.has(q.topic || "")) return false;
@@ -5389,7 +5395,7 @@
 
     const totalExams = EXAMS.length;
     const totalSubjs = getUniqueSubjects().length;
-    const hasExamFilter = activeFilters.exams.size > 0 && activeFilters.exams.size < totalExams;
+    const hasExamFilter = activeFilters.source !== "practice" && activeFilters.exams.size > 0 && activeFilters.exams.size < totalExams;
     const hasSubjectFilter = activeFilters.subjects.size > 0 && activeFilters.subjects.size < totalSubjs;
     const hasTopicFilter = activeFilters.topics && activeFilters.topics.size > 0;
     const hasDifficultyFilter = activeFilters.difficulties && activeFilters.difficulties.size > 0;
@@ -7256,7 +7262,7 @@
     const examsSet = chosenExams instanceof Set ? chosenExams : new Set(chosenExams || []);
     const topicsSet = chosenTopics instanceof Set ? chosenTopics : new Set(chosenTopics || []);
     const effectiveSubjs = subjsSet.size > 0 ? Array.from(subjsSet) : getUniqueSubjects();
-    const filterByExam = examsSet.size > 0;
+    const filterByExam = simSourceFilter !== "practice" && examsSet.size > 0;
     const filterByTopic = topicsSet.size > 0;
     const buckets = new Map();
     const availableCounts = new Map();
@@ -7297,7 +7303,7 @@
     const chosenExams = getSelectedSimExams();
     const chosenTopics = getSelectedSimTopics();
     const effectiveSubjs = chosenSubjs.size > 0 ? Array.from(chosenSubjs) : getUniqueSubjects();
-    const filterByExam = chosenExams.size > 0;
+    const filterByExam = simSourceFilter !== "practice" && chosenExams.size > 0;
     const filterByTopic = chosenTopics.size > 0;
     const availableCounts = new Map();
     for (const s of effectiveSubjs) availableCounts.set(s, 0);
@@ -7326,8 +7332,8 @@
     }
 
     const selectedExamNames = EXAMS.map((ex) => ex.name).filter((name) => chosenExams.has(name));
-    let yearsLabel = "כל השנים";
-    if (selectedExamNames.length > 0 && selectedExamNames.length < EXAMS.length) {
+    let yearsLabel = simSourceFilter === "practice" ? "🎯 תרגוליישן" : "כל השנים";
+    if (simSourceFilter !== "practice" && selectedExamNames.length > 0 && selectedExamNames.length < EXAMS.length) {
       yearsLabel = selectedExamNames.length <= 3
         ? selectedExamNames.join(", ")
         : `${selectedExamNames.length} שנים/מועדים`;
@@ -7361,10 +7367,12 @@
     }
 
     const simSourceField = el("simSourceFilterField");
+    const simExamField = el("simExamFilterField");
     const hasPracticeForSim = QUESTIONS.some((q) => isPracticeQuestion(q));
     if (simSourceField) {
       simSourceField.classList.toggle("hidden", !hasPracticeForSim);
       if (!hasPracticeForSim) simSourceFilter = "all";
+      if (simExamField) simExamField.classList.toggle("hidden", simSourceFilter === "practice");
       simSourceField.querySelectorAll("[data-sim-source]").forEach((btn) => {
         btn.classList.toggle("active", btn.dataset.simSource === simSourceFilter);
         btn.onclick = () => {
@@ -7372,10 +7380,13 @@
           simSourceField.querySelectorAll("[data-sim-source]").forEach((b) => {
             b.classList.toggle("active", b.dataset.simSource === simSourceFilter);
           });
+          if (simExamField) simExamField.classList.toggle("hidden", simSourceFilter === "practice");
           selectSimTypeRadio("custom");
           updateCustomSimRatioHint();
         };
       });
+    } else if (simExamField) {
+      simExamField.classList.remove("hidden");
     }
 
     const simExamWrap = el("simExamChips");
@@ -7719,7 +7730,9 @@
       pool = buildWeightedCustomSimPool(chosenSubjs, count, chosenExams, chosenTopics);
       const selectedExamsList = EXAMS.map((ex) => ex.name).filter((name) => chosenExams.has(name));
       const yearsSuffix =
-        selectedExamsList.length > 0 && selectedExamsList.length < EXAMS.length
+        simSourceFilter === "practice"
+          ? " · תרגוליישן"
+          : selectedExamsList.length > 0 && selectedExamsList.length < EXAMS.length
           ? selectedExamsList.length <= 2
             ? ` · ${selectedExamsList.join(", ")}`
             : ` · ${selectedExamsList.length} שנים`
@@ -18153,11 +18166,14 @@
         const activeFilters = getActiveFilters();
         activeFilters.source = btn.dataset.sourceFilter || "all";
         // Prune selected exams that don't match the new source filter
-        for (const examName of Array.from(activeFilters.exams)) {
-          const exObj = EXAMS.find((e) => e.name === examName);
-          const isPrac = Boolean(exObj && (exObj.isPractice || exObj.name === PRACTICE_EXAM_NAME));
-          if (activeFilters.source === "exams" && isPrac) activeFilters.exams.delete(examName);
-          if (activeFilters.source === "practice" && !isPrac) activeFilters.exams.delete(examName);
+        if (activeFilters.source === "practice") {
+          activeFilters.exams.clear();
+        } else {
+          for (const examName of Array.from(activeFilters.exams)) {
+            const exObj = EXAMS.find((e) => e.name === examName);
+            const isPrac = Boolean(exObj && (exObj.isPractice || exObj.name === PRACTICE_EXAM_NAME));
+            if (activeFilters.source === "exams" && isPrac) activeFilters.exams.delete(examName);
+          }
         }
         renderFilterChips();
         applyFilters();
