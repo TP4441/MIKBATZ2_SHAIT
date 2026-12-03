@@ -350,7 +350,7 @@
   const CLOUD_IDLE_POLL_INTERVAL_MS = 300000; // 5 minutes passive read-only check while idle (was 2m)
   const USER_IDLE_TIMEOUT_MS = 180000;
   const VISIBILITY_POLL_COOLDOWN_MS = 30000; // 30 seconds on tab return / focus (was 10s)
-  const CLOUD_PROGRESS_DEBOUNCE_MS = 30000; // 30 seconds debounce (was 8s)
+  const CLOUD_PROGRESS_DEBOUNCE_MS = 60000;
   const CLOUD_PROGRESS_MAX_WAIT_MS = 120000; // Guarantee cloud flush within 2m during continuous activity
   const KEEPALIVE_SAFE_BODY_BYTES = 60 * 1024; // Safety cap below browser 64 KB fetch keepalive limit
   let cloudProgressSyncState = isCloudApiConfigured() ? "synced" : "offline";
@@ -360,6 +360,7 @@
   let cloudProgressFirstDirtyAt = 0;
   let lastKeepaliveFlushSnapshot = "";
   let lastKeepaliveFlushAt = 0;
+  let lastPeriodicPollAt = Date.now();
   let lastVisibilityPullAt = Date.now();
   let lastCommunityVersion = 0;
   let lastSyncedProgressVersion = 0;
@@ -459,7 +460,6 @@
   let lastKnownAnnouncementId = "";
   let pendingSiteAnnouncement = null;
   let siteAnnouncementPreviewMode = false;
-  let lastPassivePollAt = 0;
   let activeRenameUserId = null;
   let activeBlockUserId = null;
   let adminActiveTab = "users";
@@ -1173,6 +1173,35 @@
   }
 
   let saveTimeout = null;
+  // Each tab replaces only its own checkpoint. Acknowledgements remove exact keys.
+  let ownPendingKey = null;
+  function pendingPrefix() {
+    return STORAGE_KEY + ":pending:" + userIdentity.userId + ":";
+  }
+
+  function pendingKeys() {
+    return Object.keys(localStorage).filter(key => key.startsWith(pendingPrefix()));
+  }
+
+  function checkpointProgress() {
+    const key = pendingPrefix() + (crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'));
+    localStorage.setItem(key, JSON.stringify(progress));
+    if (ownPendingKey?.startsWith(pendingPrefix())) localStorage.removeItem(ownPendingKey);
+    ownPendingKey = key;
+    cloudProgressDirty = true;
+    updateSyncStatusUI();
+  }
+
+  function restorePendingProgress(keys = pendingKeys()) {
+    for (const key of keys) {
+      const saved = JSON.parse(localStorage.getItem(key));
+      if (saved && saved.identity?.userId === userIdentity.userId) {
+        applyMergedCloudProgress(saved, { rerender: false });
+        cloudProgressDirty = true;
+      }
+    }
+  }
+
   function saveProgress({ syncCloud = true, immediateCloud = false } = {}) {
     progress.identity = {
       userId: userIdentity.userId,
@@ -1180,7 +1209,14 @@
       emoji: userIdentity.emoji,
       category: userIdentity.category,
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+      if (syncCloud && isCloudApiConfigured()) checkpointProgress();
+    } catch {
+      showToast("אין מספיק מקום לשמירה במכשיר. השאר את האתר פתוח עד לסנכרון.");
+      if (syncCloud && isCloudApiConfigured()) scheduleCloudProgressPush({ immediate: true });
+      return;
+    }
     updateDrillBadge();
     if (serverOnline) {
       clearTimeout(saveTimeout);
@@ -3523,7 +3559,7 @@
       } else if (onlineUsersLoading && !onlineUsersLoaded) {
         subEl.textContent = "טוען רשימת מחוברים...";
       } else {
-        subEl.textContent = "פעילים ב-5 הדקות האחרונות";
+        subEl.textContent = "פעילים ב-15 הדקות האחרונות";
       }
     }
     if (!listEl) return;
@@ -3541,7 +3577,7 @@
     }
 
     if (onlineUsersList.length === 0) {
-      listEl.innerHTML = `<li class="online-users-empty">אין משתמשים פעילים ב-5 הדקות האחרונות.</li>`;
+      listEl.innerHTML = `<li class="online-users-empty">אין משתמשים פעילים ב-15 הדקות האחרונות.</li>`;
       return;
     }
 
@@ -14253,7 +14289,7 @@
       if (u.blocked) tr.className = "is-blocked-user";
       const syncTag = u.hasSyncCode ? " · ☁️ מסונכרן" : "";
       const onlineBadge = u.isOnline
-        ? `<span class="admin-user-badge online" title="פעיל ב-5 הדקות האחרונות">🟢 מחובר</span>`
+        ? `<span class="admin-user-badge online" title="פעיל ב-15 הדקות האחרונות">🟢 מחובר</span>`
         : "";
       const adminBadge = u.adminConnected
         ? `<span class="admin-user-badge admin-role" title="${u.adminOnline ? "מחובר כמנהל עכשיו" : "בעל סשן מנהל פעיל"}">🛡️ ${u.adminOnline ? "מנהל מחובר" : "סשן מנהל"}</span>`
@@ -15648,7 +15684,10 @@
     let label = "שמירה בדפדפן";
 
     if (isCloudApiConfigured()) {
-      if (cloudProgressSyncState === "error") {
+      if (cloudProgressDirty) {
+        cls = "syncing";
+        label = "נשמר במכשיר, ממתין לסנכרון";
+      } else if (cloudProgressSyncState === "error") {
         cls = "error";
         label = "ממתין לסנכרון";
       } else if (cloudProgressSyncState === "offline") {
@@ -16071,8 +16110,7 @@
     const delay = Math.max(0, Math.min(CLOUD_PROGRESS_DEBOUNCE_MS, CLOUD_PROGRESS_MAX_WAIT_MS - elapsed));
     cloudProgressPushTimer = setTimeout(() => {
       cloudProgressPushTimer = null;
-      cloudProgressFirstDirtyAt = 0;
-      pushCloudProgress();
+      if (cloudProgressDirty) pushCloudProgress();
     }, delay);
   }
 
@@ -16085,14 +16123,19 @@
     return str.length * 2;
   }
 
-  async function pushCloudProgress({ keepalive = false, replace = false, retried = false } = {}) {
+  async function pushCloudProgress({ keepalive = false, replace = false } = {}) {
     if (!isCloudApiConfigured()) return false;
-    if (cloudProgressSyncPromise && !keepalive) {
+    while (cloudProgressSyncPromise) {
       await cloudProgressSyncPromise.catch(() => {});
       if (!cloudProgressDirty) return true;
     }
 
     cloudProgressFirstDirtyAt = 0;
+    if (userBlockedInfo.blocked) return false;
+    const sentKeys = pendingKeys();
+    restorePendingProgress(sentKeys);
+    const sentUser = userIdentity.userId;
+    const sentSecret = userIdentity.clientSecret;
     const snapshotJson = JSON.stringify(progress);
     const requestBody = JSON.stringify({
       userId: userIdentity.userId,
@@ -16128,32 +16171,34 @@
           }
         }
         const data = await res.json().catch(() => ({}));
+        if (sentUser !== userIdentity.userId || sentSecret !== userIdentity.clientSecret) return false;
         if (res.status === 403 && data.blocked) {
           handleUserBlockedState(true, data.blockedReason || data.error || "");
           return false;
         }
-        if (res.status === 409 && data.conflict && !retried) {
+        if (res.status === 409 && data.conflict) {
           await registerIdentityPing(false);
-          return await pushCloudProgress({ keepalive: useKeepalive, replace, retried: true });
+          scheduleCloudProgressPush();
+          return false;
         }
         if (!res.ok) {
           cloudProgressSyncState = "error";
           updateSyncStatusUI();
           return false;
         }
+        if (data.ok !== true || !data.progress) return false;
+        for (const key of sentKeys) localStorage.removeItem(key);
         if (Number(data.version) > 0) {
           lastSyncedProgressVersion = Number(data.version);
         }
-        if (data.progress) {
+        {
           const changedLocallyDuringFlight = JSON.stringify(progress) !== snapshotJson;
           applyMergedCloudProgress(data.progress, { rerender: true });
-          if (!changedLocallyDuringFlight) {
+          if (!changedLocallyDuringFlight && pendingKeys().length === 0) {
             cloudProgressDirty = false;
           } else {
             scheduleCloudProgressPush({ immediate: false });
           }
-        } else {
-          cloudProgressDirty = false;
         }
         cloudProgressSyncState = "synced";
         updateSyncStatusUI();
@@ -16169,19 +16214,6 @@
       }
     };
 
-    if (useKeepalive) {
-      return runPush();
-    }
-    if (keepalive) {
-      // Exit flush downgraded from keepalive (>60 KB): dispatch immediately while page is still alive
-      const p = runPush();
-      if (!cloudProgressSyncPromise) {
-        cloudProgressSyncPromise = p.finally(() => {
-          cloudProgressSyncPromise = null;
-        });
-      }
-      return p;
-    }
     cloudProgressSyncPromise = runPush().finally(() => {
       cloudProgressSyncPromise = null;
     });
@@ -16251,7 +16283,9 @@
           await ensureIdentityRegisteredInCloud();
         }
         if (cloudProgressDirty) {
-          await pushCloudProgress();
+          if (!cloudProgressPushTimer && !cloudProgressSyncPromise && !userBlockedInfo.blocked) {
+            scheduleCloudProgressPush();
+          }
         }
 
         const params = new URLSearchParams({
@@ -16325,7 +16359,7 @@
             }
             cloudProgressSyncState = "synced";
             updateSyncStatusUI();
-          } else if (!data.hasServerProgress && hasSubstantialLocalProgress(progress)) {
+          } else if (!cloudProgressDirty && !data.hasServerProgress && hasSubstantialLocalProgress(progress)) {
             await pushCloudProgress();
           } else {
             if (Number(data.progressVersion) > 0) {
@@ -17131,8 +17165,9 @@
       wasIdle &&
       document.visibilityState !== "hidden" &&
       isCloudApiConfigured() &&
-      now - lastCloudPollAt > CLOUD_POLL_INTERVAL_MS
+      now - Math.max(lastVisibilityPullAt, lastCloudPollAt) > activePollInterval()
     ) {
+      lastVisibilityPullAt = now;
       pollCloudState({ touchPresence: true });
     }
   }
@@ -17144,7 +17179,7 @@
   function flushPendingCloudSyncOnExit() {
     if (simState.active) {
       persistActiveSimulation({ syncCloud: false });
-      cloudProgressDirty = true;
+      checkpointProgress();
     }
     if (cloudProgressDirty || cloudProgressPushTimer) {
       if (cloudProgressPushTimer) {
@@ -18357,16 +18392,29 @@
     }
   })();
 
+  function activePollInterval() {
+    return simState.active || ["practice", "exam", "drill", "flashcard"].includes(currentMode)
+      ? 180000 : CLOUD_POLL_INTERVAL_MS;
+  }
+
+  function resumePending() {
+    restorePendingProgress();
+    if (cloudProgressDirty && !userBlockedInfo.blocked) scheduleCloudProgressPush();
+  }
+
+  resumePending();
+  window.addEventListener("online", resumePending);
+  window.addEventListener("storage", event => {
+    if (event.newValue && event.key?.startsWith(pendingPrefix())) resumePending();
+  });
+
   setInterval(() => {
     if (document.visibilityState === "hidden") return;
     const now = Date.now();
-    if (now - lastUserActivityAt <= USER_IDLE_TIMEOUT_MS) {
-      pollCloudState({ touchPresence: true });
-      return;
-    }
-    if (now - lastPassivePollAt >= CLOUD_IDLE_POLL_INTERVAL_MS) {
-      lastPassivePollAt = now;
-      pollCloudState({ touchPresence: false });
-    }
-  }, CLOUD_POLL_INTERVAL_MS);
+    const active = now - lastUserActivityAt <= USER_IDLE_TIMEOUT_MS;
+    const interval = active ? activePollInterval() : CLOUD_IDLE_POLL_INTERVAL_MS;
+    if (now - Math.max(lastPeriodicPollAt, lastVisibilityPullAt) < interval || now - lastCloudPollAt < VISIBILITY_POLL_COOLDOWN_MS) return;
+    lastPeriodicPollAt = now;
+    pollCloudState({ touchPresence: active });
+  }, 1000);
 })();
