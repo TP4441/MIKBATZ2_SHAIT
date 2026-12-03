@@ -8,11 +8,11 @@ const SYNC_CODE_REGEX = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12}$/;
 const MAX_PROGRESS_JSON_BYTES = 1500 * 1024;
 const MAX_FEEDBACK_CHARS = 500;
 const VALID_PROBLEM_TYPES = new Set(["question_issue", "distractor_issue", "out_of_material"]);
-const ONLINE_WINDOW_MS = 5 * 60 * 1000; // 5 minutes active presence window (was 3m)
-const PRESENCE_TOUCH_INTERVAL_MS = 3 * 60 * 1000; // Throttle last_seen_at writes to once per 3 minutes (was 1m)
+const ONLINE_WINDOW_MS = 15 * 60 * 1000;
+const PRESENCE_TOUCH_INTERVAL_MS = 10 * 60 * 1000;
 const ADMIN_SESSION_TOUCH_INTERVAL_MS = 60 * 1000; // Throttle admin session last_seen_at writes to once per minute
 const UNUSED_PHANTOM_MAX_SPAN_MS = 15 * 1000; // Short-lived empty visits (< 15s) eligible for manual cleanup
-const UNUSED_PHANTOM_GRACE_MS = ONLINE_WINDOW_MS; // Never clean up a visitor seen within active online window
+const UNUSED_PHANTOM_GRACE_MS = 5 * 60 * 1000;
 const UNUSED_STALE_INACTIVE_MS = 24 * 60 * 60 * 1000; // Empty profiles inactive >= 24h eligible for manual cleanup
 const LEADERBOARD_CACHE_TTL_MS = 60 * 1000; // 60s in-memory leaderboard cache (was 45s)
 const ONLINE_USERS_CACHE_TTL_MS = 20 * 1000; // 20s in-memory cache for online users list
@@ -1134,7 +1134,7 @@ async function verifyAgainstExistingIdentity(db, existing, userId, secretHash, t
 
   if (existing.client_secret_hash && existing.client_secret_hash === secretHash) {
     if (touchPresence && identityStale) {
-      await db.prepare("UPDATE identities SET last_seen_at = ? WHERE user_id = ?").bind(now, userId).run();
+      await db.prepare("UPDATE identities SET last_seen_at = ? WHERE user_id = ? AND COALESCE(last_seen_at, 0) <= ?").bind(now, userId, now - PRESENCE_TOUCH_INTERVAL_MS).run();
     }
     return { ok: true, secretHash, identity: existing };
   }
@@ -1149,11 +1149,11 @@ async function verifyAgainstExistingIdentity(db, existing, userId, secretHash, t
       const updates = [];
       if (now - Number(deviceRow.last_seen_at || 0) >= PRESENCE_TOUCH_INTERVAL_MS) {
         updates.push(
-          db.prepare("UPDATE user_device_secrets SET last_seen_at = ? WHERE secret_hash = ?").bind(now, secretHash).run()
+          db.prepare("UPDATE user_device_secrets SET last_seen_at = ? WHERE secret_hash = ? AND COALESCE(last_seen_at, 0) <= ?").bind(now, secretHash, now - PRESENCE_TOUCH_INTERVAL_MS).run()
         );
       }
       if (identityStale) {
-        updates.push(db.prepare("UPDATE identities SET last_seen_at = ? WHERE user_id = ?").bind(now, userId).run());
+        updates.push(db.prepare("UPDATE identities SET last_seen_at = ? WHERE user_id = ? AND COALESCE(last_seen_at, 0) <= ?").bind(now, userId, now - PRESENCE_TOUCH_INTERVAL_MS).run());
       }
       if (updates.length > 0) {
         await Promise.all(updates);
@@ -2324,14 +2324,14 @@ async function handleIdentityPing(request, env) {
       .prepare(
         `UPDATE identities
          SET client_secret_hash = COALESCE(client_secret_hash, ?), last_seen_at = ?
-         WHERE user_id = ?`
+         WHERE user_id = ? AND (client_secret_hash IS NULL OR COALESCE(last_seen_at, 0) <= ?)`
       )
-      .bind(secretHash, now, userId)
+      .bind(secretHash, now, userId, now - PRESENCE_TOUCH_INTERVAL_MS)
       .run();
     if (matchedDeviceSecret) {
       await env.DB
-        .prepare("UPDATE user_device_secrets SET last_seen_at = ? WHERE secret_hash = ?")
-        .bind(now, secretHash)
+        .prepare("UPDATE user_device_secrets SET last_seen_at = ? WHERE secret_hash = ? AND COALESCE(last_seen_at, 0) <= ?")
+        .bind(now, secretHash, now - PRESENCE_TOUCH_INTERVAL_MS)
         .run();
     }
     effectiveIdentity = {
