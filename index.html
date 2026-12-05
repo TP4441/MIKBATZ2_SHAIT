@@ -645,15 +645,23 @@
                 </div>
                 <div class="chips-wrap" id="simSubjectChips"></div>
               </div>
-              <div class="inline-field hidden" id="simTopicField">
+              <div class="inline-field hidden is-collapsed" id="simTopicField">
                 <div class="sim-field-head">
-                  <label>תתי-נושא (אופציונלי):</label>
+                  <button type="button" class="topic-fold-btn" id="btnToggleSimTopicsFold" aria-expanded="false" aria-controls="simTopicFilterBody" title="הרחב תתי-נושא">
+                    <svg class="ui-ico topic-fold-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                    <span>📌 תתי-נושא (אופציונלי)</span>
+                    <span class="topic-fold-count" id="simTopicFoldCount"></span>
+                  </button>
                   <div class="filter-mini-links">
-                    <button type="button" class="link-btn" id="btnSimAllTopics">הכל</button>
-                    <button type="button" class="link-btn" id="btnSimClearTopics">נקה</button>
+                    <button type="button" class="link-btn hidden" id="btnSimAllTopics">הכל</button>
+                    <button type="button" class="link-btn hidden" id="btnSimClearTopics">נקה</button>
                   </div>
                 </div>
-                <div class="chips-wrap" id="simTopicChips"></div>
+                <div class="topic-filter-body hidden" id="simTopicFilterBody">
+                  <div class="chips-wrap topic-chips-wrap" id="simTopicChips"></div>
+                </div>
               </div>
               <p class="muted sim-ratio-hint" id="simRatioHint"></p>
             </div>

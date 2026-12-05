@@ -339,6 +339,7 @@
   let questionOverrides = loadQuestionOverridesCache(); // { qId: { hidden, stem, options, correct, allAccepted, appealNote, subject, updatedAt } }
   let customQuestions = loadCustomQuestionsCache(); // [ { id, kind, examName, subject, topic, stem, options, correct, ... } ]
   let simSourceFilter = "all"; // 'all' | 'exams' | 'practice'
+  let simTopicsFolded = true;
   let takenNamesMap = loadTakenNamesCache(); // { name: userId }
   let customIdentitiesList = loadCustomIdentitiesCache(); // [ { name, emoji, category, custom: true } ]
   let userBlockedInfo = { blocked: false, reason: "" };
@@ -7247,7 +7248,37 @@
       btn.classList.toggle("active", Boolean(active));
     });
     selectSimTypeRadio("custom");
+    updateSimTopicFoldUI();
     updateCustomSimRatioHint();
+  }
+
+  function updateSimTopicFoldUI(availableCount = null) {
+    const field = el("simTopicField");
+    const foldBtn = el("btnToggleSimTopicsFold");
+    const countBadge = el("simTopicFoldCount");
+    const bodyEl = el("simTopicFilterBody");
+    const btnAll = el("btnSimAllTopics");
+    const btnClear = el("btnSimClearTopics");
+    const wrap = el("simTopicChips");
+    const isExpanded = !simTopicsFolded;
+    const totalCount = availableCount !== null ? availableCount : (wrap ? wrap.querySelectorAll(".chip[data-topic]").length : 0);
+    const selectedCount = wrap ? wrap.querySelectorAll(".chip.active[data-topic]").length : 0;
+
+    if (field) field.classList.toggle("is-collapsed", !isExpanded);
+    if (foldBtn) {
+      foldBtn.setAttribute("aria-expanded", String(isExpanded));
+      foldBtn.title = isExpanded ? "צמצם תתי-נושא" : "הרחב תתי-נושא";
+    }
+    if (countBadge) {
+      countBadge.textContent =
+        selectedCount > 0
+          ? `${selectedCount} נבחרו · ${totalCount}`
+          : `${totalCount}`;
+      countBadge.classList.toggle("has-selection", selectedCount > 0);
+    }
+    if (bodyEl) bodyEl.classList.toggle("hidden", !isExpanded);
+    if (btnAll) btnAll.classList.toggle("hidden", !isExpanded);
+    if (btnClear) btnClear.classList.toggle("hidden", selectedCount === 0 && !isExpanded);
   }
 
   function renderSimTopicChips() {
@@ -7260,6 +7291,7 @@
     field.classList.toggle("hidden", !showField);
     if (!showField) {
       wrap.innerHTML = "";
+      updateSimTopicFoldUI(0);
       return;
     }
 
@@ -7270,6 +7302,7 @@
     if (availableTopics.length === 0) {
       field.classList.add("hidden");
       wrap.innerHTML = "";
+      updateSimTopicFoldUI(0);
       return;
     }
 
@@ -7283,10 +7316,12 @@
       btn.onclick = () => {
         btn.classList.toggle("active");
         selectSimTypeRadio("custom");
+        updateSimTopicFoldUI(availableTopics.length);
         updateCustomSimRatioHint();
       };
       wrap.appendChild(btn);
     });
+    updateSimTopicFoldUI(availableTopics.length);
   }
 
   function buildWeightedCustomSimPool(chosenSubjs, count, chosenExams = null, chosenTopics = null) {
@@ -12301,6 +12336,10 @@
     el("btnSimClearYears")?.addEventListener("click", () => setSimExamChipsFilter(() => false));
     el("btnSimAllSubjects")?.addEventListener("click", () => setSimSubjectChipsActive(true));
     el("btnSimClearSubjects")?.addEventListener("click", () => setSimSubjectChipsActive(false));
+    el("btnToggleSimTopicsFold")?.addEventListener("click", () => {
+      simTopicsFolded = !simTopicsFolded;
+      updateSimTopicFoldUI();
+    });
     el("btnSimAllTopics")?.addEventListener("click", () => setSimTopicChipsActive(true));
     el("btnSimClearTopics")?.addEventListener("click", () => setSimTopicChipsActive(false));
     el("simHideTimer")?.addEventListener("change", (e) => {
