@@ -9323,6 +9323,20 @@ body.topbar-hidden .lecturer-ticker {
   background: var(--surface-hover);
   color: var(--text);
 }
+.mg-power-off-btn {
+  color: var(--danger-ink);
+  border-color: var(--border);
+  background: var(--danger-soft);
+}
+.mg-power-off-btn:hover {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: var(--danger);
+}
+.mg-power-off-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
 
 .mg-settings-panel {
   padding: 10px 14px;

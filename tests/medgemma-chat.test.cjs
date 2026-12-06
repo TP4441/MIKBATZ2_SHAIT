@@ -15,6 +15,7 @@ const {
   resolveMascotMood,
   isLoopbackUrl,
   resolveChatEndpoint,
+  resolvePowerOffMode,
 } = require("../medgemma-chat.js");
 
 const skills = require("../medgemma-skills.js");
@@ -258,4 +259,10 @@ test("isLoopbackUrl & resolveChatEndpoint support direct, local proxy, and remot
     }),
     "http://127.0.0.1:11434/api/chat"
   );
+});
+
+test("resolvePowerOffMode stops server when local or bridge available, otherwise unloads only", () => {
+  assert.equal(resolvePowerOffMode({ isLocalHost: true, bridgeAvailable: false }), "stop-server");
+  assert.equal(resolvePowerOffMode({ isLocalHost: false, bridgeAvailable: true }), "stop-server");
+  assert.equal(resolvePowerOffMode({ isLocalHost: false, bridgeAvailable: false }), "unload-only");
 });

@@ -334,12 +334,15 @@
     status: "unknown", // "unknown" | "checking" | "connected" | "offline"
     via: "direct", // "proxy" | "direct"
     proxyOrigin: "",
+    bridgeAvailable: false,
     models: [],
+    loadedModels: [],
     error: "",
   };
 
   let isStreaming = false;
   let isStartingOllama = false;
+  let isStoppingOllama = false;
   let streamIsThinking = false;
   let transientMood = null;
   let transientMoodTimer = null;
@@ -490,6 +493,10 @@
     return isLocalHostOrigin() ? "" : DEFAULT_BRIDGE_URL;
   }
 
+  function resolvePowerOffMode({ isLocalHost = false, bridgeAvailable = false } = {}) {
+    return isLocalHost || bridgeAvailable ? "stop-server" : "unload-only";
+  }
+
   function getChatEndpoint() {
     return resolveChatEndpoint({
       via: connectionState.via,
@@ -499,93 +506,148 @@
     });
   }
 
-  async function checkConnection() {
-    connectionState.status = "checking";
-    renderStatusUI();
-
-    const applyModels = (models, via, proxyOrigin = "") => {
-      connectionState.status = "connected";
-      connectionState.via = via;
-      connectionState.proxyOrigin = via === "proxy" ? proxyOrigin : "";
-      connectionState.models = models;
-      connectionState.error = "";
-      if (models.length > 0 && !models.some((m) => m === settings.model || m.startsWith(`${settings.model}:`))) {
-        const preferred =
-          models.find((m) => m.startsWith(DEFAULT_MODEL)) ||
-          models.find((m) => m.startsWith(FALLBACK_MODEL)) ||
-          models[0];
-        if (preferred) {
-          settings.model = preferred;
-          saveSettings();
-        }
-      }
-      renderStatusUI();
-      renderMessages();
-    };
-
-    // Priority 1: Local server.py proxy (only when served from localhost/127.0.0.1)
-    if (isLocalHostOrigin()) {
-      try {
-        const res = await fetch("/api/ai/status", { cache: "no-store" });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.ok) {
-            applyModels(Array.isArray(data.models) ? data.models : [], "proxy", "");
-            return true;
-          }
-        }
-      } catch {}
-    }
-
-    // Priority 2: Direct Ollama CORS connection
+  async function probeBridgeStatus(timeoutMs = 1800) {
+    if (!canUseLocalBridge()) return { reachable: false, ok: false, models: [], loadedModels: [], error: "" };
+    const bridgeBase = getBridgeBaseUrl();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 2500);
+      const res = await fetch(`${bridgeBase}/api/ai/status`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) {
+        return { reachable: false, ok: false, models: [], loadedModels: [], error: `HTTP ${res.status}` };
+      }
+      const data = await res.json().catch(() => ({}));
+      return {
+        reachable: true,
+        ok: Boolean(data?.ok),
+        models: Array.isArray(data?.models) ? data.models : [],
+        loadedModels: Array.isArray(data?.loadedModels) ? data.loadedModels : [],
+        error: String(data?.error || ""),
+      };
+    } catch (err) {
+      clearTimeout(timer);
+      return { reachable: false, ok: false, models: [], loadedModels: [], error: err?.message || "" };
+    }
+  }
+
+  async function probeDirectStatus(timeoutMs = 2500) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
       const res = await fetch(`${settings.directUrl}/api/tags`, {
         cache: "no-store",
         signal: controller.signal,
       });
       clearTimeout(timer);
-      if (res.ok) {
-        const data = await res.json();
-        const models = Array.isArray(data?.models) ? data.models.map((m) => m.name).filter(Boolean) : [];
-        applyModels(models, "direct", "");
+      if (!res.ok) {
+        return { ok: false, models: [], error: `HTTP ${res.status}` };
+      }
+      const data = await res.json().catch(() => ({}));
+      const models = Array.isArray(data?.models) ? data.models.map((m) => m.name).filter(Boolean) : [];
+      return { ok: true, models, error: "" };
+    } catch (err) {
+      clearTimeout(timer);
+      return { ok: false, models: [], error: err?.message || "Connection failed" };
+    }
+  }
+
+  function applyConnectedState(models, via, proxyOrigin = "", bridgeAvailable = false, loadedModels = []) {
+    connectionState.status = "connected";
+    connectionState.via = via;
+    connectionState.proxyOrigin = via === "proxy" ? proxyOrigin : "";
+    connectionState.bridgeAvailable = Boolean(bridgeAvailable);
+    connectionState.models = models;
+    connectionState.loadedModels = Array.isArray(loadedModels) ? loadedModels : [];
+    connectionState.error = "";
+    if (models.length > 0 && !models.some((m) => m === settings.model || m.startsWith(`${settings.model}:`))) {
+      const preferred =
+        models.find((m) => m.startsWith(DEFAULT_MODEL)) ||
+        models.find((m) => m.startsWith(FALLBACK_MODEL)) ||
+        models[0];
+      if (preferred) {
+        settings.model = preferred;
+        saveSettings();
+      }
+    }
+    renderStatusUI();
+    renderMessages();
+  }
+
+  async function checkConnection() {
+    connectionState.status = "checking";
+    renderStatusUI();
+
+    // Priority 1: Same-origin server.py proxy (when served from localhost/127.0.0.1)
+    if (isLocalHostOrigin()) {
+      const bridge = await probeBridgeStatus(2000);
+      if (bridge.ok) {
+        applyConnectedState(bridge.models, "proxy", "", true, bridge.loadedModels);
         return true;
       }
-    } catch (err) {
-      connectionState.error = err?.message || "Connection failed";
+      if (bridge.reachable && settings.directUrl === DEFAULT_DIRECT_URL) {
+        connectionState.status = "offline";
+        connectionState.proxyOrigin = "";
+        connectionState.bridgeAvailable = true;
+        connectionState.models = [];
+        connectionState.loadedModels = [];
+        connectionState.error = "";
+        renderStatusUI();
+        renderMessages();
+        return false;
+      }
     }
 
-    // Priority 3: Local server.py helper bridge when browsing from remote site (e.g. GitHub Pages)
+    // Priority 2: Local bridge helper when browsing from remote site (e.g. GitHub Pages) with loopback Ollama
     if (!isLocalHostOrigin() && isLoopbackUrl(settings.directUrl)) {
-      try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 1800);
-        const res = await fetch(`${DEFAULT_BRIDGE_URL}/api/ai/status`, {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        clearTimeout(timer);
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.ok) {
-            applyModels(Array.isArray(data.models) ? data.models : [], "proxy", DEFAULT_BRIDGE_URL);
-            return true;
-          }
-        }
-      } catch {}
+      const bridge = await probeBridgeStatus(1800);
+      if (bridge.ok) {
+        applyConnectedState(bridge.models, "proxy", DEFAULT_BRIDGE_URL, true, bridge.loadedModels);
+        return true;
+      }
+      if (bridge.reachable && settings.directUrl === DEFAULT_DIRECT_URL) {
+        connectionState.status = "offline";
+        connectionState.proxyOrigin = "";
+        connectionState.bridgeAvailable = true;
+        connectionState.models = [];
+        connectionState.loadedModels = [];
+        connectionState.error = "";
+        renderStatusUI();
+        renderMessages();
+        return false;
+      }
+    }
+
+    // Priority 3: Direct Ollama CORS connection (custom URL or Ollama running directly without bridge)
+    const direct = await probeDirectStatus(2500);
+    if (direct.ok) {
+      const bridge = canUseLocalBridge() ? await probeBridgeStatus(800) : { reachable: false };
+      applyConnectedState(
+        direct.models,
+        "direct",
+        "",
+        Boolean(isLocalHostOrigin() || bridge.reachable),
+        []
+      );
+      return true;
     }
 
     connectionState.status = "offline";
     connectionState.proxyOrigin = "";
+    connectionState.bridgeAvailable = isLocalHostOrigin();
     connectionState.models = [];
+    connectionState.loadedModels = [];
+    connectionState.error = direct.error || "Connection failed";
     renderStatusUI();
     renderMessages();
     return false;
   }
 
   async function startOllama() {
-    if (isStartingOllama) return false;
+    if (isStartingOllama || isStoppingOllama) return false;
     isStartingOllama = true;
     connectionState.error = "";
     connectionState.status = "checking";
@@ -593,39 +655,79 @@
     renderMessages();
 
     try {
-      if (await checkConnection()) {
+      // Quick check without flashing offline if already up
+      if (canUseLocalBridge()) {
+        const bridge = await probeBridgeStatus(1800);
+        if (bridge.reachable) {
+          connectionState.bridgeAvailable = true;
+          if (bridge.ok) {
+            applyConnectedState(
+              bridge.models,
+              "proxy",
+              isLocalHostOrigin() ? "" : DEFAULT_BRIDGE_URL,
+              true,
+              bridge.loadedModels
+            );
+            setTransientMood("happy", 2200, "מיאו! מחובר ומוכן 🩺");
+            return true;
+          }
+          // Bridge is running and Ollama is off — start Ollama via bridge
+          const bridgeBase = getBridgeBaseUrl();
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 15000);
+          try {
+            const res = await fetch(`${bridgeBase}/api/ai/start`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: "{}",
+              signal: controller.signal,
+            });
+            clearTimeout(timer);
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data?.ok) {
+              const after = await probeBridgeStatus(2500);
+              if (after.ok) {
+                applyConnectedState(
+                  after.models,
+                  "proxy",
+                  isLocalHostOrigin() ? "" : DEFAULT_BRIDGE_URL,
+                  true,
+                  after.loadedModels
+                );
+                setTransientMood("happy", 2200, "מיאו! מחובר ומוכן 🩺");
+                return true;
+              }
+            }
+            connectionState.status = "offline";
+            connectionState.error = data?.error
+              ? `שגיאה בהפעלת Ollama: ${data.error}`
+              : "לא הצלחתי להפעיל את Ollama אוטומטית — ודא ש-ollama מותקן.";
+            return false;
+          } catch (err) {
+            clearTimeout(timer);
+            connectionState.status = "offline";
+            connectionState.error =
+              err?.name === "AbortError"
+                ? "הפעלת Ollama ארכה יותר מדי זמן — נסה ללחוץ שוב."
+                : "שגיאת תקשורת מול גשר ההפעלה המקומי.";
+            return false;
+          }
+        }
+      }
+
+      // Bridge not reachable — check if Ollama is already running directly with CORS
+      const direct = await probeDirectStatus(2000);
+      if (direct.ok) {
+        applyConnectedState(direct.models, "direct", "", isLocalHostOrigin(), []);
         setTransientMood("happy", 2200, "מיאו! מחובר ומוכן 🩺");
         return true;
       }
 
-      if (canUseLocalBridge()) {
-        const bridgeBase = getBridgeBaseUrl();
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 9000);
-        try {
-          const res = await fetch(`${bridgeBase}/api/ai/start`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: "{}",
-            signal: controller.signal,
-          });
-          clearTimeout(timer);
-          if (res.ok) {
-            const data = await res.json().catch(() => ({}));
-            if (data?.ok && (await checkConnection())) {
-              setTransientMood("happy", 2200, "מיאו! מחובר ומוכן 🩺");
-              return true;
-            }
-          }
-        } catch {
-          clearTimeout(timer);
-        }
-      }
-
       connectionState.status = "offline";
+      connectionState.bridgeAvailable = isLocalHostOrigin();
       connectionState.error = isLocalHostOrigin()
         ? "לא הצלחתי להפעיל את Ollama אוטומטית — ודא ש-ollama מותקן."
-        : "לא נמצא Ollama או שרת תרגול מקומי פתוח ברקע (127.0.0.1).";
+        : "גשר ההפעלה המקומי (127.0.0.1:8765) לא פתוח ברקע. הרץ פעם אחת setup_ai_bridge.ps1 (או הפעל אתר תרגול.bat), או הפעל ידנית ב-PowerShell:";
       return false;
     } finally {
       isStartingOllama = false;
@@ -637,37 +739,102 @@
   }
 
   async function unloadModel() {
-    const endpoint = getChatEndpoint();
+    const activeModel = settings.model || DEFAULT_MODEL;
+    if (isLocalHostOrigin() || connectionState.bridgeAvailable) {
+      try {
+        const res = await fetch(`${getBridgeBaseUrl()}/api/ai/unload`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: activeModel }),
+        });
+        if (!res.ok) return false;
+        const data = await res.json().catch(() => ({}));
+        connectionState.loadedModels = [];
+        return Boolean(data?.ok);
+      } catch {
+        return false;
+      }
+    }
+
+    const cleanDirect = String(settings.directUrl || DEFAULT_DIRECT_URL).replace(/\/+$/, "");
+    const targets = new Set([activeModel]);
     try {
-      await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: settings.model || DEFAULT_MODEL,
-          messages: [],
-          keep_alive: 0,
-        }),
-      });
+      const psRes = await fetch(`${cleanDirect}/api/ps`, { cache: "no-store" });
+      if (psRes.ok) {
+        const psData = await psRes.json().catch(() => ({}));
+        for (const m of psData?.models || []) {
+          const name = m?.name || m?.model;
+          if (name) targets.add(name);
+        }
+      }
     } catch {}
+
+    let anyOk = false;
+    for (const modelName of targets) {
+      try {
+        const res = await fetch(`${cleanDirect}/api/generate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: modelName,
+            keep_alive: 0,
+            stream: false,
+          }),
+        });
+        if (res.ok) anyOk = true;
+      } catch {}
+    }
+    if (anyOk) connectionState.loadedModels = [];
+    return anyOk;
   }
 
   async function stopOllama() {
-    if (!canUseLocalBridge()) return;
-    const bridgeBase = getBridgeBaseUrl();
-    await unloadModel();
-    try {
-      await fetch(`${bridgeBase}/api/ai/stop`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-    } catch {}
-    connectionState.status = "offline";
-    connectionState.proxyOrigin = "";
-    connectionState.models = [];
+    if (isStoppingOllama || isStartingOllama) return false;
+    isStoppingOllama = true;
     renderStatusUI();
-    renderMessages();
-    showMiniBubble("Zzz... נחה קצת", 3000);
+
+    try {
+      stopStreaming();
+      const mode = resolvePowerOffMode({
+        isLocalHost: isLocalHostOrigin(),
+        bridgeAvailable: connectionState.bridgeAvailable,
+      });
+
+      if (mode === "stop-server") {
+        const bridgeBase = getBridgeBaseUrl();
+        const res = await fetch(`${bridgeBase}/api/ai/stop`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: settings.model || DEFAULT_MODEL }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok) {
+          connectionState.error = data?.error || "לא הצלחתי לכבות את שרת Ollama.";
+          return false;
+        }
+        connectionState.status = "offline";
+        connectionState.proxyOrigin = "";
+        connectionState.models = [];
+        connectionState.loadedModels = [];
+        connectionState.error = "";
+        renderStatusUI();
+        renderMessages();
+        showMiniBubble("Zzz... המודל כובה", 3000);
+        return true;
+      }
+
+      // Direct-only fallback (no bridge): unload model(s) from GPU/RAM
+      const unloaded = await unloadModel();
+      if (unloaded) {
+        setTransientMood("sleeping", 3500, "Zzz... המודל פורק מהזיכרון");
+      }
+      return unloaded;
+    } catch {
+      return false;
+    } finally {
+      isStoppingOllama = false;
+      renderStatusUI();
+    }
   }
 
   async function streamChatRequest(payload, handlers, signal) {
@@ -839,8 +1006,11 @@
     const modelSelect = el("medgemmaModelSelect");
     const startSrvBtn = el("medgemmaStartServerBtn");
     const stopSrvBtn = el("medgemmaStopServerBtn");
+    const headerStopBtn = el("medgemmaHeaderStopBtn");
+    const unloadBtn = el("medgemmaUnloadBtn");
 
     const st = connectionState.status;
+    const canStopServer = isLocalHostOrigin() || connectionState.bridgeAvailable;
     if (fabDot) {
       fabDot.className = `mg-status-dot is-${st}`;
     }
@@ -848,14 +1018,14 @@
       const labels = {
         unknown: "לא נבדק",
         checking: isStartingOllama ? "מדליק ומחבר..." : "בודק חיבור...",
-        connected: `מחובר (${connectionState.via === "proxy" ? "מקומי" : "ישיר"})`,
+        connected: `מחובר (${connectionState.via === "proxy" ? "גשר מקומי" : "ישיר"})`,
         offline: "לא מחובר",
       };
       statusBadge.textContent = labels[st] || st;
       statusBadge.className = `mg-conn-badge is-${st}`;
     }
     if (startSrvBtn) {
-      startSrvBtn.disabled = isStartingOllama;
+      startSrvBtn.disabled = isStartingOllama || isStoppingOllama;
       startSrvBtn.textContent = isStartingOllama
         ? "⏳ מדליק ומחבר..."
         : st === "connected"
@@ -863,7 +1033,18 @@
           : "⚡ הדלק וחבר";
     }
     if (stopSrvBtn) {
-      stopSrvBtn.classList.toggle("hidden", !(isLocalHostOrigin() || Boolean(connectionState.proxyOrigin)));
+      stopSrvBtn.classList.toggle("hidden", !canStopServer || st !== "connected");
+      stopSrvBtn.disabled = isStoppingOllama;
+      stopSrvBtn.textContent = isStoppingOllama ? "⏳ מכבה..." : "⏻ כבה Ollama";
+    }
+    if (headerStopBtn) {
+      headerStopBtn.classList.toggle("hidden", st !== "connected");
+      headerStopBtn.disabled = isStoppingOllama;
+      headerStopBtn.textContent = isStoppingOllama ? "⏳" : "⏻";
+      headerStopBtn.title = canStopServer ? "כבה את המודל ושרת Ollama" : "פרוק מודל מהזיכרון";
+    }
+    if (unloadBtn) {
+      unloadBtn.disabled = st !== "connected" || isStoppingOllama;
     }
     if (modelSelect && connectionState.models.length > 0) {
       modelSelect.innerHTML = "";
@@ -1041,32 +1222,35 @@
     const list = el("medgemmaMessages");
     if (!list) return;
 
-    if (connectionState.status === "offline") {
+    if (connectionState.status === "offline" || isStartingOllama) {
       const startLabel = isStartingOllama ? "⏳ מדליק ומחבר..." : "⚡ הדלק וחבר";
       const errHtml = connectionState.error
         ? `<p class="mg-offline-error">${escapeHtml(connectionState.error)}</p>`
         : "";
-      const remoteHelperHtml = !isLocalHostOrigin()
+      const showRemoteHelper =
+        !isLocalHostOrigin() && !connectionState.bridgeAvailable && !isStartingOllama;
+      const remoteHelperHtml = showRemoteHelper
         ? `<div class="mg-offline-helper">
              <span>הפעלה מהירה ב-PowerShell:</span>
              <code dir="ltr">${escapeHtml(OLLAMA_CORS_COMMAND)}</code>
              <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgCopyOllamaCmdBtn">📋 העתק פקודה</button>
            </div>`
         : "";
+      const offlineDesc = isLocalHostOrigin()
+        ? "אפשר להדליק ולחבר את Ollama ישירות בלחיצה אחת:"
+        : connectionState.bridgeAvailable
+          ? "גשר ההפעלה המקומי מוכן ברקע — לחץ על \"הדלק וחבר\" כדי להדליק את Ollama והמודל."
+          : "לחץ על \"הדלק וחבר\" אם שרת התרגול או Ollama רצים ברקע, עם המודל <code>medgemma2-mikbatz2</code>.";
       list.innerHTML = `
         <div class="mg-offline-card">
           <div class="mg-offline-title">ד"ר גמה המקומי לא מחובר כרגע 🩺</div>
           <p class="mg-offline-desc">
-            האתר ממשיך לעבוד כרגיל. ${
-              isLocalHostOrigin()
-                ? "אפשר להדליק ולחבר את Ollama ישירות בלחיצה אחת:"
-                : "לחץ על \"הדלק וחבר\" אם שרת התרגול או Ollama רצים ברקע, עם המודל <code>medgemma2-mikbatz2</code>."
-            }
+            האתר ממשיך לעבוד כרגיל. ${offlineDesc}
           </p>
           ${errHtml}
           <div class="mg-offline-actions">
             <button type="button" class="mg-btn-primary" id="mgStartOllamaBtn" ${isStartingOllama ? "disabled" : ""}>${startLabel}</button>
-            <button type="button" class="mg-btn-secondary" id="mgRetryConnBtn">🔄 בדוק חיבור שוב</button>
+            <button type="button" class="mg-btn-secondary" id="mgRetryConnBtn" ${isStartingOllama ? "disabled" : ""}>🔄 בדוק חיבור שוב</button>
           </div>
           ${remoteHelperHtml}
         </div>
@@ -1631,16 +1815,23 @@
     el("medgemmaCheckConnBtn")?.addEventListener("click", () => checkConnection());
     el("medgemmaUnloadBtn")?.addEventListener("click", async () => {
       const btn = el("medgemmaUnloadBtn");
-      if (btn) btn.textContent = "⏳ פורק...";
-      await unloadModel();
-      setTransientMood("sleeping", 3500, "Zzz... נחה קצת");
       if (btn) {
-        btn.textContent = "✓ פורק מהזיכרון";
+        btn.disabled = true;
+        btn.textContent = "⏳ פורק...";
+      }
+      const ok = await unloadModel();
+      if (ok) {
+        setTransientMood("sleeping", 3500, "Zzz... המודל פורק מהזיכרון");
+      }
+      if (btn) {
+        btn.textContent = ok ? "✓ פורק מהזיכרון" : "⚠️ לא פורק (לא מחובר)";
         setTimeout(() => {
           btn.textContent = "💤 פרוק מודל מהזיכרון";
+          btn.disabled = connectionState.status !== "connected";
         }, 2000);
       }
     });
+    el("medgemmaHeaderStopBtn")?.addEventListener("click", () => stopOllama());
     const stopSrvBtn = el("medgemmaStopServerBtn");
     if (stopSrvBtn) {
       stopSrvBtn.addEventListener("click", () => stopOllama());
@@ -1734,6 +1925,7 @@
     pruneHistoryMap,
     isLoopbackUrl,
     resolveChatEndpoint,
+    resolvePowerOffMode,
   };
 
   if (typeof window !== "undefined") {
