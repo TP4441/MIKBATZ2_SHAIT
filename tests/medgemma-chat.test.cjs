@@ -1,0 +1,230 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const {
+  escapeHtml,
+  wrapEnglishBdi,
+  renderSafeMarkdown,
+  buildQuestionContextPrompt,
+  buildThoughtHtml,
+  buildMetaLine,
+  pruneHistoryMap,
+  MASCOT_SPRITES,
+  resolveMascotMood,
+} = require("../medgemma-chat.js");
+
+const skills = require("../medgemma-skills.js");
+
+const SAMPLE_Q = {
+  id: "2026_q001",
+  exam: "2026",
+  num: 1,
+  subject: "המטולוגיה",
+  stem: "בן 65 מתייצב עם חולשה ו-Hb 7.2 g/dL.",
+  options: ["אנמיה מיקרוציטית", "אנמיה מקרוציטית", "אנמיה המוליטית", "פוליציטמיה ורה"],
+  answer: 2,
+};
+
+test("buildQuestionContextPrompt enforces spoiler-guard before answer", () => {
+  const prompt = buildQuestionContextPrompt({
+    question: SAMPLE_Q,
+    topic: "גישה לאנמיה",
+    selectedIndex: null,
+    isRevealed: false,
+    hintMode: true,
+    includeQuestion: true,
+  });
+
+  assert.match(prompt, /מקצוע: המטולוגיה/);
+  assert.match(prompt, /תת-נושא: גישה לאנמיה/);
+  assert.match(prompt, /אסור לחשוף למשתמש/);
+  assert.match(prompt, /התשובה הנכונה היא ג/);
+  assert.doesNotMatch(prompt, /בחירת הסטודנט/);
+});
+
+test("buildQuestionContextPrompt reveals answer and student choice after answer", () => {
+  const prompt = buildQuestionContextPrompt({
+    question: SAMPLE_Q,
+    topic: "גישה לאנמיה",
+    selectedIndex: 0,
+    isRevealed: true,
+    hintMode: false,
+    includeQuestion: true,
+    includeCommunity: true,
+    appealNote: "יש לבדוק רטיקולוציטים",
+    communityNotes: [{ text: "חשוב לזכור LDH מוגבר" }],
+  });
+
+  assert.match(prompt, /התשובה הנכונה במאגר: ג/);
+  assert.match(prompt, /בחירת הסטודנט: א — שגוי/);
+  assert.match(prompt, /יש לבדוק רטיקולוציטים/);
+  assert.match(prompt, /LDH מוגבר/);
+});
+
+test("renderSafeMarkdown sanitizes XSS, formats markdown, and wraps English in <bdi>", () => {
+  const md = [
+    "### שורה תחתונה",
+    "מדובר ב-**Hemolytic Anemia** עם <script>alert(1)</script>.",
+    "- סעיף ראשון `LDH`",
+    "- סעיף שני",
+  ].join("\n");
+
+  const html = renderSafeMarkdown(md);
+  assert.doesNotMatch(html, /<script>/i);
+  assert.match(html, /&lt;.*script.*&gt;/);
+  assert.match(html, /<strong><bdi dir="ltr">Hemolytic Anemia<\/bdi><\/strong>/);
+  assert.match(html, /<code><bdi dir="ltr">LDH<\/bdi><\/code>/);
+  assert.match(html, /<ul><li>/);
+});
+
+test("pruneHistoryMap caps messages per question and total questions", () => {
+  const raw = {};
+  for (let i = 1; i <= 50; i += 1) {
+    raw[`q${i}`] = {
+      updatedAt: i * 100,
+      messages: Array.from({ length: 25 }, (_, idx) => ({ role: "user", content: `m${idx}` })),
+    };
+  }
+  const pruned = pruneHistoryMap(raw, 40, 20);
+  const keys = Object.keys(pruned);
+  assert.equal(keys.length, 40);
+  assert.ok(pruned.q50);
+  assert.equal(pruned.q1, undefined);
+  assert.equal(pruned.q50.messages.length, 20);
+  assert.equal(pruned.q50.messages[0].content, "m5");
+});
+
+test("skills.detectSubjectSkill routes Cluster 2 subjects accurately", () => {
+  assert.equal(skills.detectSubjectSkill({ subject: "המטולוגיה" }).id, "hematology");
+  assert.equal(skills.detectSubjectSkill({ subject: "מחלות זיהומיות" }).id, "infectious");
+  assert.equal(skills.detectSubjectSkill({ subject: "כבד" }).id, "hepatology");
+  assert.equal(skills.detectSubjectSkill({ subject: "עיכול" }).id, "gastro");
+  assert.equal(skills.detectSubjectSkill({ subject: "פתולוגיה" }).id, "pathology");
+  assert.equal(skills.detectSubjectSkill({ subject: "כללי" }).id, "general");
+});
+
+test("skills.detectTaskSkill enforces hint spoiler-guard and routes specialized tasks", () => {
+  const hint = skills.detectTaskSkill({ hintMode: true, isRevealed: false, userText: "תן לי רמז" });
+  assert.equal(hint.id, "hint");
+  assert.ok(hint.numPredict <= 400);
+
+  const diff = skills.detectTaskSkill({ hintMode: false, isRevealed: true, userText: "בנה טבלת אבחנה מבדלת" });
+  assert.equal(diff.id, "diff");
+
+  const appeal = skills.detectTaskSkill({ hintMode: false, isRevealed: true, userText: "האם יש מקום לערעור?" });
+  assert.equal(appeal.id, "appeal");
+
+  const explain = skills.detectTaskSkill({ hintMode: false, isRevealed: true, userText: "תן הסבר מלא" });
+  assert.equal(explain.id, "explain");
+
+  const general = skills.detectTaskSkill({ isGeneral: true, hintMode: true, isRevealed: false, userText: "כאב גרון בצד אחד" });
+  assert.equal(general.id, "general");
+});
+
+test("skills.MODES exposes Hebrew difficulty labels (קל / בינוני / קשה / אנגלית)", () => {
+  assert.equal(skills.getModeConfig("fast").label, "קל");
+  assert.equal(skills.getModeConfig("fast").think, false);
+  assert.equal(skills.getModeConfig("deep").label, "בינוני");
+  assert.equal(skills.getModeConfig("deep").think, true);
+  assert.equal(skills.getModeConfig("pivot").label, "קשה");
+  assert.equal(skills.getModeConfig("pivot").twoStage, true);
+  assert.equal(skills.getModeConfig("en").label, "אנגלית");
+  assert.equal(skills.getModeConfig("en").outputLang, "en");
+});
+
+test("skills.buildUnifiedSystemPrompt & buildTranslationMessages assemble valid prompts", () => {
+  const subj = skills.detectSubjectSkill(SAMPLE_Q, "גישה לאנמיה");
+  const task = skills.detectTaskSkill({ hintMode: false, isRevealed: true, userText: "הסבר מלא" });
+  const sys = skills.buildUnifiedSystemPrompt({
+    subjectSkill: subj,
+    taskSkill: task,
+    outputLang: "he",
+    thinkEnabled: true,
+    questionContext: "מקצוע: המטולוגיה",
+  });
+  assert.match(sys, /Subject Skill \[Hematology\]/);
+  assert.match(sys, /Task Skill \[Full Exam Explanation\]/);
+  assert.match(sys, /private reasoning ultra-brief/);
+  assert.match(sys, /מקצוע: המטולוגיה/);
+
+  const enSys = skills.buildUnifiedSystemPrompt({
+    subjectSkill: subj,
+    taskSkill: task,
+    outputLang: "en",
+    thinkEnabled: false,
+    questionContext: "מקצוע: המטולוגיה",
+  });
+  assert.match(enSys, /ENGLISH ONLY/);
+  assert.doesNotMatch(enSys, /שורה תחתונה/);
+
+  const trans = skills.buildTranslationMessages("**Bottom line:** Hemolytic anemia (option ג).", { hintMode: true });
+  assert.equal(trans.length, 2);
+  assert.match(trans[0].content, /SPOILER GUARD/);
+});
+
+test("buildThoughtHtml escapes XSS and builds collapsible English thought + meta line", () => {
+  const html = buildThoughtHtml({
+    thinking: "Step 1: Check <script>alert(1)</script> LDH.",
+    englishDraft: "**Bottom line:** Option ג",
+    streaming: false,
+    content: "תשובה",
+  });
+  assert.doesNotMatch(html, /<script>/i);
+  assert.match(html, /<details class="mg-thought">/);
+  assert.match(html, /dir="ltr"/);
+  assert.match(html, /טיוטת הפתרון באנגלית/);
+
+  const meta = buildMetaLine({
+    modeLabel: "⚡ קל",
+    skillLabel: "🩸 המטולוגיה",
+    ttftMs: 1200,
+    totalMs: 4500,
+    tokPerSec: 38.4,
+  });
+  assert.match(meta, /⚡ קל/);
+  assert.match(meta, /1\.2s/);
+  assert.match(meta, /38\.4 tok\/s/);
+});
+
+test("resolveMascotMood respects mood priority order", () => {
+  assert.equal(
+    resolveMascotMood({ connectionStatus: "offline", isStreaming: true, isThinking: true, transientMood: "happy" }),
+    "sleeping"
+  );
+  assert.equal(
+    resolveMascotMood({ connectionStatus: "connected", isStreaming: true, isThinking: true, transientMood: "happy" }),
+    "thinking"
+  );
+  assert.equal(
+    resolveMascotMood({ connectionStatus: "connected", isStreaming: true, isThinking: false, transientMood: "happy" }),
+    "talking"
+  );
+  assert.equal(
+    resolveMascotMood({ connectionStatus: "checking", isStreaming: false }),
+    "thinking"
+  );
+  assert.equal(
+    resolveMascotMood({ connectionStatus: "connected", transientMood: "happy" }),
+    "happy"
+  );
+  assert.equal(
+    resolveMascotMood({ connectionStatus: "connected", transientMood: "nonexistent" }),
+    "idle"
+  );
+  assert.equal(resolveMascotMood(), "idle");
+});
+
+test("MASCOT_SPRITES defines valid existing PNG files for all 5 moods", () => {
+  const moods = ["idle", "thinking", "talking", "happy", "sleeping"];
+  const rootDir = path.resolve(__dirname, "..");
+  for (const mood of moods) {
+    assert.ok(MASCOT_SPRITES[mood], `Missing sprite path for mood: ${mood}`);
+    assert.match(MASCOT_SPRITES[mood], /^assets\/dr-gemma\/[a-z]+\.png$/);
+    const absPath = path.join(rootDir, MASCOT_SPRITES[mood]);
+    assert.ok(fs.existsSync(absPath), `Sprite file does not exist: ${absPath}`);
+    const stat = fs.statSync(absPath);
+    assert.ok(stat.size > 200, `Sprite file unexpectedly tiny: ${absPath}`);
+  }
+});

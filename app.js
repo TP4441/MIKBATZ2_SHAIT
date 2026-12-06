@@ -5789,6 +5789,7 @@
     const activeQ = available ? getActiveDrawBoardQuestion() : null;
     dbApi.setActiveQuestion(activeQ);
     updateDrawBoardTriggerUI(activeQ?.id || null);
+    syncMedGemmaAvailability();
   }
 
   function initDrawBoardBridge() {
@@ -5811,6 +5812,85 @@
       window.MikbatzDrawBoard?.importQuestionImage(src, caption);
     };
     return btn;
+  }
+
+  // MedGemma 2 AI Tutor Bridge ("ד"ר גמה") — Admin-only
+  function isMedGemmaAvailable() {
+    if (!isFullAdmin()) return false;
+    if (currentMode === "exam" && simState.active) return false;
+    return true;
+  }
+
+  function updateMedGemmaTriggerUI() {
+    const isOpen = Boolean(window.MikbatzMedGemmaChat?.isOpen());
+    const btn = el("btnFlagAiTutor");
+    if (btn) {
+      btn.classList.toggle("active", isOpen);
+      btn.setAttribute("aria-pressed", isOpen ? "true" : "false");
+    }
+  }
+
+  function syncMedGemmaAvailability() {
+    const aiApi = window.MikbatzMedGemmaChat;
+    if (!aiApi) return;
+    aiApi.setAvailable(isMedGemmaAvailable());
+    updateMedGemmaTriggerUI();
+  }
+
+  function syncMedGemmaQuestionContext(q = null) {
+    const aiApi = window.MikbatzMedGemmaChat;
+    if (!aiApi) return;
+    if (!q) {
+      aiApi.setQuestionContext({ question: null });
+      return;
+    }
+    const att = progress.attempts?.[q.id] || null;
+    const isRevealed = Boolean(att && currentMode !== "flashcard");
+    const commObj = communityNotes?.[q.id] || {};
+    const commList = Object.values(commObj)
+      .map((entry) => entry?.text || "")
+      .filter((t) => t.trim().length > 0);
+    const imageUrls = Array.isArray(q.images)
+      ? q.images.map((img) => (typeof img === "string" ? img : img?.src || "")).filter(Boolean)
+      : [];
+
+    aiApi.setQuestionContext({
+      question: {
+        id: q.id,
+        exam: q.exam,
+        num: q.num,
+        subject: formatSubject(getSubject(q)),
+        stem: q.stem,
+        options: Array.isArray(q.options) ? q.options.map((o) => (typeof o === "string" ? o : o?.text || "")) : [],
+        answer: Array.isArray(q.correct) && q.correct.length > 0 ? q.correct[0] : null,
+      },
+      topic: q.topic || "",
+      selectedIndex: att && Number.isInteger(att.selected) ? att.selected : null,
+      isRevealed,
+      communityNotes: commList,
+      appealNote: q.appealNote || "",
+      imageUrls,
+    });
+  }
+
+  function initMedGemmaChatBridge() {
+    window.MikbatzMedGemmaChat?.init({
+      onStateChange: () => updateMedGemmaTriggerUI(),
+      onSaveToNote: (aiText, qId) => {
+        if (!qId || !aiText) return;
+        const existing = String(progress.notes?.[qId] || "").trim();
+        const addition = `--- ד"ר גמה (AI) ---\n${String(aiText).trim()}`;
+        progress.notes[qId] = existing ? `${existing}\n\n${addition}` : addition;
+        saveProgress();
+        const activeQ = filteredList?.[currentIndex];
+        if (activeQ && activeQ.id === qId) {
+          const inputEl = el("qNoteInput");
+          if (inputEl) inputEl.value = progress.notes[qId];
+        }
+        showToast("ההסבר נשמר להערה האישית 📌", "success");
+      },
+    });
+    syncMedGemmaAvailability();
   }
 
   let practiceContinuousView = loadPracticeContinuousPref();
@@ -6357,6 +6437,7 @@
       }
       window.MikbatzDrawBoard?.setActiveQuestion(null);
       updateDrawBoardTriggerUI(null);
+      syncMedGemmaQuestionContext(null);
       return;
     }
     empty.classList.add("hidden");
@@ -6474,6 +6555,7 @@
 
     window.MikbatzDrawBoard?.setActiveQuestion(q);
     updateDrawBoardTriggerUI(q.id);
+    syncMedGemmaQuestionContext(q);
 
     // Options
     const optWrap = el("qOptions");
@@ -8229,6 +8311,7 @@
 
     window.MikbatzDrawBoard?.setActiveQuestion(q);
     updateDrawBoardTriggerUI(q.id);
+    syncMedGemmaQuestionContext(q);
 
     const optWrap = el("simOptions");
     order.forEach((origIdx, dispIdx) => {
@@ -9113,6 +9196,7 @@
       };
       window.MikbatzDrawBoard?.setActiveQuestion(null);
       updateDrawBoardTriggerUI(null);
+      syncMedGemmaQuestionContext(null);
       return;
     }
 
@@ -9280,6 +9364,7 @@
 
     window.MikbatzDrawBoard?.setActiveQuestion(q);
     updateDrawBoardTriggerUI(q.id);
+    syncMedGemmaQuestionContext(q);
 
     const optWrap = el("simReviewOptions");
     q.options.forEach((opt, origIdx) => {
@@ -11952,6 +12037,7 @@
     el("btnPrevQ").onclick = prevQuestion;
     el("btnNextQ").onclick = nextQuestion;
     el("btnFlagDrawBoard")?.addEventListener("click", () => window.MikbatzDrawBoard?.toggle());
+    el("btnFlagAiTutor")?.addEventListener("click", () => window.MikbatzMedGemmaChat?.toggle());
     el("btnFlagMarker").onclick = () => toggleMarkerMode();
     el("btnClearMarkers").onclick = () => {
       if (filteredList.length > 0) clearQuestionHighlights(filteredList[currentIndex].id);
@@ -12807,6 +12893,11 @@
         const hasOpenModal =
           hasBlockingShortcutModal() ||
           !el("onlineUsersPopover")?.classList.contains("hidden");
+        if (!hasOpenModal && window.MikbatzMedGemmaChat?.isOpen()) {
+          window.MikbatzMedGemmaChat.close();
+          e.preventDefault();
+          return;
+        }
         if (!hasOpenModal && window.MikbatzDrawBoard?.handleEscape()) {
           e.preventDefault();
           return;
@@ -12836,6 +12927,13 @@
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const lowerKey = e.key.toLowerCase();
+      if (lowerKey === "a") {
+        if (isMedGemmaAvailable()) {
+          e.preventDefault();
+          window.MikbatzMedGemmaChat?.toggle();
+        }
+        return;
+      }
       if (lowerKey === "d") {
         if (isDrawBoardModeAvailable()) {
           e.preventDefault();
@@ -13029,6 +13127,7 @@
     if (panelLabel) panelLabel.textContent = supOnly ? "דאשבורד למפקח" : "מנהל";
 
     el("adminQuestionActions")?.classList.toggle("hidden", !hasPanel);
+    syncMedGemmaAvailability();
     const contribBtn = el("btnOpenContributeModal");
     if (contribBtn) {
       contribBtn.classList.remove("hidden");
@@ -17144,6 +17243,7 @@
   bindEvents();
   initSupportDonation();
   initDrawBoardBridge();
+  initMedGemmaChatBridge();
   if (progress.studySession) {
     const s = progress.studySession;
     const f = s.filters || {};

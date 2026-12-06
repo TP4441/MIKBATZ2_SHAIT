@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=20261202-ticker3" />
+  <link rel="stylesheet" href="styles.css?v=20261206-cat1" />
 </head>
 <body>
   <header class="topbar">
@@ -476,6 +476,10 @@
               <button type="button" class="flag-btn admin-action-btn danger" id="btnAdminHideQ" title="הסר שאלה מהבנק" aria-label="הסר שאלה">🗑️ הסר</button>
             </div>
             <div class="q-flags">
+              <button type="button" class="flag-btn medgemma-flag-btn hidden" id="btnFlagAiTutor" title="ד&quot;ר גמה — עוזר AI מקומי לשאלה (A)" aria-label="פתח או סגור צ'אט AI ד&quot;ר גמה" aria-pressed="false">
+                <span aria-hidden="true">✨</span>
+                <span class="drawboard-btn-label">AI</span>
+              </button>
               <button type="button" class="flag-btn drawboard-toggle-btn" id="btnFlagDrawBoard" title="לוח ציור אישי לצד השאלה (D)" aria-label="פתח או סגור לוח ציור אישי" aria-pressed="false">
                 <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 19l7-7 3 3-7 7-3-3z" />
@@ -2324,6 +2328,91 @@
   </div>
 
   <button type="button" class="marker-floating-pill hidden" id="markerFloatingPill" aria-label="סמן טקסט במרקר צהוב">🖍️ סמן במרקר</button>
+
+  <!-- MedGemma 2 AI Tutor (Admin-only) -->
+  <button type="button" class="medgemma-fab hidden" id="medgemmaFab" data-mood="idle" title="ד&quot;ר גמה — עוזר AI מקומי (A)" aria-label="פתח צ'אט ד&quot;ר גמה">
+    <span class="mg-mini-bubble hidden" id="medgemmaMiniBubble" aria-live="polite"></span>
+    <span class="mg-cat-stage" aria-hidden="true">
+      <img class="mg-cat-sprite" id="medgemmaCatSprite" src="assets/dr-gemma/idle.png" alt="" width="84" height="84" decoding="async" />
+      <span class="mg-mood-fx" id="medgemmaMoodFx" aria-hidden="true"></span>
+    </span>
+    <span class="mg-fab-pill">
+      <span class="mg-status-dot is-unknown" id="medgemmaFabDot" aria-hidden="true"></span>
+      <span class="mg-fab-label">ד"ר גמה</span>
+    </span>
+  </button>
+
+  <aside class="medgemma-drawer hidden" id="medgemmaDrawer" aria-hidden="true" aria-label="צ'אט ד&quot;ר גמה AI">
+    <div class="mg-header">
+      <div class="mg-header-title-wrap">
+        <div class="mg-avatar-badge" aria-hidden="true">
+          <img class="mg-header-sprite" id="medgemmaHeaderSprite" src="assets/dr-gemma/idle.png" alt="" width="34" height="34" decoding="async" />
+        </div>
+        <div>
+          <div class="mg-title">ד"ר גמה <span class="mg-subtitle">MedGemma 2</span></div>
+          <span class="mg-conn-badge is-unknown" id="medgemmaStatusBadge">לא נבדק</span>
+        </div>
+      </div>
+      <div class="mg-header-actions">
+        <button type="button" class="mg-icon-btn" id="medgemmaSettingsToggle" title="הגדרות חיבור ומודל" aria-label="הגדרות">⚙️</button>
+        <button type="button" class="mg-icon-btn" id="medgemmaClearBtn" title="נקה שיחה נוכחית" aria-label="נקה שיחה">🗑️</button>
+        <button type="button" class="mg-icon-btn" id="medgemmaCloseBtn" title="סגור (Esc)" aria-label="סגור צ'אט">✕</button>
+      </div>
+    </div>
+
+    <div class="mg-settings-panel hidden" id="medgemmaSettingsPanel">
+      <label class="mg-setting-row">
+        <span>כתובת Ollama ישירה:</span>
+        <input type="text" id="medgemmaDirectUrlInput" dir="ltr" value="http://127.0.0.1:11434" />
+      </label>
+      <label class="mg-setting-row">
+        <span>מודל פעיל:</span>
+        <select id="medgemmaModelSelect" dir="ltr">
+          <option value="medgemma2-mikbatz2">medgemma2-mikbatz2</option>
+        </select>
+      </label>
+      <div class="mg-settings-actions">
+        <button type="button" class="mg-btn-secondary" id="medgemmaCheckConnBtn">🔄 בדוק חיבור</button>
+        <button type="button" class="mg-btn-secondary" id="medgemmaUnloadBtn" title="מפנה את המודל מה-GPU/RAM (שומר את Ollama פתוח)">💤 פרוק מודל מהזיכרון</button>
+        <button type="button" class="mg-btn-danger hidden" id="medgemmaStopServerBtn" title="מכבה לגמרי את שרת Ollama המקומי">⏻ כבה Ollama</button>
+      </div>
+    </div>
+
+    <div class="mg-tabs">
+      <button type="button" class="mg-tab active" id="mgTabQuestion">השאלה הנוכחית</button>
+      <button type="button" class="mg-tab" id="mgTabGeneral">שיחה כללית</button>
+    </div>
+
+    <div class="mg-mode-bar" aria-label="רמת עומק ודיוק תשובה">
+      <div class="mg-mode-group" role="group" aria-label="בחר רמת דיוק">
+        <button type="button" class="mg-mode-chip active" id="mgModeFast" aria-pressed="true" title="קל — מהיר ביותר (תשובה ישירה בעברית ללא חשיבה ארוכה)">⚡ קל</button>
+        <button type="button" class="mg-mode-chip" id="mgModeDeep" aria-pressed="false" title="בינוני — חשיבה קלינית פנימית באנגלית ← תשובה בעברית">🧠 בינוני</button>
+        <button type="button" class="mg-mode-chip" id="mgModePivot" aria-pressed="false" title="קשה — דיוק מקסימלי: פתרון מלא באנגלית ואז תרגום רפואי לעברית">🎯 קשה</button>
+        <button type="button" class="mg-mode-chip" id="mgModeEn" aria-pressed="false" title="אנגלית — תשובה ישירה באנגלית (מהירה ומדויקת ברמת USMLE)">🌐 אנגלית</button>
+      </div>
+      <span class="mg-skill-badge hidden" id="mgActiveSkillBadge" title="סקיל קליני פעיל"></span>
+    </div>
+
+    <div class="mg-context-bar" id="medgemmaContextBar">
+      <button type="button" class="mg-ctx-chip active" id="mgToggleQuestion" title="צרף את השאלה והאפשרויות">📎 שאלה</button>
+      <button type="button" class="mg-ctx-chip hidden" id="mgToggleImage" title="צרף את תמונת השאלה לפענוח">🖼️ תמונה</button>
+      <button type="button" class="mg-ctx-chip active" id="mgToggleHint" title="מצב רמז בלי ספוילר">🫣 רמז</button>
+      <button type="button" class="mg-ctx-chip hidden" id="mgToggleCommunity" title="צרף הערות קהילה וערעורים">💬 קהילה</button>
+    </div>
+
+    <div class="mg-messages" id="medgemmaMessages"></div>
+
+    <div class="mg-quick-prompts" id="medgemmaQuickPrompts"></div>
+
+    <div class="mg-composer">
+      <textarea id="medgemmaInput" rows="2" placeholder="שאל את ד&quot;ר גמה... (Enter לשליחה, Shift+Enter לשורה חדשה)"></textarea>
+      <div class="mg-composer-btns">
+        <button type="button" class="mg-btn-primary" id="medgemmaSendBtn">שלח</button>
+        <button type="button" class="mg-btn-danger hidden" id="medgemmaStopBtn">⏹ עצור</button>
+      </div>
+    </div>
+  </aside>
+
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
   <script src="questions_data.js?v=20261203-annual"></script>
@@ -2334,7 +2423,9 @@
   <script src="recall-groups.js?v=20261130-recall1"></script>
   <script src="topics.js?v=20261201-topics2"></script>
   <script src="custom-questions.js?v=20261201-topicsfold1"></script>
-  <script src="app.js?v=20261203-hard1"></script>
+  <script src="medgemma-skills.js?v=20261206-cat2"></script>
+  <script src="medgemma-chat.js?v=20261206-cat2"></script>
+  <script src="app.js?v=20261206-ai1"></script>
   <script src="quotes-ticker.js?v=20261202-ticker3"></script>
 </body>
 </html>

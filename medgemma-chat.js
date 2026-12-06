@@ -1,0 +1,1616 @@
+(() => {
+  "use strict";
+
+  // ============================================================
+  // Mikbatz 2 — Dr. Gemma (MedGemma 2) Local AI Tutor
+  // Admin-gated, static-hosting compatible, zero-dependency IIFE.
+  // ============================================================
+
+  const STORAGE_HISTORY_KEY = "mikbatz2_medgemma_history_v1";
+  const STORAGE_SETTINGS_KEY = "mikbatz2_medgemma_settings_v1";
+  const DEFAULT_DIRECT_URL = "http://127.0.0.1:11434";
+  const DEFAULT_MODEL = "medgemma2-mikbatz2";
+  const FALLBACK_MODEL = "medgemma2";
+  const DEFAULT_MODE = "fast"; // "fast" (קל) | "deep" (בינוני) | "pivot" (קשה) | "en" (אנגלית)
+  const KEEP_ALIVE = "15m";
+  const MAX_HISTORY_QUESTIONS = 40;
+  const MAX_MESSAGES_PER_Q = 20;
+  const MAX_IMAGE_DIM = 768;
+  const HEBREW_LETTERS = ["א", "ב", "ג", "ד", "ה", "ו"];
+
+  function getSkillsApi() {
+    if (typeof window !== "undefined" && window.MikbatzMedGemmaSkills) {
+      return window.MikbatzMedGemmaSkills;
+    }
+    if (typeof require === "function") {
+      try {
+        return require("./medgemma-skills.js");
+      } catch {}
+    }
+    return null;
+  }
+
+  // ---------------- Pure Helpers (Exported for Unit Tests) ----------------
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function wrapEnglishBdi(html) {
+    // Wrap ASCII medical terms / numbers-with-units outside HTML tags and entities.
+    const parts = String(html || "").split(/(<[^>]+>|&[a-zA-Z0-9#]+;)/g);
+    return parts
+      .map((part) => {
+        if (!part || part.startsWith("<") || (part.startsWith("&") && part.endsWith(";"))) {
+          return part;
+        }
+        return part.replace(
+          /\b([A-Za-z][A-Za-z0-9_./+\-]{1,}(?:\s+[A-Za-z0-9_./+\-%]+)*)\b/g,
+          '<bdi dir="ltr">$1</bdi>'
+        );
+      })
+      .join("");
+  }
+
+  function formatInlineMarkdown(escapedLine) {
+    let out = escapedLine;
+    out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+    out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    out = out.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, "$1<em>$2</em>");
+    return out;
+  }
+
+  function renderSafeMarkdown(md) {
+    const raw = String(md ?? "").replace(/\r\n/g, "\n").trim();
+    if (!raw) return "";
+
+    const lines = raw.split("\n");
+    const blocks = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (!trimmed) {
+        i += 1;
+        continue;
+      }
+
+      // Headings
+      const hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+      if (hMatch) {
+        const level = Math.min(4, hMatch[1].length + 2); // h3-h4 inside chat bubble
+        blocks.push(`<h${level}>${formatInlineMarkdown(escapeHtml(hMatch[2]))}</h${level}>`);
+        i += 1;
+        continue;
+      }
+
+      // Simple Markdown Table
+      if (trimmed.startsWith("|") && i + 1 < lines.length && /^\s*\|[\s:\-|]+\|\s*$/.test(lines[i + 1])) {
+        const parseRow = (r) =>
+          r
+            .trim()
+            .replace(/^\|/, "")
+            .replace(/\|$/, "")
+            .split("|")
+            .map((c) => formatInlineMarkdown(escapeHtml(c.trim())));
+        const headers = parseRow(trimmed);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim().startsWith("|")) {
+          rows.push(parseRow(lines[i]));
+          i += 1;
+        }
+        const thead = `<thead><tr>${headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead>`;
+        const tbody = `<tbody>${rows
+          .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+          .join("")}</tbody>`;
+        blocks.push(`<div class="mg-table-wrap"><table>${thead}${tbody}</table></div>`);
+        continue;
+      }
+
+      // Unordered list
+      if (/^[-*•]\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+          items.push(
+            `<li>${formatInlineMarkdown(escapeHtml(lines[i].trim().replace(/^[-*•]\s+/, "")))}</li>`
+          );
+          i += 1;
+        }
+        blocks.push(`<ul>${items.join("")}</ul>`);
+        continue;
+      }
+
+      // Ordered list
+      if (/^\d+[.)]\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^\d+[.)]\s+/.test(lines[i].trim())) {
+          items.push(
+            `<li>${formatInlineMarkdown(escapeHtml(lines[i].trim().replace(/^\d+[.)]\s+/, "")))}</li>`
+          );
+          i += 1;
+        }
+        blocks.push(`<ol>${items.join("")}</ol>`);
+        continue;
+      }
+
+      // Paragraph
+      const paraLines = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        !/^(#{1,3})\s+/.test(lines[i].trim()) &&
+        !/^[-*•]\s+/.test(lines[i].trim()) &&
+        !/^\d+[.)]\s+/.test(lines[i].trim()) &&
+        !(lines[i].trim().startsWith("|") && i + 1 < lines.length && /^\s*\|[\s:\-|]+\|\s*$/.test(lines[i + 1]))
+      ) {
+        paraLines.push(formatInlineMarkdown(escapeHtml(lines[i].trim())));
+        i += 1;
+      }
+      blocks.push(`<p>${paraLines.join("<br>")}</p>`);
+    }
+
+    return wrapEnglishBdi(blocks.join(""));
+  }
+
+  function buildQuestionContextPrompt(ctx = {}) {
+    const {
+      question = null,
+      topic = "",
+      selectedIndex = null,
+      isRevealed = false,
+      communityNotes = [],
+      appealNote = "",
+      includeQuestion = true,
+      includeCommunity = false,
+      hintMode = true,
+    } = ctx || {};
+
+    if (!includeQuestion || !question) {
+      return [
+        "מצב שיחה כללית — מקבץ 2 (המטולוגיה, זיהומיות, כבד, עיכול, פתולוגיה).",
+        "ענה בעברית רפואית ברורה ומדויקת עם מונחים באנגלית.",
+      ].join("\n");
+    }
+
+    const lines = [];
+    const subj = question.subject || question.baseSubject || "מקבץ 2";
+    lines.push(`מקצוע: ${subj}${topic ? ` | תת-נושא: ${topic}` : ""}`);
+    if (question.exam || question.num) {
+      lines.push(`מבחן: ${question.exam || ""} | שאלה ${question.num || question.id || ""}`);
+    }
+    lines.push("");
+    lines.push("גוף השאלה:");
+    lines.push(String(question.stem || "").trim());
+
+    const options = Array.isArray(question.options) ? question.options : [];
+    if (options.length > 0) {
+      lines.push("");
+      lines.push("אפשרויות:");
+      options.forEach((opt, idx) => {
+        const letter = HEBREW_LETTERS[idx] || String(idx + 1);
+        lines.push(`${letter}. ${String(opt || "").trim()}`);
+      });
+    }
+
+    const ansIdx = Number.isInteger(question.answer) ? question.answer : null;
+    const ansLetter = ansIdx !== null && ansIdx >= 0 ? (HEBREW_LETTERS[ansIdx] || String(ansIdx + 1)) : null;
+    const selIdx = Number.isInteger(selectedIndex) ? selectedIndex : null;
+    const selLetter = selIdx !== null && selIdx >= 0 ? (HEBREW_LETTERS[selIdx] || String(selIdx + 1)) : null;
+
+    lines.push("");
+    if (hintMode || !isRevealed) {
+      if (ansLetter) {
+        lines.push(
+          `[הנחיית מערכת — אסור לחשוף למשתמש: התשובה הנכונה היא ${ansLetter}. המשתמש טרם ענה או נמצא במצב רמז ללא ספוילר. תן רמז קליני מכוון בלבד, ואל תחשוף את אות התשובה או את הנוסח המפורש שלה!]`
+        );
+      } else {
+        lines.push("[המשתמש במצב רמז ללא ספוילר — כוון את החשיבה הקלינית בלי לנחש תשובה.]");
+      }
+    } else {
+      if (ansLetter) {
+        lines.push(`התשובה הנכונה במאגר: ${ansLetter} (${String(options[ansIdx] || "").trim()})`);
+      }
+      if (selLetter) {
+        const isCorrect = ansIdx !== null && selIdx === ansIdx;
+        lines.push(
+          `בחירת הסטודנט: ${selLetter} — ${
+            isCorrect
+              ? "נכון! חזק את ההבנה והסבר בקצרה למה שאר המסיחים שגויים."
+              : "שגוי! הסבר במיוחד למה אפשרות זו מפתה אך שגויה, ומהי התשובה הנכונה."
+          }`
+        );
+      }
+    }
+
+    if (includeCommunity) {
+      const notesArr = Array.isArray(communityNotes) ? communityNotes.slice(0, 3) : [];
+      if (appealNote && String(appealNote).trim()) {
+        lines.push("");
+        lines.push(`הערת ערעור קיימת: ${String(appealNote).trim().slice(0, 500)}`);
+      }
+      if (notesArr.length > 0) {
+        lines.push("");
+        lines.push("הערות קהילה:");
+        notesArr.forEach((n, idx) => {
+          const text = typeof n === "string" ? n : n?.text || n?.note || "";
+          if (text.trim()) {
+            lines.push(`- הערה ${idx + 1}: ${text.trim().slice(0, 350)}`);
+          }
+        });
+      }
+    }
+
+    return lines.join("\n");
+  }
+
+  function pruneHistoryMap(historyObj, maxQuestions = MAX_HISTORY_QUESTIONS, maxMessagesPerQ = MAX_MESSAGES_PER_Q) {
+    if (!historyObj || typeof historyObj !== "object") return {};
+    const entries = Object.entries(historyObj).map(([qId, thread]) => {
+      const msgs = Array.isArray(thread?.messages) ? thread.messages.slice(-maxMessagesPerQ) : [];
+      return [
+        qId,
+        {
+          updatedAt: Number(thread?.updatedAt) || 0,
+          messages: msgs,
+        },
+      ];
+    });
+
+    entries.sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+    const kept = entries.slice(0, maxQuestions);
+    const out = {};
+    for (const [qId, thread] of kept) {
+      if (thread.messages.length > 0) {
+        out[qId] = thread;
+      }
+    }
+    return out;
+  }
+
+  const MASCOT_SPRITES = {
+    idle: "assets/dr-gemma/idle.png",
+    thinking: "assets/dr-gemma/thinking.png",
+    talking: "assets/dr-gemma/talking.png",
+    happy: "assets/dr-gemma/happy.png",
+    sleeping: "assets/dr-gemma/sleeping.png",
+  };
+
+  function resolveMascotMood({
+    connectionStatus = "unknown",
+    isStreaming = false,
+    isThinking = false,
+    transientMood = null,
+  } = {}) {
+    if (connectionStatus === "offline") return "sleeping";
+    if (isStreaming) return isThinking ? "thinking" : "talking";
+    if (connectionStatus === "checking") return "thinking";
+    if (transientMood && Object.prototype.hasOwnProperty.call(MASCOT_SPRITES, transientMood)) {
+      return transientMood;
+    }
+    return "idle";
+  }
+
+  // ---------------- Runtime State (Browser Only) ----------------
+
+  let initialized = false;
+  let available = false; // Gated by isFullAdmin() && !inTimedSimulation
+  let drawerOpen = false;
+  let activeTab = "question"; // "question" | "general"
+  let currentCtx = {
+    question: null,
+    topic: "",
+    selectedIndex: null,
+    isRevealed: false,
+    communityNotes: [],
+    appealNote: "",
+    imageUrls: [],
+  };
+
+  let toggles = {
+    includeQuestion: true,
+    includeImage: true,
+    hintMode: true,
+    includeCommunity: false,
+  };
+
+  let settings = {
+    directUrl: DEFAULT_DIRECT_URL,
+    model: DEFAULT_MODEL,
+    mode: DEFAULT_MODE,
+  };
+
+  let historyMap = {};
+  let connectionState = {
+    status: "unknown", // "unknown" | "checking" | "connected" | "offline"
+    via: "direct", // "proxy" | "direct"
+    models: [],
+    error: "",
+  };
+
+  let isStreaming = false;
+  let streamIsThinking = false;
+  let transientMood = null;
+  let transientMoodTimer = null;
+  let miniBubbleTimer = null;
+  let spritesPreloaded = false;
+  let activeAbortController = null;
+  let callbacks = {
+    onSaveToNote: null,
+    onStateChange: null,
+  };
+
+  // ---------------- Storage Helpers ----------------
+
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.directUrl) settings.directUrl = String(parsed.directUrl).replace(/\/+$/, "");
+        if (parsed?.model) settings.model = String(parsed.model);
+        if (parsed?.mode && ["fast", "deep", "pivot", "en"].includes(parsed.mode)) {
+          settings.mode = parsed.mode;
+        }
+      }
+    } catch {}
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(settings));
+    } catch {}
+  }
+
+  function loadHistory() {
+    try {
+      const raw = localStorage.getItem(STORAGE_HISTORY_KEY);
+      if (raw) {
+        historyMap = pruneHistoryMap(JSON.parse(raw));
+      }
+    } catch {
+      historyMap = {};
+    }
+  }
+
+  function saveHistory() {
+    try {
+      historyMap = pruneHistoryMap(historyMap);
+      localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(historyMap));
+    } catch {}
+  }
+
+  function getActiveThreadKey() {
+    if (activeTab === "general" || !currentCtx.question?.id) return "__general__";
+    return String(currentCtx.question.id);
+  }
+
+  function getThreadMessages(key = getActiveThreadKey()) {
+    return historyMap[key]?.messages || [];
+  }
+
+  function pushThreadMessage(key, role, content) {
+    if (!historyMap[key]) {
+      historyMap[key] = { updatedAt: Date.now(), messages: [] };
+    }
+    historyMap[key].messages.push({
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      role,
+      content: String(content || ""),
+      ts: Date.now(),
+    });
+    historyMap[key].updatedAt = Date.now();
+    saveHistory();
+  }
+
+  // ---------------- Image -> Base64 Helper ----------------
+
+  function imageSrcToBase64(src) {
+    return new Promise((resolve) => {
+      if (!src || typeof document === "undefined") {
+        resolve(null);
+        return;
+      }
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          if (!w || !h) {
+            resolve(null);
+            return;
+          }
+          const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(w, h));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(w * scale));
+          canvas.height = Math.max(1, Math.round(h * scale));
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+          const base64 = dataUrl.split(",")[1] || null;
+          resolve(base64);
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  // ---------------- Ollama Transport ----------------
+
+  function isLocalHostOrigin() {
+    if (typeof location === "undefined") return false;
+    return location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  }
+
+  async function checkConnection() {
+    connectionState.status = "checking";
+    renderStatusUI();
+
+    const applyModels = (models, via) => {
+      connectionState.status = "connected";
+      connectionState.via = via;
+      connectionState.models = models;
+      connectionState.error = "";
+      if (models.length > 0 && !models.some((m) => m === settings.model || m.startsWith(`${settings.model}:`))) {
+        const preferred =
+          models.find((m) => m.startsWith(DEFAULT_MODEL)) ||
+          models.find((m) => m.startsWith(FALLBACK_MODEL)) ||
+          models[0];
+        if (preferred) {
+          settings.model = preferred;
+          saveSettings();
+        }
+      }
+      renderStatusUI();
+      renderMessages();
+    };
+
+    // Priority 1: Local server.py proxy (only when served from localhost/127.0.0.1)
+    if (isLocalHostOrigin()) {
+      try {
+        const res = await fetch("/api/ai/status", { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.ok) {
+            applyModels(Array.isArray(data.models) ? data.models : [], "proxy");
+            return true;
+          }
+        }
+      } catch {}
+    }
+
+    // Priority 2: Direct Ollama CORS connection
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2500);
+      const res = await fetch(`${settings.directUrl}/api/tags`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = await res.json();
+        const models = Array.isArray(data?.models) ? data.models.map((m) => m.name).filter(Boolean) : [];
+        applyModels(models, "direct");
+        return true;
+      }
+    } catch (err) {
+      connectionState.error = err?.message || "Connection failed";
+    }
+
+    connectionState.status = "offline";
+    connectionState.models = [];
+    renderStatusUI();
+    renderMessages();
+    return false;
+  }
+
+  async function startOllama() {
+    if (!isLocalHostOrigin()) return false;
+    connectionState.status = "checking";
+    renderStatusUI();
+    try {
+      const res = await fetch("/api/ai/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      if (res.ok) {
+        return await checkConnection();
+      }
+    } catch {}
+    connectionState.status = "offline";
+    renderStatusUI();
+    renderMessages();
+    return false;
+  }
+
+  async function unloadModel() {
+    const endpoint =
+      connectionState.via === "proxy" && isLocalHostOrigin()
+        ? "/api/ai/chat"
+        : `${settings.directUrl}/api/chat`;
+    try {
+      await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: settings.model || DEFAULT_MODEL,
+          messages: [],
+          keep_alive: 0,
+        }),
+      });
+    } catch {}
+  }
+
+  async function stopOllama() {
+    if (!isLocalHostOrigin()) return;
+    await unloadModel();
+    try {
+      await fetch("/api/ai/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+    } catch {}
+    connectionState.status = "offline";
+    connectionState.models = [];
+    renderStatusUI();
+    renderMessages();
+    showMiniBubble("Zzz... נחה קצת", 3000);
+  }
+
+  async function streamChatRequest(payload, handlers, signal) {
+    const endpoint =
+      connectionState.via === "proxy" && isLocalHostOrigin()
+        ? "/api/ai/chat"
+        : `${settings.directUrl}/api/chat`;
+
+    const onToken = typeof handlers === "function" ? handlers : handlers?.onToken || (() => {});
+    const onThinking = typeof handlers === "object" && handlers?.onThinking ? handlers.onThinking : () => {};
+    const onMeta = typeof handlers === "object" && handlers?.onMeta ? handlers.onMeta : () => {};
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    });
+
+    if (!res.ok) {
+      const txt = await res.text().catch(() => "");
+      throw new Error(txt || `HTTP ${res.status}`);
+    }
+    if (!res.body) {
+      throw new Error("Streaming response body unavailable");
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+
+    const handleParsedLine = (trimmed) => {
+      if (!trimmed) return;
+      try {
+        const parsed = JSON.parse(trimmed);
+        const thinkChunk = parsed?.message?.thinking || "";
+        if (thinkChunk) onThinking(thinkChunk);
+        const token = parsed?.message?.content || "";
+        if (token) onToken(token);
+        if (parsed?.done) {
+          onMeta({
+            evalCount: Number(parsed.eval_count) || 0,
+            evalDurationNs: Number(parsed.eval_duration) || 0,
+            promptEvalDurationNs: Number(parsed.prompt_eval_duration) || 0,
+            totalDurationNs: Number(parsed.total_duration) || 0,
+          });
+        }
+      } catch {}
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        handleParsedLine(line.trim());
+      }
+    }
+
+    if (buffer.trim()) {
+      handleParsedLine(buffer.trim());
+    }
+  }
+
+  // ---------------- DOM & UI Rendering ----------------
+
+  function el(id) {
+    return typeof document !== "undefined" ? document.getElementById(id) : null;
+  }
+
+  function preloadMascotSprites() {
+    if (spritesPreloaded || typeof Image === "undefined") return;
+    spritesPreloaded = true;
+    Object.values(MASCOT_SPRITES).forEach((src) => {
+      const img = new Image();
+      img.decoding = "async";
+      img.src = src;
+    });
+  }
+
+  function hideMiniBubble() {
+    if (miniBubbleTimer) {
+      clearTimeout(miniBubbleTimer);
+      miniBubbleTimer = null;
+    }
+    const bubble = el("medgemmaMiniBubble");
+    if (bubble) {
+      bubble.classList.add("hidden");
+      bubble.textContent = "";
+    }
+  }
+
+  function showMiniBubble(text, durationMs = 3000) {
+    if (!available || drawerOpen || !text) return;
+    const bubble = el("medgemmaMiniBubble");
+    if (!bubble) return;
+    if (miniBubbleTimer) {
+      clearTimeout(miniBubbleTimer);
+      miniBubbleTimer = null;
+    }
+    bubble.textContent = String(text);
+    bubble.classList.remove("hidden");
+    if (durationMs > 0) {
+      miniBubbleTimer = setTimeout(() => {
+        hideMiniBubble();
+      }, durationMs);
+    }
+  }
+
+  function renderMascotUI() {
+    const mood = resolveMascotMood({
+      connectionStatus: connectionState.status,
+      isStreaming,
+      isThinking: streamIsThinking,
+      transientMood,
+    });
+    const spriteSrc = MASCOT_SPRITES[mood] || MASCOT_SPRITES.idle;
+
+    const fab = el("medgemmaFab");
+    if (fab && fab.dataset.mood !== mood) {
+      fab.dataset.mood = mood;
+    }
+
+    const catImg = el("medgemmaCatSprite");
+    if (catImg && catImg.getAttribute("src") !== spriteSrc) {
+      catImg.setAttribute("src", spriteSrc);
+    }
+
+    const headerImg = el("medgemmaHeaderSprite");
+    if (headerImg && headerImg.getAttribute("src") !== spriteSrc) {
+      headerImg.setAttribute("src", spriteSrc);
+    }
+
+    const fxEl = el("medgemmaMoodFx");
+    if (fxEl) {
+      const fxMap = {
+        thinking: "💭",
+        happy: "✨",
+        sleeping: "Zzz",
+      };
+      const nextFx = fxMap[mood] || "";
+      if (fxEl.textContent !== nextFx) {
+        fxEl.textContent = nextFx;
+      }
+    }
+  }
+
+  function setTransientMood(mood, durationMs = 2500, miniBubbleText = "") {
+    if (transientMoodTimer) {
+      clearTimeout(transientMoodTimer);
+      transientMoodTimer = null;
+    }
+    transientMood = mood && MASCOT_SPRITES[mood] ? mood : null;
+    if (miniBubbleText && !drawerOpen) {
+      showMiniBubble(miniBubbleText, durationMs > 0 ? durationMs : 3000);
+    }
+    renderMascotUI();
+    if (transientMood && durationMs > 0) {
+      transientMoodTimer = setTimeout(() => {
+        transientMood = null;
+        transientMoodTimer = null;
+        renderMascotUI();
+      }, durationMs);
+    }
+  }
+
+  function renderStatusUI() {
+    const fabDot = el("medgemmaFabDot");
+    const statusBadge = el("medgemmaStatusBadge");
+    const modelSelect = el("medgemmaModelSelect");
+
+    const st = connectionState.status;
+    if (fabDot) {
+      fabDot.className = `mg-status-dot is-${st}`;
+    }
+    if (statusBadge) {
+      const labels = {
+        unknown: "לא נבדק",
+        checking: "בודק חיבור...",
+        connected: `מחובר (${connectionState.via === "proxy" ? "מקומי" : "ישיר"})`,
+        offline: "לא מחובר",
+      };
+      statusBadge.textContent = labels[st] || st;
+      statusBadge.className = `mg-conn-badge is-${st}`;
+    }
+    if (modelSelect && connectionState.models.length > 0) {
+      modelSelect.innerHTML = "";
+      connectionState.models.forEach((m) => {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m;
+        opt.selected = m === settings.model;
+        modelSelect.appendChild(opt);
+      });
+    }
+    renderMascotUI();
+  }
+
+  function renderModeBar() {
+    const modeButtons = [
+      ["mgModeFast", "fast"],
+      ["mgModeDeep", "deep"],
+      ["mgModePivot", "pivot"],
+      ["mgModeEn", "en"],
+    ];
+    modeButtons.forEach(([id, modeId]) => {
+      const btn = el(id);
+      if (!btn) return;
+      const isActive = settings.mode === modeId;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+    });
+
+    const skillBadge = el("mgActiveSkillBadge");
+    if (skillBadge) {
+      const skills = getSkillsApi();
+      if (skills && activeTab === "question" && currentCtx.question) {
+        const subj = skills.detectSubjectSkill(currentCtx.question, currentCtx.topic);
+        skillBadge.textContent = `${subj.icon} ${subj.label}`;
+        skillBadge.title = `סקיל קליני פעיל: ${subj.label}`;
+        skillBadge.classList.remove("hidden");
+      } else {
+        skillBadge.classList.add("hidden");
+      }
+    }
+  }
+
+  function setMode(modeId) {
+    if (!["fast", "deep", "pivot", "en"].includes(modeId)) return;
+    settings.mode = modeId;
+    saveSettings();
+    renderModeBar();
+  }
+
+  function renderContextBar() {
+    const bar = el("medgemmaContextBar");
+    const qChip = el("mgToggleQuestion");
+    const imgChip = el("mgToggleImage");
+    const hintChip = el("mgToggleHint");
+    const commChip = el("mgToggleCommunity");
+
+    const hasQ = Boolean(currentCtx.question) && activeTab === "question";
+    const hasImg = hasQ && Array.isArray(currentCtx.imageUrls) && currentCtx.imageUrls.length > 0;
+    const hasComm =
+      hasQ &&
+      ((Array.isArray(currentCtx.communityNotes) && currentCtx.communityNotes.length > 0) ||
+        Boolean(currentCtx.appealNote));
+
+    if (bar) bar.classList.toggle("hidden", activeTab === "general");
+    if (qChip) {
+      qChip.disabled = !hasQ;
+      qChip.classList.toggle("active", hasQ && toggles.includeQuestion);
+    }
+    if (imgChip) {
+      imgChip.classList.toggle("hidden", !hasImg);
+      imgChip.classList.toggle("active", hasImg && toggles.includeImage);
+    }
+    if (hintChip) {
+      hintChip.disabled = !hasQ;
+      hintChip.classList.toggle("active", hasQ && toggles.hintMode);
+    }
+    if (commChip) {
+      commChip.classList.toggle("hidden", !hasComm);
+      commChip.classList.toggle("active", hasComm && toggles.includeCommunity);
+    }
+  }
+
+  function renderQuickPrompts() {
+    const container = el("medgemmaQuickPrompts");
+    if (!container) return;
+    container.innerHTML = "";
+
+    let prompts = [];
+    if (activeTab === "general" || !currentCtx.question) {
+      prompts = [
+        { label: "🧠 סכם לי נושא מרכזי", text: "תן לי סיכום קליני ממוקד למבחן על:" },
+        { label: "⚖️ השוואה בין אבחנות", text: "עזור לי להבדיל במבחן בין..." },
+      ];
+    } else if (!currentCtx.isRevealed || toggles.hintMode) {
+      prompts = [
+        { label: "💡 תן לי רמז עדין", text: "תן לי רמז קליני עדין בלי לחשוף את התשובה." },
+        { label: "🔎 פרק את המקרה", text: "פרק לי את הממצאים החשובים בשאלה (בלי לגלות את התשובה)." },
+      ];
+      if (currentCtx.imageUrls?.length > 0) {
+        prompts.push({ label: "🖼️ פענח את התמונה", text: "עזור לי לפענח מה רואים בתמונה הקלינית (בלי ספוילר)." });
+      }
+    } else {
+      prompts = [
+        { label: "✨ הסבר מלא + שלילת מסיחים", text: "תן לי הסבר מלא על השאלה ושלול כל אחד מהמסיחים." },
+        { label: "🧠 פנינה לזיכרון", text: "תן לי פנינה קלינית או טריק זיכרון לשאלה הזו." },
+        { label: "📋 טבלת אבחנה מבדלת", text: "בנה טבלת אבחנה מבדלת קצרה בין האפשרויות בשאלה." },
+      ];
+      if (currentCtx.selectedIndex !== null && currentCtx.selectedIndex !== currentCtx.question.answer) {
+        prompts.unshift({
+          label: "⚖️ למה לא מה שבחרתי?",
+          text: "הסבר לי במיוחד למה האפשרות שבחרתי שגויה ואיך לא ליפול בזה שוב.",
+        });
+      }
+    }
+
+    prompts.forEach((p) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mg-quick-chip";
+      btn.textContent = p.label;
+      btn.onclick = () => {
+        if (activeTab === "general") {
+          const input = el("medgemmaInput");
+          if (input) {
+            input.value = `${p.text} `;
+            input.focus();
+          }
+          return;
+        }
+        sendMessage(p.text);
+      };
+      container.appendChild(btn);
+    });
+  }
+
+  function buildThoughtHtml(m) {
+    const hasThink = Boolean(m.thinking && String(m.thinking).trim());
+    const hasDraft = Boolean(m.englishDraft && String(m.englishDraft).trim());
+    if (!hasThink && !hasDraft) return "";
+
+    const blocks = [];
+    if (hasThink) {
+      const label = m.streaming && !m.content ? "🧠 חושב קלינית (אנגלית)..." : "🧠 תהליך חשיבה קלינית (אנגלית)";
+      blocks.push(
+        `<details class="mg-thought"${m.streaming && !m.content ? " open" : ""}>` +
+          `<summary>${escapeHtml(label)}</summary>` +
+          `<div class="mg-thought-body" dir="ltr">${escapeHtml(m.thinking).replace(/\n/g, "<br>")}</div>` +
+        `</details>`
+      );
+    }
+    if (hasDraft) {
+      blocks.push(
+        `<details class="mg-thought mg-thought-draft">` +
+          `<summary>🇬🇧 טיוטת הפתרון באנגלית (שלב 1)</summary>` +
+          `<div class="mg-thought-body" dir="ltr">${renderSafeMarkdown(m.englishDraft)}</div>` +
+        `</details>`
+      );
+    }
+    return blocks.join("");
+  }
+
+  function buildMetaLine(meta) {
+    if (!meta) return "";
+    const parts = [];
+    if (meta.modeLabel) parts.push(meta.modeLabel);
+    if (meta.skillLabel) parts.push(meta.skillLabel);
+    if (meta.ttftMs > 0) parts.push(`תגובה ראשונה ${(meta.ttftMs / 1000).toFixed(1)}s`);
+    if (meta.totalMs > 0) parts.push(`סה"כ ${(meta.totalMs / 1000).toFixed(1)}s`);
+    if (meta.tokPerSec > 0) parts.push(`${meta.tokPerSec} tok/s`);
+    return parts.join(" · ");
+  }
+
+  function renderMessages() {
+    const list = el("medgemmaMessages");
+    if (!list) return;
+
+    if (connectionState.status === "offline") {
+      const localStartBtn = isLocalHostOrigin()
+        ? `<button type="button" class="mg-btn-primary" id="mgStartOllamaBtn">🚀 הפעל את Ollama</button>`
+        : "";
+      list.innerHTML = `
+        <div class="mg-offline-card">
+          <div class="mg-offline-title">ד"ר גמה המקומי לא מחובר כרגע 🩺</div>
+          <p class="mg-offline-desc">
+            האתר ממשיך לעבוד כרגיל. ${
+              isLocalHostOrigin()
+                ? "אפשר להפעיל את שרת Ollama ישירות מכאן בלחיצה אחת:"
+                : "כדי להפעיל את הצ'אט במחשב שלך, ודא ש-Ollama רץ עם המודל <code>medgemma2-mikbatz2</code>."
+            }
+          </p>
+          <div class="mg-offline-actions">
+            ${localStartBtn}
+            <button type="button" class="mg-btn-secondary" id="mgRetryConnBtn">🔄 בדוק חיבור שוב</button>
+          </div>
+        </div>
+      `;
+      const startBtn = el("mgStartOllamaBtn");
+      if (startBtn) startBtn.onclick = () => startOllama();
+      const retryBtn = el("mgRetryConnBtn");
+      if (retryBtn) retryBtn.onclick = () => checkConnection();
+      return;
+    }
+
+    const threadKey = getActiveThreadKey();
+    const msgs = getThreadMessages(threadKey);
+    list.innerHTML = "";
+
+    if (msgs.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "mg-empty-state";
+      const qTitle =
+        activeTab === "question" && currentCtx.question
+          ? `שאלה ${currentCtx.question.num || currentCtx.question.id} (${currentCtx.question.subject || ""})`
+          : "שיחה כללית על חומר מקבץ 2";
+      empty.innerHTML = `
+        <div class="mg-empty-title">שלום! אני ד"ר גמה ✨</div>
+        <div class="mg-empty-sub">${escapeHtml(qTitle)}</div>
+        <div class="mg-empty-hint">אפשר לבחור פעולה מהירה למטה או לשאול כל שאלה.</div>
+      `;
+      list.appendChild(empty);
+      return;
+    }
+
+    msgs.forEach((m) => {
+      const bubble = document.createElement("div");
+      bubble.className = `mg-msg is-${m.role}`;
+      if (m.role === "assistant") {
+        const thoughtWrap = document.createElement("div");
+        thoughtWrap.className = "mg-thought-wrap";
+        thoughtWrap.innerHTML = buildThoughtHtml(m);
+        bubble.appendChild(thoughtWrap);
+
+        if (m.statusText && m.streaming && !m.content) {
+          const stEl = document.createElement("div");
+          stEl.className = "mg-stream-status";
+          stEl.textContent = m.statusText;
+          bubble.appendChild(stEl);
+        }
+
+        const contentEl = document.createElement("div");
+        contentEl.className = "mg-msg-body";
+        if (m.outputLang === "en") contentEl.setAttribute("dir", "ltr");
+        contentEl.innerHTML = m.content
+          ? renderSafeMarkdown(m.content)
+          : `<span class="mg-thinking"><span></span><span></span><span></span></span>`;
+        bubble.appendChild(contentEl);
+
+        if (m.meta && !m.streaming) {
+          const metaStr = buildMetaLine(m.meta);
+          if (metaStr) {
+            const metaEl = document.createElement("div");
+            metaEl.className = "mg-msg-meta";
+            metaEl.textContent = metaStr;
+            bubble.appendChild(metaEl);
+          }
+        }
+
+        if (m.content && activeTab === "question" && currentCtx.question?.id && !m.streaming) {
+          const actions = document.createElement("div");
+          actions.className = "mg-msg-actions";
+          const saveBtn = document.createElement("button");
+          saveBtn.type = "button";
+          saveBtn.className = "mg-save-note-btn";
+          saveBtn.textContent = "📌 שמור להערה שלי";
+          saveBtn.onclick = () => {
+            if (typeof callbacks.onSaveToNote === "function") {
+              callbacks.onSaveToNote(m.content, currentCtx.question.id);
+              saveBtn.textContent = "✓ נשמר להערה";
+              saveBtn.disabled = true;
+              setTransientMood("happy", 2000);
+            }
+          };
+          actions.appendChild(saveBtn);
+          bubble.appendChild(actions);
+        }
+      } else {
+        bubble.textContent = m.content;
+      }
+      list.appendChild(bubble);
+    });
+
+    list.scrollTop = list.scrollHeight;
+  }
+
+  function updateComposerUI() {
+    const sendBtn = el("medgemmaSendBtn");
+    const stopBtn = el("medgemmaStopBtn");
+    const input = el("medgemmaInput");
+    if (sendBtn) sendBtn.classList.toggle("hidden", isStreaming);
+    if (stopBtn) stopBtn.classList.toggle("hidden", !isStreaming);
+    if (input) input.disabled = isStreaming;
+  }
+
+  async function sendMessage(rawText) {
+    const text = String(rawText ?? el("medgemmaInput")?.value ?? "").trim();
+    if (!text || isStreaming || !available) return;
+
+    if (el("medgemmaInput")) {
+      el("medgemmaInput").value = "";
+    }
+
+    if (connectionState.status !== "connected") {
+      const ok = await checkConnection();
+      if (!ok) return;
+    }
+
+    const threadKey = getActiveThreadKey();
+    const priorMsgs = getThreadMessages(threadKey).map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+
+    pushThreadMessage(threadKey, "user", text);
+
+    // Prepare context prompt + optional clinical image
+    const includeQ = activeTab === "question" && toggles.includeQuestion;
+    const isHint = activeTab === "question" && toggles.hintMode;
+    const contextText = buildQuestionContextPrompt({
+      ...currentCtx,
+      includeQuestion: includeQ,
+      includeCommunity: activeTab === "question" && toggles.includeCommunity,
+      hintMode: isHint,
+    });
+
+    let imagesPayload = [];
+    if (
+      includeQ &&
+      toggles.includeImage &&
+      Array.isArray(currentCtx.imageUrls) &&
+      currentCtx.imageUrls.length > 0
+    ) {
+      const b64 = await imageSrcToBase64(currentCtx.imageUrls[0]);
+      if (b64) imagesPayload = [b64];
+    }
+
+    const skills = getSkillsApi();
+    const modeCfg = skills
+      ? skills.getModeConfig(settings.mode)
+      : { id: "fast", label: "קל", icon: "⚡", think: false, twoStage: false, outputLang: "he" };
+    const isGeneral = activeTab === "general" || !includeQ;
+    const subjectSkill = skills
+      ? skills.detectSubjectSkill(
+          includeQ ? currentCtx.question : null,
+          includeQ ? currentCtx.topic : "",
+          text
+        )
+      : { id: "general", label: "מקבץ 2", icon: "📚", prompt: "" };
+    const taskSkill = skills
+      ? skills.detectTaskSkill({
+          isGeneral,
+          hintMode: isHint,
+          isRevealed: Boolean(currentCtx.isRevealed),
+          hasImage: imagesPayload.length > 0,
+          userText: text,
+          isFollowUp: priorMsgs.length > 0,
+        })
+      : { id: "explain", label: "הסבר", numPredict: 900, prompt: "" };
+
+    const pass1OutputLang = modeCfg.twoStage ? "en" : modeCfg.outputLang;
+    const unifiedSystemPrompt = skills
+      ? skills.buildUnifiedSystemPrompt({
+          subjectSkill,
+          taskSkill,
+          outputLang: pass1OutputLang,
+          thinkEnabled: modeCfg.think,
+          questionContext: contextText,
+          isGeneral,
+        })
+      : `הקשר נוכחי:\n${contextText}`;
+
+    const apiMessages = [
+      { role: "system", content: unifiedSystemPrompt },
+      ...priorMsgs.slice(-6),
+      imagesPayload.length > 0 ? { role: "user", content: text, images: imagesPayload } : { role: "user", content: text },
+    ];
+
+    // Add placeholder assistant message in DOM/memory
+    const assistantMsg = {
+      id: `stream_${Date.now()}`,
+      role: "assistant",
+      content: "",
+      thinking: "",
+      englishDraft: "",
+      outputLang: modeCfg.outputLang,
+      statusText: modeCfg.twoStage
+        ? "🎯 שלב 1/2: מנתח ופותר קלינית באנגלית..."
+        : modeCfg.think
+          ? "🧠 חושב קלינית באנגלית..."
+          : "",
+      streaming: true,
+      ts: Date.now(),
+    };
+    if (!historyMap[threadKey]) {
+      historyMap[threadKey] = { updatedAt: Date.now(), messages: [] };
+    }
+    historyMap[threadKey].messages.push(assistantMsg);
+    isStreaming = true;
+    streamIsThinking = true;
+    activeAbortController = new AbortController();
+    updateComposerUI();
+    renderMascotUI();
+    renderMessages();
+
+    const startedAt = Date.now();
+    let firstVisibleAt = 0;
+    let totalEvalCount = 0;
+    let totalEvalNs = 0;
+    let completedCleanly = false;
+
+    const updateLiveBubble = () => {
+      const list = el("medgemmaMessages");
+      const lastBubble = list?.querySelector(".mg-msg.is-assistant:last-child");
+      if (!lastBubble) return;
+      const thoughtWrap = lastBubble.querySelector(".mg-thought-wrap");
+      if (thoughtWrap) {
+        const nextHtml = buildThoughtHtml(assistantMsg);
+        if (nextHtml) thoughtWrap.innerHTML = nextHtml;
+      }
+      const stEl = lastBubble.querySelector(".mg-stream-status");
+      if (stEl) {
+        if (assistantMsg.content || !assistantMsg.statusText) {
+          stEl.remove();
+        } else {
+          stEl.textContent = assistantMsg.statusText;
+        }
+      }
+      const bodyEl = lastBubble.querySelector(".mg-msg-body");
+      if (bodyEl && assistantMsg.content) {
+        bodyEl.innerHTML = renderSafeMarkdown(assistantMsg.content);
+      }
+      list.scrollTop = list.scrollHeight;
+    };
+
+    try {
+      if (modeCfg.twoStage && skills) {
+        // Stage 1: Highest-accuracy English clinical solution
+        let englishDraft = "";
+        await streamChatRequest(
+          {
+            model: settings.model || DEFAULT_MODEL,
+            messages: apiMessages,
+            stream: true,
+            think: modeCfg.think,
+            keep_alive: KEEP_ALIVE,
+            options: { num_predict: taskSkill.numPredict || 900 },
+          },
+          {
+            onThinking: (chunk) => {
+              if (!streamIsThinking) {
+                streamIsThinking = true;
+                renderMascotUI();
+              }
+              assistantMsg.thinking += chunk;
+              updateLiveBubble();
+            },
+            onToken: (token) => {
+              if (streamIsThinking) {
+                streamIsThinking = false;
+                renderMascotUI();
+              }
+              englishDraft += token;
+              assistantMsg.englishDraft = englishDraft;
+              assistantMsg.statusText = "🎯 שלב 1/2: משלים פתרון קליני באנגלית...";
+              updateLiveBubble();
+            },
+            onMeta: (m) => {
+              totalEvalCount += m.evalCount || 0;
+              totalEvalNs += m.evalDurationNs || 0;
+            },
+          },
+          activeAbortController.signal
+        );
+
+        // Stage 2: Fast medical Hebrew translation/adaptation (streaming directly to user)
+        assistantMsg.statusText = "🔄 שלב 2/2: מתרגם לעברית רפואית טבעית...";
+        updateLiveBubble();
+
+        const transMessages = skills.buildTranslationMessages(englishDraft, { hintMode: isHint });
+        await streamChatRequest(
+          {
+            model: settings.model || DEFAULT_MODEL,
+            messages: transMessages,
+            stream: true,
+            think: false,
+            keep_alive: KEEP_ALIVE,
+            options: { num_predict: Math.round((taskSkill.numPredict || 900) * 1.45) },
+          },
+          {
+            onToken: (token) => {
+              if (!firstVisibleAt) firstVisibleAt = Date.now();
+              if (streamIsThinking) {
+                streamIsThinking = false;
+                renderMascotUI();
+              }
+              assistantMsg.content += token;
+              updateLiveBubble();
+            },
+            onMeta: (m) => {
+              totalEvalCount += m.evalCount || 0;
+              totalEvalNs += m.evalDurationNs || 0;
+            },
+          },
+          activeAbortController.signal
+        );
+      } else {
+        // Single-pass: Fast (קל), Deep (בינוני), or Direct English (אנגלית)
+        const tokenBudget = modeCfg.think
+          ? (taskSkill.numPredict || 900) + 550
+          : taskSkill.numPredict || 900;
+        await streamChatRequest(
+          {
+            model: settings.model || DEFAULT_MODEL,
+            messages: apiMessages,
+            stream: true,
+            think: modeCfg.think,
+            keep_alive: KEEP_ALIVE,
+            options: { num_predict: tokenBudget },
+          },
+          {
+            onThinking: (chunk) => {
+              if (!streamIsThinking) {
+                streamIsThinking = true;
+                renderMascotUI();
+              }
+              assistantMsg.thinking += chunk;
+              updateLiveBubble();
+            },
+            onToken: (token) => {
+              if (!firstVisibleAt) firstVisibleAt = Date.now();
+              if (streamIsThinking) {
+                streamIsThinking = false;
+                renderMascotUI();
+              }
+              assistantMsg.content += token;
+              updateLiveBubble();
+            },
+            onMeta: (m) => {
+              totalEvalCount += m.evalCount || 0;
+              totalEvalNs += m.evalDurationNs || 0;
+            },
+          },
+          activeAbortController.signal
+        );
+      }
+
+      const totalMs = Date.now() - startedAt;
+      const tokPerSec = totalEvalNs > 0 ? Math.round((totalEvalCount / (totalEvalNs / 1e9)) * 10) / 10 : 0;
+      assistantMsg.meta = {
+        modeLabel: `${modeCfg.icon} ${modeCfg.label}`,
+        skillLabel: `${subjectSkill.icon} ${subjectSkill.label}`,
+        ttftMs: firstVisibleAt ? firstVisibleAt - startedAt : totalMs,
+        totalMs,
+        tokPerSec,
+      };
+      completedCleanly = true;
+    } catch (err) {
+      if (err?.name === "AbortError") {
+        if (!assistantMsg.content) assistantMsg.content = "_התשובה נעצרה._";
+      } else {
+        assistantMsg.content = `⚠️ שגיאה בתקשורת עם Ollama: ${err?.message || "לא ידוע"}`;
+      }
+    } finally {
+      delete assistantMsg.streaming;
+      delete assistantMsg.statusText;
+      isStreaming = false;
+      streamIsThinking = false;
+      activeAbortController = null;
+      saveHistory();
+      updateComposerUI();
+      renderMessages();
+      if (completedCleanly && assistantMsg.content) {
+        setTransientMood("happy", 2500);
+      } else {
+        renderMascotUI();
+      }
+    }
+  }
+
+  function stopStreaming() {
+    if (activeAbortController) {
+      activeAbortController.abort();
+    }
+  }
+
+  // ---------------- Public Control API ----------------
+
+  function syncAvailabilityUI() {
+    const fab = el("medgemmaFab");
+    const flagBtn = el("btnFlagAiTutor");
+    if (fab) fab.classList.toggle("hidden", !available);
+    if (flagBtn) flagBtn.classList.toggle("hidden", !available);
+    if (available) {
+      preloadMascotSprites();
+    } else {
+      hideMiniBubble();
+      if (drawerOpen) {
+        close();
+      }
+    }
+  }
+
+  function setAvailable(flag) {
+    available = Boolean(flag);
+    syncAvailabilityUI();
+  }
+
+  function open() {
+    if (!available) return;
+    drawerOpen = true;
+    hideMiniBubble();
+    const drawer = el("medgemmaDrawer");
+    if (drawer) {
+      drawer.classList.remove("hidden");
+      drawer.setAttribute("aria-hidden", "false");
+    }
+    if (typeof document !== "undefined") {
+      document.body.classList.add("medgemma-open");
+    }
+    renderModeBar();
+    renderContextBar();
+    renderQuickPrompts();
+    renderMessages();
+    if (connectionState.status === "unknown") {
+      checkConnection();
+    } else if (!isStreaming && connectionState.status === "connected") {
+      setTransientMood("talking", 1800);
+    } else {
+      renderMascotUI();
+    }
+    setTimeout(() => el("medgemmaInput")?.focus(), 80);
+    callbacks.onStateChange?.();
+  }
+
+  function close() {
+    drawerOpen = false;
+    const drawer = el("medgemmaDrawer");
+    if (drawer) {
+      drawer.classList.add("hidden");
+      drawer.setAttribute("aria-hidden", "true");
+    }
+    if (typeof document !== "undefined") {
+      document.body.classList.remove("medgemma-open");
+    }
+    renderMascotUI();
+    callbacks.onStateChange?.();
+  }
+
+  function toggle() {
+    if (drawerOpen) close();
+    else open();
+  }
+
+  function setQuestionContext(ctx = {}) {
+    const prevId = currentCtx.question?.id || null;
+    const prevRevealed = Boolean(currentCtx.isRevealed);
+    const nextId = ctx?.question?.id || null;
+    currentCtx = {
+      question: ctx.question || null,
+      topic: ctx.topic || "",
+      selectedIndex: Number.isInteger(ctx.selectedIndex) ? ctx.selectedIndex : null,
+      isRevealed: Boolean(ctx.isRevealed),
+      communityNotes: Array.isArray(ctx.communityNotes) ? ctx.communityNotes : [],
+      appealNote: ctx.appealNote || "",
+      imageUrls: Array.isArray(ctx.imageUrls) ? ctx.imageUrls : [],
+    };
+
+    // Auto-update hintMode when moving to a new question or when answer is revealed
+    if (prevId !== nextId) {
+      toggles.hintMode = !currentCtx.isRevealed;
+      toggles.includeImage = currentCtx.imageUrls.length > 0;
+    } else if (currentCtx.isRevealed && toggles.hintMode) {
+      toggles.hintMode = false;
+    }
+
+    // React as mascot when student just revealed an answer on the current question
+    if (prevId && prevId === nextId && !prevRevealed && currentCtx.isRevealed) {
+      const hasIndices =
+        Number.isInteger(currentCtx.selectedIndex) &&
+        Number.isInteger(currentCtx.question?.answer);
+      if (hasIndices) {
+        if (currentCtx.selectedIndex === currentCtx.question.answer) {
+          setTransientMood("happy", 2500, !drawerOpen ? "כל הכבוד! 🩺✨" : "");
+        } else if (!drawerOpen) {
+          setTransientMood("thinking", 3000, "רוצה רמז או הסבר?");
+        }
+      }
+    }
+
+    if (drawerOpen) {
+      renderContextBar();
+      renderQuickPrompts();
+      renderMessages();
+    }
+  }
+
+  function init(opts = {}) {
+    if (initialized) return;
+    initialized = true;
+    callbacks = {
+      onSaveToNote: opts.onSaveToNote || null,
+      onStateChange: opts.onStateChange || null,
+    };
+
+    loadSettings();
+    loadHistory();
+
+    el("medgemmaFab")?.addEventListener("click", () => toggle());
+    el("medgemmaFab")?.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      if (connectionState.status === "offline") {
+        showMiniBubble("Zzz... Ollama כבוי", 2500);
+        return;
+      }
+      setTransientMood("happy", 2500, "מיאו! בהצלחה במבחן 🐾");
+    });
+    el("medgemmaCloseBtn")?.addEventListener("click", () => close());
+    el("medgemmaStopBtn")?.addEventListener("click", () => stopStreaming());
+    el("medgemmaSendBtn")?.addEventListener("click", () => sendMessage());
+
+    el("medgemmaClearBtn")?.addEventListener("click", () => {
+      const key = getActiveThreadKey();
+      delete historyMap[key];
+      saveHistory();
+      renderMessages();
+    });
+
+    el("medgemmaSettingsToggle")?.addEventListener("click", () => {
+      const panel = el("medgemmaSettingsPanel");
+      panel?.classList.toggle("hidden");
+    });
+
+    el("medgemmaDirectUrlInput")?.addEventListener("change", (e) => {
+      settings.directUrl = String(e.target.value || DEFAULT_DIRECT_URL).replace(/\/+$/, "");
+      saveSettings();
+      checkConnection();
+    });
+
+    el("medgemmaModelSelect")?.addEventListener("change", (e) => {
+      settings.model = String(e.target.value || DEFAULT_MODEL);
+      saveSettings();
+    });
+
+    el("medgemmaCheckConnBtn")?.addEventListener("click", () => checkConnection());
+    el("medgemmaUnloadBtn")?.addEventListener("click", async () => {
+      const btn = el("medgemmaUnloadBtn");
+      if (btn) btn.textContent = "⏳ פורק...";
+      await unloadModel();
+      setTransientMood("sleeping", 3500, "Zzz... נחה קצת");
+      if (btn) {
+        btn.textContent = "✓ פורק מהזיכרון";
+        setTimeout(() => {
+          btn.textContent = "💤 פרוק מודל מהזיכרון";
+        }, 2000);
+      }
+    });
+    const stopSrvBtn = el("medgemmaStopServerBtn");
+    if (stopSrvBtn) {
+      stopSrvBtn.classList.toggle("hidden", !isLocalHostOrigin());
+      stopSrvBtn.addEventListener("click", () => stopOllama());
+    }
+
+    el("mgTabQuestion")?.addEventListener("click", () => {
+      activeTab = "question";
+      el("mgTabQuestion")?.classList.add("active");
+      el("mgTabGeneral")?.classList.remove("active");
+      renderModeBar();
+      renderContextBar();
+      renderQuickPrompts();
+      renderMessages();
+    });
+
+    el("mgTabGeneral")?.addEventListener("click", () => {
+      activeTab = "general";
+      el("mgTabGeneral")?.classList.add("active");
+      el("mgTabQuestion")?.classList.remove("active");
+      renderModeBar();
+      renderContextBar();
+      renderQuickPrompts();
+      renderMessages();
+    });
+
+    el("mgModeFast")?.addEventListener("click", () => setMode("fast"));
+    el("mgModeDeep")?.addEventListener("click", () => setMode("deep"));
+    el("mgModePivot")?.addEventListener("click", () => setMode("pivot"));
+    el("mgModeEn")?.addEventListener("click", () => setMode("en"));
+
+    el("mgToggleQuestion")?.addEventListener("click", () => {
+      toggles.includeQuestion = !toggles.includeQuestion;
+      renderContextBar();
+    });
+    el("mgToggleImage")?.addEventListener("click", () => {
+      toggles.includeImage = !toggles.includeImage;
+      renderContextBar();
+    });
+    el("mgToggleHint")?.addEventListener("click", () => {
+      toggles.hintMode = !toggles.hintMode;
+      renderContextBar();
+      renderQuickPrompts();
+    });
+    el("mgToggleCommunity")?.addEventListener("click", () => {
+      toggles.includeCommunity = !toggles.includeCommunity;
+      renderContextBar();
+    });
+
+    const input = el("medgemmaInput");
+    if (input) {
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          sendMessage();
+        }
+      });
+    }
+
+    const urlInput = el("medgemmaDirectUrlInput");
+    if (urlInput) urlInput.value = settings.directUrl;
+
+    syncAvailabilityUI();
+    renderStatusUI();
+    renderModeBar();
+  }
+
+  const api = {
+    init,
+    open,
+    close,
+    toggle,
+    isOpen: () => drawerOpen,
+    isAvailable: () => available,
+    setAvailable,
+    setMode,
+    getMode: () => settings.mode,
+    setQuestionContext,
+    checkConnection,
+    sendMessage,
+    stopStreaming,
+    setTransientMood,
+    MASCOT_SPRITES,
+    resolveMascotMood,
+    // Pure helpers
+    escapeHtml,
+    wrapEnglishBdi,
+    renderSafeMarkdown,
+    buildQuestionContextPrompt,
+    buildThoughtHtml,
+    buildMetaLine,
+    pruneHistoryMap,
+  };
+
+  if (typeof window !== "undefined") {
+    window.MikbatzMedGemmaChat = api;
+  }
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+})();
