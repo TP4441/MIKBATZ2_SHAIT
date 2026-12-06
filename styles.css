@@ -8168,6 +8168,30 @@ html:has(.recall-dialog[open]) {
   gap: 0;
 }
 
+/* Collapsible "years / moed" filter row (practice, drill & flashcard) */
+.filter-row-years .filter-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  width: 100%;
+  padding-top: 0;
+}
+
+.filter-row-years .topic-fold-btn {
+  padding-inline-start: 4px;
+}
+
+.years-filter-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.filter-row-years.is-collapsed {
+  gap: 0;
+}
+
 .topic-filter-head {
   display: flex;
   align-items: center;

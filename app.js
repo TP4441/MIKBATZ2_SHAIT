@@ -8,6 +8,7 @@
   const SIM_CONTINUOUS_VIEW_KEY = "med_exam_sim_continuous_v1";
   const PRACTICE_CONTINUOUS_VIEW_KEY = "med_exam_practice_continuous_v1";
   const PRACTICE_CONTINUOUS_PAGE_SIZE = 20;
+  const YEARS_FOLD_PREF_KEY = "med_exam_years_fold_pref_v1";
   const IDENTITY_KEY = "med_exam_user_identity_v1";
   const DEVICE_ID_KEY = "med_exam_device_id_v1";
   const ONBOARDING_SEEN_KEY = "med_exam_cluster2_onboarding_v1_seen";
@@ -327,6 +328,7 @@
     : { topicById: new Map(), subjectByTopic: new Map(), topicsBySubject: new Map(), allTopics: [], questionIdsByTopic: new Map(), coverage: { classifiedCount: 0, totalCount: QUESTIONS.length, ratio: 0, exams: [] } };
   let topicsFoldPreference = null; // null = auto (expanded when subject selected), true = folded, false = expanded
   let topicSearchTerm = "";
+  let yearsFoldPreference = null; // null = auto (folded unless years are selected), true = folded, false = expanded
   let recallView = null;
 
   // State
@@ -5011,28 +5013,7 @@
     if (examFilterRow) {
       examFilterRow.classList.toggle("hidden", activeFilters.source === "practice");
     }
-
-    const examWrap = el("examChips");
-    examWrap.innerHTML = "";
-    EXAMS.forEach((ex) => {
-      const isPractice = Boolean(ex.isPractice || ex.name === PRACTICE_EXAM_NAME);
-      if (activeFilters.source === "exams" && isPractice) return;
-      if (activeFilters.source === "practice" && !isPractice) return;
-      const count = isDrill ? (drillExamCounts.get(ex.name) || 0) : ex.expectedCount;
-      const isSelected = activeFilters.exams.has(ex.name);
-      const btn = document.createElement("button");
-      btn.className = "chip" + (isPractice ? " chip-practice" : "") + (isSelected ? " active" : "") + (isDrill && count === 0 && !isSelected ? " chip-empty" : "");
-      btn.textContent = `${isPractice ? "🎯 " : ""}${ex.name} (${count})`;
-      btn.onclick = () => {
-        hasUserInteractedWithNav = true;
-        if (activeFilters.exams.has(ex.name)) activeFilters.exams.delete(ex.name);
-        else activeFilters.exams.add(ex.name);
-        renderFilterChips();
-        applyFilters();
-        persistStudySession();
-      };
-      examWrap.appendChild(btn);
-    });
+    renderYearsFilterBody();
 
     const subjWrap = el("subjectChips");
     subjWrap.innerHTML = "";
@@ -5085,6 +5066,124 @@
     for (const t of Array.from(activeFilters.topics)) {
       if (!allowed.has(t)) activeFilters.topics.delete(t);
     }
+  }
+
+  // ===== Collapsible "שנה / מועד" (years) filter row =====
+  function loadYearsFoldPref() {
+    try {
+      const raw = localStorage.getItem(YEARS_FOLD_PREF_KEY);
+      if (raw === "1") return true;
+      if (raw === "0") return false;
+    } catch {}
+    return null;
+  }
+
+  function saveYearsFoldPref(folded) {
+    try {
+      if (folded === null || folded === undefined) localStorage.removeItem(YEARS_FOLD_PREF_KEY);
+      else localStorage.setItem(YEARS_FOLD_PREF_KEY, folded ? "1" : "0");
+    } catch {}
+  }
+
+  function isYearsRowVisible() {
+    const row = el("examFilterRow");
+    return Boolean(row) && !row.classList.contains("hidden");
+  }
+
+  function getVisibleExamEntries() {
+    const activeFilters = getActiveFilters();
+    return EXAMS.filter((ex) => {
+      const isPractice = Boolean(ex.isPractice || ex.name === PRACTICE_EXAM_NAME);
+      if (activeFilters.source === "exams" && isPractice) return false;
+      if (activeFilters.source === "practice" && !isPractice) return false;
+      return true;
+    });
+  }
+
+  function renderYearsFilterBody() {
+    const row = el("examFilterRow");
+    const wrap = el("examChips");
+    if (!row || !wrap) return;
+    const bodyEl = el("yearsFilterBody");
+    const foldBtn = el("btnToggleYearsFold");
+    const countBadge = el("yearsFoldCount");
+    const quickLinks = el("yearsQuickLinks");
+
+    const activeFilters = getActiveFilters();
+    const isDrill = currentMode === "drill";
+    const visibleExams = getVisibleExamEntries();
+    const selectedNames = visibleExams
+      .filter((ex) => activeFilters.exams.has(ex.name))
+      .map((ex) => ex.name);
+
+    let drillExamCounts = null;
+    if (isDrill) {
+      drillExamCounts = new Map();
+      for (const q of getDrillQuestions()) {
+        drillExamCounts.set(q.exam, (drillExamCounts.get(q.exam) || 0) + 1);
+      }
+    }
+
+    const isExpanded =
+      yearsFoldPreference !== null
+        ? !yearsFoldPreference
+        : selectedNames.length > 0;
+
+    row.classList.toggle("is-collapsed", !isExpanded);
+    if (foldBtn) {
+      foldBtn.setAttribute("aria-expanded", String(isExpanded));
+      foldBtn.title = isExpanded ? "צמצם שנים" : "הרחב שנים";
+    }
+    if (countBadge) {
+      countBadge.textContent =
+        selectedNames.length > 0
+          ? `${selectedNames.length} נבחרו · ${visibleExams.length}`
+          : `${visibleExams.length}`;
+      countBadge.classList.toggle("has-selection", selectedNames.length > 0);
+    }
+    if (bodyEl) bodyEl.classList.toggle("hidden", !isExpanded);
+    if (quickLinks) quickLinks.classList.toggle("hidden", !isExpanded);
+
+    wrap.innerHTML = "";
+    if (!isExpanded) return;
+
+    visibleExams.forEach((ex) => {
+      const isPractice = Boolean(ex.isPractice || ex.name === PRACTICE_EXAM_NAME);
+      const count = isDrill ? (drillExamCounts.get(ex.name) || 0) : ex.expectedCount;
+      const isSelected = activeFilters.exams.has(ex.name);
+      const btn = document.createElement("button");
+      btn.className = "chip" + (isPractice ? " chip-practice" : "") + (isSelected ? " active" : "") + (isDrill && count === 0 && !isSelected ? " chip-empty" : "");
+      btn.textContent = `${isPractice ? "🎯 " : ""}${ex.name} (${count})`;
+      btn.onclick = () => {
+        hasUserInteractedWithNav = true;
+        if (activeFilters.exams.has(ex.name)) activeFilters.exams.delete(ex.name);
+        else activeFilters.exams.add(ex.name);
+        renderFilterChips();
+        applyFilters();
+        persistStudySession();
+      };
+      wrap.appendChild(btn);
+    });
+  }
+
+  function toggleYearsFold() {
+    const activeFilters = getActiveFilters();
+    const currentlyExpanded =
+      yearsFoldPreference !== null
+        ? !yearsFoldPreference
+        : getVisibleExamEntries().some((ex) => activeFilters.exams.has(ex.name));
+    yearsFoldPreference = currentlyExpanded;
+    saveYearsFoldPref(yearsFoldPreference);
+    renderYearsFilterBody();
+    persistStudySession();
+  }
+
+  function ensureYearsRowVisibleAfterChange() {
+    if (isYearsRowVisible()) return;
+    const row = el("examFilterRow");
+    if (!row) return;
+    row.classList.remove("hidden");
+    renderYearsFilterBody();
   }
 
   function renderTopicFilterRow() {
@@ -11784,6 +11883,7 @@
       applyFilters();
       persistStudySession();
     };
+    el("btnToggleYearsFold")?.addEventListener("click", toggleYearsFold);
     el("btnAllSubjects").onclick = () => {
       hasUserInteractedWithNav = true;
       getActiveFilters().subjects = new Set(getUniqueSubjects());

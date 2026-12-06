@@ -338,16 +338,24 @@
           </button>
         </div>
 
-        <div class="filter-row" id="examFilterRow">
+        <div class="filter-row filter-row-years hidden is-collapsed" id="examFilterRow">
           <div class="filter-label">
-            <span>📅 שנה / מועד</span>
-            <div class="filter-mini-links">
+            <button type="button" class="topic-fold-btn" id="btnToggleYearsFold" aria-expanded="false" aria-controls="yearsFilterBody" title="צמצם שנים">
+              <svg class="ui-ico topic-fold-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+              <span>📅 שנה / מועד</span>
+              <span class="topic-fold-count" id="yearsFoldCount"></span>
+            </button>
+            <div class="filter-mini-links" id="yearsQuickLinks">
               <button type="button" class="link-btn" id="btnRecentYears">2017–2026</button>
               <button type="button" class="link-btn" id="btnAllYears">הכל</button>
               <button type="button" class="link-btn" id="btnClearYears">נקה</button>
             </div>
           </div>
-          <div class="chips-wrap" id="examChips"></div>
+          <div class="years-filter-body" id="yearsFilterBody">
+            <div class="chips-wrap" id="examChips"></div>
+          </div>
         </div>
 
         <div class="filter-row">
