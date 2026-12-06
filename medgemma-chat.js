@@ -67,6 +67,16 @@
     return out;
   }
 
+  function stripAssistantPreamble(text) {
+    let out = String(text ?? "");
+    out = out.replace(
+      /^\s*(?:שלום[,!.\s—\-]*\s*)?(?:אני\s+)?ד["״']?ר\s+גמה[^.\n:]*[.:]?\s*(?:להלן[^:\n]*:\s*)?/i,
+      ""
+    );
+    out = out.replace(/^\s*להלן\s+(?:ה?רמז|ה?הסבר|תשובה|פירוק)[^\n:]{0,60}:\s*/i, "");
+    return out.replace(/^\s*\n+/, "");
+  }
+
   function renderSafeMarkdown(md) {
     const raw = String(md ?? "").replace(/\r\n/g, "\n").trim();
     if (!raw) return "";
@@ -1060,11 +1070,18 @@
     if (statusBadge) {
       const labels = {
         unknown: "לא נבדק",
-        checking: isStartingOllama ? "מדליק ומחבר..." : "בודק חיבור...",
+        checking: isStartingOllama ? "מדליק..." : "בודק...",
+        connected: "מחובר",
+        offline: "מנותק",
+      };
+      const titles = {
+        unknown: "חיבור Ollama טרם נבדק",
+        checking: isStartingOllama ? "מדליק ומחבר את Ollama..." : "בודק חיבור ל-Ollama...",
         connected: `מחובר (${connectionState.via === "proxy" ? "גשר מקומי" : "ישיר"})`,
-        offline: "לא מחובר",
+        offline: "Ollama לא מחובר",
       };
       statusBadge.textContent = labels[st] || st;
+      statusBadge.title = titles[st] || "";
       statusBadge.className = `mg-conn-badge is-${st}`;
     }
     if (startSrvBtn) {
@@ -1082,8 +1099,8 @@
     }
     if (headerStopBtn) {
       headerStopBtn.classList.toggle("hidden", st !== "connected");
+      headerStopBtn.classList.toggle("is-busy", isStoppingOllama);
       headerStopBtn.disabled = isStoppingOllama;
-      headerStopBtn.textContent = isStoppingOllama ? "⏳" : "⏻";
       headerStopBtn.title = canStopServer ? "כבה את המודל ושרת Ollama" : "פרוק מודל מהזיכרון";
     }
     if (unloadBtn) {
@@ -1103,6 +1120,10 @@
   }
 
   function renderModeBar() {
+    const modeSelect = el("mgModeSelect");
+    if (modeSelect && modeSelect.value !== settings.mode) {
+      modeSelect.value = settings.mode;
+    }
     const modeButtons = [
       ["mgModeFast", "fast"],
       ["mgModeDeep", "deep"],
@@ -1326,12 +1347,11 @@
       empty.className = "mg-empty-state";
       const qTitle =
         activeTab === "question" && currentCtx.question
-          ? `שאלה ${currentCtx.question.num || currentCtx.question.id} (${currentCtx.question.subject || ""})`
-          : "שיחה כללית על חומר מקבץ 2";
+          ? `שאלה ${currentCtx.question.num || currentCtx.question.id}${currentCtx.question.subject ? ` · ${currentCtx.question.subject}` : ""}`
+          : "שיחה כללית — מקבץ 2";
       empty.innerHTML = `
-        <div class="mg-empty-title">שלום! אני ד"ר גמה ✨</div>
-        <div class="mg-empty-sub">${escapeHtml(qTitle)}</div>
-        <div class="mg-empty-hint">אפשר לבחור פעולה מהירה למטה או לשאול כל שאלה.</div>
+        <div class="mg-empty-title">${escapeHtml(qTitle)}</div>
+        <div class="mg-empty-hint">בחר פעולה למטה או כתוב שאלה.</div>
       `;
       list.appendChild(empty);
       return;
@@ -1356,8 +1376,9 @@
         const contentEl = document.createElement("div");
         contentEl.className = "mg-msg-body";
         if (m.outputLang === "en") contentEl.setAttribute("dir", "ltr");
-        contentEl.innerHTML = m.content
-          ? renderSafeMarkdown(m.content)
+        const cleanContent = stripAssistantPreamble(m.content);
+        contentEl.innerHTML = cleanContent
+          ? renderSafeMarkdown(cleanContent)
           : `<span class="mg-thinking"><span></span><span></span><span></span></span>`;
         bubble.appendChild(contentEl);
 
@@ -1547,7 +1568,8 @@
       }
       const bodyEl = lastBubble.querySelector(".mg-msg-body");
       if (bodyEl && assistantMsg.content) {
-        bodyEl.innerHTML = renderSafeMarkdown(assistantMsg.content);
+        const cleanLive = stripAssistantPreamble(assistantMsg.content);
+        if (cleanLive) bodyEl.innerHTML = renderSafeMarkdown(cleanLive);
       }
       list.scrollTop = list.scrollHeight;
     };
@@ -1691,6 +1713,9 @@
         assistantMsg.content = `⚠️ שגיאה בתקשורת עם Ollama: ${err?.message || "לא ידוע"}`;
       }
     } finally {
+      if (assistantMsg.content) {
+        assistantMsg.content = stripAssistantPreamble(assistantMsg.content) || assistantMsg.content;
+      }
       delete assistantMsg.streaming;
       delete assistantMsg.statusText;
       isStreaming = false;
@@ -1898,7 +1923,9 @@
     el("mgTabQuestion")?.addEventListener("click", () => {
       activeTab = "question";
       el("mgTabQuestion")?.classList.add("active");
+      el("mgTabQuestion")?.setAttribute("aria-selected", "true");
       el("mgTabGeneral")?.classList.remove("active");
+      el("mgTabGeneral")?.setAttribute("aria-selected", "false");
       renderModeBar();
       renderContextBar();
       renderQuickPrompts();
@@ -1908,13 +1935,16 @@
     el("mgTabGeneral")?.addEventListener("click", () => {
       activeTab = "general";
       el("mgTabGeneral")?.classList.add("active");
+      el("mgTabGeneral")?.setAttribute("aria-selected", "true");
       el("mgTabQuestion")?.classList.remove("active");
+      el("mgTabQuestion")?.setAttribute("aria-selected", "false");
       renderModeBar();
       renderContextBar();
       renderQuickPrompts();
       renderMessages();
     });
 
+    el("mgModeSelect")?.addEventListener("change", (e) => setMode(e.target.value));
     el("mgModeFast")?.addEventListener("click", () => setMode("fast"));
     el("mgModeDeep")?.addEventListener("click", () => setMode("deep"));
     el("mgModePivot")?.addEventListener("click", () => setMode("pivot"));
@@ -1976,6 +2006,7 @@
     // Pure helpers
     escapeHtml,
     wrapEnglishBdi,
+    stripAssistantPreamble,
     renderSafeMarkdown,
     buildQuestionContextPrompt,
     buildThoughtHtml,

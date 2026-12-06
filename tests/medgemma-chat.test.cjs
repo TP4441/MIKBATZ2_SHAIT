@@ -6,6 +6,7 @@ const { test } = require("node:test");
 const {
   escapeHtml,
   wrapEnglishBdi,
+  stripAssistantPreamble,
   renderSafeMarkdown,
   buildQuestionContextPrompt,
   buildThoughtHtml,
@@ -150,6 +151,7 @@ test("skills.buildUnifiedSystemPrompt & buildTranslationMessages assemble valid 
   });
   assert.match(sys, /Subject Skill \[Hematology\]/);
   assert.match(sys, /Task Skill \[Full Exam Explanation\]/);
+  assert.match(sys, /No Preamble/);
   assert.match(sys, /private reasoning ultra-brief/);
   assert.match(sys, /מקצוע: המטולוגיה/);
 
@@ -266,6 +268,21 @@ test("resolvePowerOffMode stops server when local or bridge available, otherwise
   assert.equal(resolvePowerOffMode({ isLocalHost: true, bridgeAvailable: false }), "stop-server");
   assert.equal(resolvePowerOffMode({ isLocalHost: false, bridgeAvailable: true }), "stop-server");
   assert.equal(resolvePowerOffMode({ isLocalHost: false, bridgeAvailable: false }), "unload-only");
+});
+
+test("stripAssistantPreamble strips conversational Dr. Gemma intros while preserving medical text", () => {
+  assert.equal(
+    stripAssistantPreamble('שלום, אני ד"ר גמה. להלן הרמז הקליני הממוקד לשאלה 17:\n- ממצא ראשון'),
+    "- ממצא ראשון"
+  );
+  assert.equal(
+    stripAssistantPreamble("להלן הרמז הקליני:\n- התועלת הפיזיולוגית"),
+    "- התועלת הפיזיולוגית"
+  );
+  assert.equal(
+    stripAssistantPreamble("- התועלת הפיזיולוגית של הזנה מוקדמת"),
+    "- התועלת הפיזיולוגית של הזנה מוקדמת"
+  );
 });
 
 test("shouldShowOfflineCard hides offline card once connected even if start transition flag is set", () => {
