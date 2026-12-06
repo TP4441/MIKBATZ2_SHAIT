@@ -16,6 +16,7 @@ const {
   isLoopbackUrl,
   resolveChatEndpoint,
   resolvePowerOffMode,
+  shouldShowOfflineCard,
 } = require("../medgemma-chat.js");
 
 const skills = require("../medgemma-skills.js");
@@ -265,4 +266,12 @@ test("resolvePowerOffMode stops server when local or bridge available, otherwise
   assert.equal(resolvePowerOffMode({ isLocalHost: true, bridgeAvailable: false }), "stop-server");
   assert.equal(resolvePowerOffMode({ isLocalHost: false, bridgeAvailable: true }), "stop-server");
   assert.equal(resolvePowerOffMode({ isLocalHost: false, bridgeAvailable: false }), "unload-only");
+});
+
+test("shouldShowOfflineCard hides offline card once connected even if start transition flag is set", () => {
+  assert.equal(shouldShowOfflineCard({ status: "offline", isStartingOllama: false }), true);
+  assert.equal(shouldShowOfflineCard({ status: "offline", isStartingOllama: true }), true);
+  assert.equal(shouldShowOfflineCard({ status: "checking", isStartingOllama: true }), true);
+  assert.equal(shouldShowOfflineCard({ status: "connected", isStartingOllama: true }), false);
+  assert.equal(shouldShowOfflineCard({ status: "connected", isStartingOllama: false }), false);
 });

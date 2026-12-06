@@ -497,6 +497,10 @@
     return isLocalHost || bridgeAvailable ? "stop-server" : "unload-only";
   }
 
+  function shouldShowOfflineCard({ status = "unknown", isStartingOllama = false } = {}) {
+    return status === "offline" || (Boolean(isStartingOllama) && status !== "connected");
+  }
+
   function getChatEndpoint() {
     return resolveChatEndpoint({
       via: connectionState.via,
@@ -575,6 +579,39 @@
     }
     renderStatusUI();
     renderMessages();
+  }
+
+  function isActiveModelLoaded(modelName = settings.model || DEFAULT_MODEL) {
+    const clean = String(modelName || DEFAULT_MODEL);
+    const base = clean.split(":")[0];
+    return connectionState.loadedModels.some((m) => m === clean || m === base || m.startsWith(`${base}:`));
+  }
+
+  function markModelLoaded(modelName = settings.model || DEFAULT_MODEL) {
+    const clean = String(modelName || DEFAULT_MODEL);
+    if (!clean || isActiveModelLoaded(clean)) return;
+    connectionState.loadedModels = [...connectionState.loadedModels, clean];
+  }
+
+  function warmupActiveModel() {
+    if (connectionState.status !== "connected") return;
+    const modelName = settings.model || DEFAULT_MODEL;
+    if (isActiveModelLoaded(modelName)) return;
+    const endpoint = getChatEndpoint();
+    fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: modelName,
+        messages: [],
+        keep_alive: KEEP_ALIVE,
+        stream: false,
+      }),
+    })
+      .then((res) => {
+        if (res.ok) markModelLoaded(modelName);
+      })
+      .catch(() => {});
   }
 
   async function checkConnection() {
@@ -661,6 +698,7 @@
         if (bridge.reachable) {
           connectionState.bridgeAvailable = true;
           if (bridge.ok) {
+            isStartingOllama = false;
             applyConnectedState(
               bridge.models,
               "proxy",
@@ -668,6 +706,7 @@
               true,
               bridge.loadedModels
             );
+            warmupActiveModel();
             setTransientMood("happy", 2200, "מיאו! מחובר ומוכן 🩺");
             return true;
           }
@@ -687,6 +726,7 @@
             if (res.ok && data?.ok) {
               const after = await probeBridgeStatus(3500);
               if (after.ok) {
+                isStartingOllama = false;
                 applyConnectedState(
                   after.models,
                   "proxy",
@@ -694,6 +734,7 @@
                   true,
                   after.loadedModels
                 );
+                warmupActiveModel();
                 setTransientMood("happy", 2200, "מיאו! מחובר ומוכן 🩺");
                 return true;
               }
@@ -718,7 +759,9 @@
       // Bridge not reachable — check if Ollama is already running directly with CORS
       const direct = await probeDirectStatus(2000);
       if (direct.ok) {
+        isStartingOllama = false;
         applyConnectedState(direct.models, "direct", "", isLocalHostOrigin(), []);
+        warmupActiveModel();
         setTransientMood("happy", 2200, "מיאו! מחובר ומוכן 🩺");
         return true;
       }
@@ -732,7 +775,7 @@
     } finally {
       isStartingOllama = false;
       renderStatusUI();
-      if (connectionState.status !== "connected") {
+      if (!isStreaming) {
         renderMessages();
       }
     }
@@ -1222,7 +1265,7 @@
     const list = el("medgemmaMessages");
     if (!list) return;
 
-    if (connectionState.status === "offline" || isStartingOllama) {
+    if (shouldShowOfflineCard({ status: connectionState.status, isStartingOllama })) {
       const startLabel = isStartingOllama ? "⏳ מדליק ומחבר..." : "⚡ הדלק וחבר";
       const errHtml = connectionState.error
         ? `<p class="mg-offline-error">${escapeHtml(connectionState.error)}</p>`
@@ -1448,6 +1491,15 @@
     ];
 
     // Add placeholder assistant message in DOM/memory
+    const activeModelName = settings.model || DEFAULT_MODEL;
+    const coldLoadNotice = !isActiveModelLoaded(activeModelName)
+      ? "⏳ טוען את המודל לזיכרון (כ-10 שניות בפעם הראשונה)..."
+      : "";
+    const phaseStatusText = modeCfg.twoStage
+      ? "🎯 שלב 1/2: מנתח ופותר קלינית באנגלית..."
+      : modeCfg.think
+        ? "🧠 חושב קלינית באנגלית..."
+        : "";
     const assistantMsg = {
       id: `stream_${Date.now()}`,
       role: "assistant",
@@ -1455,11 +1507,7 @@
       thinking: "",
       englishDraft: "",
       outputLang: modeCfg.outputLang,
-      statusText: modeCfg.twoStage
-        ? "🎯 שלב 1/2: מנתח ופותר קלינית באנגלית..."
-        : modeCfg.think
-          ? "🧠 חושב קלינית באנגלית..."
-          : "",
+      statusText: coldLoadNotice || phaseStatusText,
       streaming: true,
       ts: Date.now(),
     };
@@ -1519,6 +1567,10 @@
           },
           {
             onThinking: (chunk) => {
+              markModelLoaded(activeModelName);
+              if (phaseStatusText && assistantMsg.statusText !== phaseStatusText) {
+                assistantMsg.statusText = phaseStatusText;
+              }
               if (!streamIsThinking) {
                 streamIsThinking = true;
                 renderMascotUI();
@@ -1527,6 +1579,7 @@
               updateLiveBubble();
             },
             onToken: (token) => {
+              markModelLoaded(activeModelName);
               if (streamIsThinking) {
                 streamIsThinking = false;
                 renderMascotUI();
@@ -1591,6 +1644,10 @@
           },
           {
             onThinking: (chunk) => {
+              markModelLoaded(activeModelName);
+              if (phaseStatusText && assistantMsg.statusText !== phaseStatusText) {
+                assistantMsg.statusText = phaseStatusText;
+              }
               if (!streamIsThinking) {
                 streamIsThinking = true;
                 renderMascotUI();
@@ -1599,6 +1656,7 @@
               updateLiveBubble();
             },
             onToken: (token) => {
+              markModelLoaded(activeModelName);
               if (!firstVisibleAt) firstVisibleAt = Date.now();
               if (streamIsThinking) {
                 streamIsThinking = false;
@@ -1926,6 +1984,7 @@
     isLoopbackUrl,
     resolveChatEndpoint,
     resolvePowerOffMode,
+    shouldShowOfflineCard,
   };
 
   if (typeof window !== "undefined") {
