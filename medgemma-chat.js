@@ -1475,9 +1475,7 @@
 
   function syncAvailabilityUI() {
     const fab = el("medgemmaFab");
-    const flagBtn = el("btnFlagAiTutor");
     if (fab) fab.classList.toggle("hidden", !available);
-    if (flagBtn) flagBtn.classList.toggle("hidden", !available);
     if (available) {
       preloadMascotSprites();
     } else {

@@ -5821,20 +5821,10 @@
     return true;
   }
 
-  function updateMedGemmaTriggerUI() {
-    const isOpen = Boolean(window.MikbatzMedGemmaChat?.isOpen());
-    const btn = el("btnFlagAiTutor");
-    if (btn) {
-      btn.classList.toggle("active", isOpen);
-      btn.setAttribute("aria-pressed", isOpen ? "true" : "false");
-    }
-  }
-
   function syncMedGemmaAvailability() {
     const aiApi = window.MikbatzMedGemmaChat;
     if (!aiApi) return;
     aiApi.setAvailable(isMedGemmaAvailable());
-    updateMedGemmaTriggerUI();
   }
 
   function syncMedGemmaQuestionContext(q = null) {
@@ -5875,7 +5865,6 @@
 
   function initMedGemmaChatBridge() {
     window.MikbatzMedGemmaChat?.init({
-      onStateChange: () => updateMedGemmaTriggerUI(),
       onSaveToNote: (aiText, qId) => {
         if (!qId || !aiText) return;
         const existing = String(progress.notes?.[qId] || "").trim();
@@ -12037,7 +12026,6 @@
     el("btnPrevQ").onclick = prevQuestion;
     el("btnNextQ").onclick = nextQuestion;
     el("btnFlagDrawBoard")?.addEventListener("click", () => window.MikbatzDrawBoard?.toggle());
-    el("btnFlagAiTutor")?.addEventListener("click", () => window.MikbatzMedGemmaChat?.toggle());
     el("btnFlagMarker").onclick = () => toggleMarkerMode();
     el("btnClearMarkers").onclick = () => {
       if (filteredList.length > 0) clearQuestionHighlights(filteredList[currentIndex].id);

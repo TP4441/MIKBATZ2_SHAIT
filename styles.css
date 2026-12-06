@@ -8977,13 +8977,6 @@ body.topbar-hidden .lecturer-ticker {
    MedGemma 2 AI Tutor ("ד"ר גמה") — Admin-Only Drawer & FAB
    ============================================================ */
 
-.medgemma-flag-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-weight: 600;
-}
-
 .medgemma-fab {
   position: fixed;
   left: 20px;
