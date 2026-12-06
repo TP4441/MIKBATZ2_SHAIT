@@ -216,14 +216,22 @@ test("resolveMascotMood respects mood priority order", () => {
     "happy"
   );
   assert.equal(
+    resolveMascotMood({ connectionStatus: "connected", transientMood: "sad" }),
+    "sad"
+  );
+  assert.equal(
+    resolveMascotMood({ connectionStatus: "connected", transientMood: "confused" }),
+    "confused"
+  );
+  assert.equal(
     resolveMascotMood({ connectionStatus: "connected", transientMood: "nonexistent" }),
     "idle"
   );
   assert.equal(resolveMascotMood(), "idle");
 });
 
-test("MASCOT_SPRITES defines valid existing PNG files for all 5 moods", () => {
-  const moods = ["idle", "thinking", "talking", "happy", "sleeping"];
+test("MASCOT_SPRITES defines valid existing PNG files for all 7 moods", () => {
+  const moods = ["idle", "thinking", "talking", "happy", "sleeping", "sad", "confused"];
   const rootDir = path.resolve(__dirname, "..");
   for (const mood of moods) {
     assert.ok(MASCOT_SPRITES[mood], `Missing sprite path for mood: ${mood}`);

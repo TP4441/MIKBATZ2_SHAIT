@@ -9049,7 +9049,9 @@ body.topbar-hidden .lecturer-ticker {
 
 .medgemma-fab[data-mood="thinking"] .mg-mood-fx,
 .medgemma-fab[data-mood="happy"] .mg-mood-fx,
-.medgemma-fab[data-mood="sleeping"] .mg-mood-fx {
+.medgemma-fab[data-mood="sleeping"] .mg-mood-fx,
+.medgemma-fab[data-mood="sad"] .mg-mood-fx,
+.medgemma-fab[data-mood="confused"] .mg-mood-fx {
   opacity: 1;
   transform: translateY(0);
   animation: mgFxFloat 2s ease-in-out infinite;
@@ -9075,6 +9077,14 @@ body.topbar-hidden .lecturer-ticker {
   animation: mgCatSleep 4.5s ease-in-out infinite;
 }
 
+.medgemma-fab[data-mood="sad"] .mg-cat-sprite {
+  animation: mgCatSad 2.2s ease-in-out infinite;
+}
+
+.medgemma-fab[data-mood="confused"] .mg-cat-sprite {
+  animation: mgCatConfused 1.6s ease-in-out infinite;
+}
+
 @keyframes mgCatBreathe {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-2px); }
@@ -9098,6 +9108,16 @@ body.topbar-hidden .lecturer-ticker {
 @keyframes mgCatSleep {
   0%, 100% { transform: scaleY(1) translateY(0); }
   50% { transform: scaleY(0.97) translateY(1px); }
+}
+
+@keyframes mgCatSad {
+  0%, 100% { transform: translateY(1px) scaleY(0.98); }
+  50% { transform: translateY(3px) scaleY(0.95); }
+}
+
+@keyframes mgCatConfused {
+  0%, 100% { transform: rotate(-4deg) translateY(0); }
+  50% { transform: rotate(4deg) translateY(-2px); }
 }
 
 @keyframes mgFxFloat {

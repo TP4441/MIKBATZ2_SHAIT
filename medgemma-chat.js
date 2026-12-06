@@ -293,6 +293,8 @@
     talking: "assets/dr-gemma/talking.png",
     happy: "assets/dr-gemma/happy.png",
     sleeping: "assets/dr-gemma/sleeping.png",
+    sad: "assets/dr-gemma/sad.png",
+    confused: "assets/dr-gemma/confused.png",
   };
 
   function resolveMascotMood({
@@ -1026,6 +1028,8 @@
         thinking: "💭",
         happy: "✨",
         sleeping: "Zzz",
+        sad: "💧",
+        confused: "❓",
       };
       const nextFx = fxMap[mood] || "";
       if (fxEl.textContent !== nextFx) {
@@ -1826,7 +1830,7 @@
       toggles.hintMode = false;
     }
 
-    // React as mascot when student just revealed an answer on the current question
+    // React as mascot when student just revealed an answer or skipped an unanswered question
     if (prevId && prevId === nextId && !prevRevealed && currentCtx.isRevealed) {
       const hasIndices =
         Number.isInteger(currentCtx.selectedIndex) &&
@@ -1834,10 +1838,12 @@
       if (hasIndices) {
         if (currentCtx.selectedIndex === currentCtx.question.answer) {
           setTransientMood("happy", 2500, !drawerOpen ? "כל הכבוד! 🩺✨" : "");
-        } else if (!drawerOpen) {
-          setTransientMood("thinking", 3000, "רוצה רמז או הסבר?");
+        } else {
+          setTransientMood("sad", 2800, !drawerOpen ? "אוי, לא נורא! רוצה הסבר?" : "");
         }
       }
+    } else if (prevId && nextId && prevId !== nextId && !prevRevealed) {
+      setTransientMood("confused", 2500, !drawerOpen ? "דילגנו? בוא נמשיך!" : "");
     }
 
     if (drawerOpen) {
