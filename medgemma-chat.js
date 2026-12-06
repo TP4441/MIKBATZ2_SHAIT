@@ -506,7 +506,7 @@
     });
   }
 
-  async function probeBridgeStatus(timeoutMs = 1800) {
+  async function probeBridgeStatus(timeoutMs = 3500) {
     if (!canUseLocalBridge()) return { reachable: false, ok: false, models: [], loadedModels: [], error: "" };
     const bridgeBase = getBridgeBaseUrl();
     const controller = new AbortController();
@@ -583,7 +583,7 @@
 
     // Priority 1: Same-origin server.py proxy (when served from localhost/127.0.0.1)
     if (isLocalHostOrigin()) {
-      const bridge = await probeBridgeStatus(2000);
+      const bridge = await probeBridgeStatus(3000);
       if (bridge.ok) {
         applyConnectedState(bridge.models, "proxy", "", true, bridge.loadedModels);
         return true;
@@ -603,7 +603,7 @@
 
     // Priority 2: Local bridge helper when browsing from remote site (e.g. GitHub Pages) with loopback Ollama
     if (!isLocalHostOrigin() && isLoopbackUrl(settings.directUrl)) {
-      const bridge = await probeBridgeStatus(1800);
+      const bridge = await probeBridgeStatus(3500);
       if (bridge.ok) {
         applyConnectedState(bridge.models, "proxy", DEFAULT_BRIDGE_URL, true, bridge.loadedModels);
         return true;
@@ -624,7 +624,7 @@
     // Priority 3: Direct Ollama CORS connection (custom URL or Ollama running directly without bridge)
     const direct = await probeDirectStatus(2500);
     if (direct.ok) {
-      const bridge = canUseLocalBridge() ? await probeBridgeStatus(800) : { reachable: false };
+      const bridge = canUseLocalBridge() ? await probeBridgeStatus(2500) : { reachable: false };
       applyConnectedState(
         direct.models,
         "direct",
@@ -657,7 +657,7 @@
     try {
       // Quick check without flashing offline if already up
       if (canUseLocalBridge()) {
-        const bridge = await probeBridgeStatus(1800);
+        const bridge = await probeBridgeStatus(3500);
         if (bridge.reachable) {
           connectionState.bridgeAvailable = true;
           if (bridge.ok) {
@@ -674,7 +674,7 @@
           // Bridge is running and Ollama is off — start Ollama via bridge
           const bridgeBase = getBridgeBaseUrl();
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 15000);
+          const timer = setTimeout(() => controller.abort(), 25000);
           try {
             const res = await fetch(`${bridgeBase}/api/ai/start`, {
               method: "POST",
@@ -685,7 +685,7 @@
             clearTimeout(timer);
             const data = await res.json().catch(() => ({}));
             if (res.ok && data?.ok) {
-              const after = await probeBridgeStatus(2500);
+              const after = await probeBridgeStatus(3500);
               if (after.ok) {
                 applyConnectedState(
                   after.models,

@@ -35,7 +35,7 @@ Start-Sleep -Milliseconds 300
 $TaskName = "DrGemmaBridge"
 $Action = New-ScheduledTaskAction -Execute $PythonW -Argument "`"$ServerPy`" --bridge" -WorkingDirectory $AppDir
 $Trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Days 0) -MultipleInstances IgnoreNew
+$Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Days 0) -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 
 Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -Description "Dr. Gemma Local AI Bridge (127.0.0.1:8765)" -Force | Out-Null
 Start-ScheduledTask -TaskName $TaskName
