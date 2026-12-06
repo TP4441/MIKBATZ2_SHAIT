@@ -1,5 +1,6 @@
 # Installs and starts the silent background Dr. Gemma local bridge (127.0.0.1:8765)
-# Works independently of Antigravity and survives Windows restarts.
+# Uses Windows Task Scheduler so it runs outside any terminal/Antigravity job object
+# and starts automatically on Windows logon.
 
 $ErrorActionPreference = "Stop"
 
@@ -15,18 +16,14 @@ if (-not (Test-Path $PythonW)) {
     $PythonW = $PythonExe
 }
 
+# Clean up any legacy Startup shortcut if present to avoid duplicate launches
 $StartupDir = [Environment]::GetFolderPath("Startup")
-$ShortcutPath = Join-Path $StartupDir "DrGemmaBridge.lnk"
+$LegacyShortcut = Join-Path $StartupDir "DrGemmaBridge.lnk"
+if (Test-Path $LegacyShortcut) {
+    Remove-Item $LegacyShortcut -Force -ErrorAction SilentlyContinue
+}
 
-$WshShell = New-Object -ComObject WScript.Shell
-$Shortcut = $WshShell.CreateShortcut($ShortcutPath)
-$Shortcut.TargetPath = $PythonW
-$Shortcut.Arguments = "`"$ServerPy`" --bridge"
-$Shortcut.WorkingDirectory = $AppDir
-$Shortcut.WindowStyle = 7
-$Shortcut.Description = "Dr. Gemma Local AI Bridge (127.0.0.1:8765)"
-$Shortcut.Save()
-
+# Stop any existing server.py processes so the latest server.py --bridge is active
 $ExistingBridge = Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" -ErrorAction SilentlyContinue | Where-Object {
     $_.CommandLine -match [regex]::Escape($ServerPy) -or ($_.CommandLine -match "server\.py" -and $_.CommandLine -notmatch "--help")
 }
@@ -35,10 +32,16 @@ foreach ($proc in $ExistingBridge) {
 }
 Start-Sleep -Milliseconds 300
 
-Start-Process -FilePath $PythonW -ArgumentList "`"$ServerPy`" --bridge" -WorkingDirectory $AppDir -WindowStyle Hidden
+$TaskName = "DrGemmaBridge"
+$Action = New-ScheduledTaskAction -Execute $PythonW -Argument "`"$ServerPy`" --bridge" -WorkingDirectory $AppDir
+$Trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Days 0) -MultipleInstances IgnoreNew
+
+Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -Description "Dr. Gemma Local AI Bridge (127.0.0.1:8765)" -Force | Out-Null
+Start-ScheduledTask -TaskName $TaskName
 
 $health = $null
-for ($i = 0; $i -lt 20; $i++) {
+for ($i = 0; $i -lt 24; $i++) {
     Start-Sleep -Milliseconds 250
     try {
         $health = Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/health" -TimeoutSec 2
@@ -48,5 +51,6 @@ for ($i = 0; $i -lt 20; $i++) {
 if (-not ($health -and $health.ok)) {
     throw "Bridge failed to respond on http://127.0.0.1:8765/api/health"
 }
-Write-Output ("Startup shortcut: " + $ShortcutPath)
+
+Write-Output ("Scheduled task registered and started: " + $TaskName)
 Write-Output ("Bridge health ok: " + $health.ok)
