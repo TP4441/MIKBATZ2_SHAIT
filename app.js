@@ -342,6 +342,7 @@
   let customQuestions = loadCustomQuestionsCache(); // [ { id, kind, examName, subject, topic, stem, options, correct, ... } ]
   let simSourceFilter = "all"; // 'all' | 'exams' | 'practice'
   let simTopicsFolded = true;
+  let simYearsFolded = true;
   let takenNamesMap = loadTakenNamesCache(); // { name: userId }
   let customIdentitiesList = loadCustomIdentitiesCache(); // [ { name, emoji, category, custom: true } ]
   let userBlockedInfo = { blocked: false, reason: "" };
@@ -7316,6 +7317,7 @@
       btn.classList.toggle("active", Boolean(predicate(btn.dataset.exam)));
     });
     selectSimTypeRadio("custom");
+    updateSimYearsFoldUI();
     updateCustomSimRatioHint();
   }
 
@@ -7349,6 +7351,33 @@
     selectSimTypeRadio("custom");
     updateSimTopicFoldUI();
     updateCustomSimRatioHint();
+  }
+
+  function updateSimYearsFoldUI() {
+    const field = el("simExamFilterField");
+    const foldBtn = el("btnToggleSimYearsFold");
+    const countBadge = el("simYearsFoldCount");
+    const bodyEl = el("simYearsFilterBody");
+    const quickLinks = el("simYearsQuickLinks");
+    const wrap = el("simExamChips");
+    const isExpanded = !simYearsFolded;
+    const totalCount = wrap ? wrap.querySelectorAll(".chip[data-exam]").length : 0;
+    const selectedCount = wrap ? wrap.querySelectorAll(".chip.active[data-exam]").length : 0;
+
+    if (field) field.classList.toggle("is-collapsed", !isExpanded);
+    if (foldBtn) {
+      foldBtn.setAttribute("aria-expanded", String(isExpanded));
+      foldBtn.title = isExpanded ? "צמצם שנים" : "הרחב שנים";
+    }
+    if (countBadge) {
+      countBadge.textContent =
+        selectedCount > 0
+          ? `${selectedCount} נבחרו · ${totalCount}`
+          : `${totalCount}`;
+      countBadge.classList.toggle("has-selection", selectedCount > 0);
+    }
+    if (bodyEl) bodyEl.classList.toggle("hidden", !isExpanded);
+    if (quickLinks) quickLinks.classList.toggle("hidden", !isExpanded);
   }
 
   function updateSimTopicFoldUI(availableCount = null) {
@@ -7572,12 +7601,14 @@
         btn.onclick = () => {
           btn.classList.toggle("active");
           selectSimTypeRadio("custom");
+          updateSimYearsFoldUI();
           updateCustomSimRatioHint();
         };
         simExamWrap.appendChild(btn);
       });
       simExamWrap.dataset.initialized = "1";
     }
+    updateSimYearsFoldUI();
 
     const simSubjWrap = el("simSubjectChips");
     const hadInitializedSubjs = simSubjWrap.dataset.initialized === "1";
@@ -12430,6 +12461,10 @@
     el("simCustomCount")?.addEventListener("input", () => {
       selectSimTypeRadio("custom");
       updateCustomSimRatioHint();
+    });
+    el("btnToggleSimYearsFold")?.addEventListener("click", () => {
+      simYearsFolded = !simYearsFolded;
+      updateSimYearsFoldUI();
     });
     el("btnSimRecentYears")?.addEventListener("click", () => setSimExamChipsFilter(isRecentExamName));
     el("btnSimAllYears")?.addEventListener("click", () => setSimExamChipsFilter(() => true));

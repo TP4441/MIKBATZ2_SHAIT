@@ -632,16 +632,24 @@
                   <button type="button" class="chip chip-practice" data-sim-source="practice">🎯 תרגוליישן</button>
                 </div>
               </div>
-              <div class="inline-field" id="simExamFilterField">
+              <div class="inline-field is-collapsed" id="simExamFilterField">
                 <div class="sim-field-head">
-                  <label>שנים / מועדים:</label>
-                  <div class="filter-mini-links">
+                  <button type="button" class="topic-fold-btn" id="btnToggleSimYearsFold" aria-expanded="false" aria-controls="simYearsFilterBody" title="הרחב שנים">
+                    <svg class="ui-ico topic-fold-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                    <span>📅 שנים / מועדים</span>
+                    <span class="topic-fold-count" id="simYearsFoldCount"></span>
+                  </button>
+                  <div class="filter-mini-links" id="simYearsQuickLinks">
                     <button type="button" class="link-btn" id="btnSimRecentYears">2017–2026</button>
                     <button type="button" class="link-btn" id="btnSimAllYears">הכל</button>
                     <button type="button" class="link-btn" id="btnSimClearYears">נקה</button>
                   </div>
                 </div>
-                <div class="chips-wrap" id="simExamChips"></div>
+                <div class="topic-filter-body hidden" id="simYearsFilterBody">
+                  <div class="chips-wrap" id="simExamChips"></div>
+                </div>
               </div>
               <div class="inline-field">
                 <div class="sim-field-head">
