@@ -9,6 +9,8 @@
   const STORAGE_HISTORY_KEY = "mikbatz2_medgemma_history_v1";
   const STORAGE_SETTINGS_KEY = "mikbatz2_medgemma_settings_v1";
   const DEFAULT_DIRECT_URL = "http://127.0.0.1:11434";
+  const DEFAULT_BRIDGE_URL = "http://127.0.0.1:8765";
+  const OLLAMA_CORS_COMMAND = '$env:OLLAMA_ORIGINS="*"; ollama serve';
   const DEFAULT_MODEL = "medgemma2-mikbatz2";
   const FALLBACK_MODEL = "medgemma2";
   const DEFAULT_MODE = "fast"; // "fast" (קל) | "deep" (בינוני) | "pivot" (קשה) | "en" (אנגלית)
@@ -331,11 +333,13 @@
   let connectionState = {
     status: "unknown", // "unknown" | "checking" | "connected" | "offline"
     via: "direct", // "proxy" | "direct"
+    proxyOrigin: "",
     models: [],
     error: "",
   };
 
   let isStreaming = false;
+  let isStartingOllama = false;
   let streamIsThinking = false;
   let transientMood = null;
   let transientMoodTimer = null;
@@ -450,18 +454,59 @@
 
   // ---------------- Ollama Transport ----------------
 
+  function isLoopbackUrl(url) {
+    try {
+      const parsed = new URL(String(url || "").trim());
+      return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+    } catch {
+      return false;
+    }
+  }
+
+  function resolveChatEndpoint({ via, directUrl = DEFAULT_DIRECT_URL, proxyOrigin = "", isLocalHost = false } = {}) {
+    const cleanDirect = String(directUrl || DEFAULT_DIRECT_URL).replace(/\/+$/, "");
+    if (via === "proxy" && (isLocalHost || proxyOrigin)) {
+      const cleanProxy = isLocalHost ? "" : String(proxyOrigin || "").replace(/\/+$/, "");
+      return `${cleanProxy}/api/ai/chat`;
+    }
+    return `${cleanDirect}/api/chat`;
+  }
+
   function isLocalHostOrigin() {
     if (typeof location === "undefined") return false;
     return location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  }
+
+  function getProxyOrigin() {
+    if (isLocalHostOrigin()) return "";
+    return connectionState.via === "proxy" ? connectionState.proxyOrigin || "" : "";
+  }
+
+  function canUseLocalBridge() {
+    return isLocalHostOrigin() || isLoopbackUrl(settings.directUrl);
+  }
+
+  function getBridgeBaseUrl() {
+    return isLocalHostOrigin() ? "" : DEFAULT_BRIDGE_URL;
+  }
+
+  function getChatEndpoint() {
+    return resolveChatEndpoint({
+      via: connectionState.via,
+      directUrl: settings.directUrl,
+      proxyOrigin: getProxyOrigin(),
+      isLocalHost: isLocalHostOrigin(),
+    });
   }
 
   async function checkConnection() {
     connectionState.status = "checking";
     renderStatusUI();
 
-    const applyModels = (models, via) => {
+    const applyModels = (models, via, proxyOrigin = "") => {
       connectionState.status = "connected";
       connectionState.via = via;
+      connectionState.proxyOrigin = via === "proxy" ? proxyOrigin : "";
       connectionState.models = models;
       connectionState.error = "";
       if (models.length > 0 && !models.some((m) => m === settings.model || m.startsWith(`${settings.model}:`))) {
@@ -485,7 +530,7 @@
         if (res.ok) {
           const data = await res.json();
           if (data?.ok) {
-            applyModels(Array.isArray(data.models) ? data.models : [], "proxy");
+            applyModels(Array.isArray(data.models) ? data.models : [], "proxy", "");
             return true;
           }
         }
@@ -504,14 +549,35 @@
       if (res.ok) {
         const data = await res.json();
         const models = Array.isArray(data?.models) ? data.models.map((m) => m.name).filter(Boolean) : [];
-        applyModels(models, "direct");
+        applyModels(models, "direct", "");
         return true;
       }
     } catch (err) {
       connectionState.error = err?.message || "Connection failed";
     }
 
+    // Priority 3: Local server.py helper bridge when browsing from remote site (e.g. GitHub Pages)
+    if (!isLocalHostOrigin() && isLoopbackUrl(settings.directUrl)) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 1800);
+        const res = await fetch(`${DEFAULT_BRIDGE_URL}/api/ai/status`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.ok) {
+            applyModels(Array.isArray(data.models) ? data.models : [], "proxy", DEFAULT_BRIDGE_URL);
+            return true;
+          }
+        }
+      } catch {}
+    }
+
     connectionState.status = "offline";
+    connectionState.proxyOrigin = "";
     connectionState.models = [];
     renderStatusUI();
     renderMessages();
@@ -519,30 +585,59 @@
   }
 
   async function startOllama() {
-    if (!isLocalHostOrigin()) return false;
+    if (isStartingOllama) return false;
+    isStartingOllama = true;
+    connectionState.error = "";
     connectionState.status = "checking";
     renderStatusUI();
-    try {
-      const res = await fetch("/api/ai/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-      if (res.ok) {
-        return await checkConnection();
-      }
-    } catch {}
-    connectionState.status = "offline";
-    renderStatusUI();
     renderMessages();
-    return false;
+
+    try {
+      if (await checkConnection()) {
+        setTransientMood("happy", 2200, "מיאו! מחובר ומוכן 🩺");
+        return true;
+      }
+
+      if (canUseLocalBridge()) {
+        const bridgeBase = getBridgeBaseUrl();
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 9000);
+        try {
+          const res = await fetch(`${bridgeBase}/api/ai/start`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}",
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+          if (res.ok) {
+            const data = await res.json().catch(() => ({}));
+            if (data?.ok && (await checkConnection())) {
+              setTransientMood("happy", 2200, "מיאו! מחובר ומוכן 🩺");
+              return true;
+            }
+          }
+        } catch {
+          clearTimeout(timer);
+        }
+      }
+
+      connectionState.status = "offline";
+      connectionState.error = isLocalHostOrigin()
+        ? "לא הצלחתי להפעיל את Ollama אוטומטית — ודא ש-ollama מותקן."
+        : "לא נמצא Ollama או שרת תרגול מקומי פתוח ברקע (127.0.0.1).";
+      return false;
+    } finally {
+      isStartingOllama = false;
+      renderStatusUI();
+      if (connectionState.status !== "connected") {
+        renderMessages();
+      }
+    }
   }
 
   async function unloadModel() {
-    const endpoint =
-      connectionState.via === "proxy" && isLocalHostOrigin()
-        ? "/api/ai/chat"
-        : `${settings.directUrl}/api/chat`;
+    const endpoint = getChatEndpoint();
     try {
       await fetch(endpoint, {
         method: "POST",
@@ -557,16 +652,18 @@
   }
 
   async function stopOllama() {
-    if (!isLocalHostOrigin()) return;
+    if (!canUseLocalBridge()) return;
+    const bridgeBase = getBridgeBaseUrl();
     await unloadModel();
     try {
-      await fetch("/api/ai/stop", {
+      await fetch(`${bridgeBase}/api/ai/stop`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}",
       });
     } catch {}
     connectionState.status = "offline";
+    connectionState.proxyOrigin = "";
     connectionState.models = [];
     renderStatusUI();
     renderMessages();
@@ -574,10 +671,7 @@
   }
 
   async function streamChatRequest(payload, handlers, signal) {
-    const endpoint =
-      connectionState.via === "proxy" && isLocalHostOrigin()
-        ? "/api/ai/chat"
-        : `${settings.directUrl}/api/chat`;
+    const endpoint = getChatEndpoint();
 
     const onToken = typeof handlers === "function" ? handlers : handlers?.onToken || (() => {});
     const onThinking = typeof handlers === "object" && handlers?.onThinking ? handlers.onThinking : () => {};
@@ -743,6 +837,8 @@
     const fabDot = el("medgemmaFabDot");
     const statusBadge = el("medgemmaStatusBadge");
     const modelSelect = el("medgemmaModelSelect");
+    const startSrvBtn = el("medgemmaStartServerBtn");
+    const stopSrvBtn = el("medgemmaStopServerBtn");
 
     const st = connectionState.status;
     if (fabDot) {
@@ -751,12 +847,23 @@
     if (statusBadge) {
       const labels = {
         unknown: "לא נבדק",
-        checking: "בודק חיבור...",
+        checking: isStartingOllama ? "מדליק ומחבר..." : "בודק חיבור...",
         connected: `מחובר (${connectionState.via === "proxy" ? "מקומי" : "ישיר"})`,
         offline: "לא מחובר",
       };
       statusBadge.textContent = labels[st] || st;
       statusBadge.className = `mg-conn-badge is-${st}`;
+    }
+    if (startSrvBtn) {
+      startSrvBtn.disabled = isStartingOllama;
+      startSrvBtn.textContent = isStartingOllama
+        ? "⏳ מדליק ומחבר..."
+        : st === "connected"
+          ? "✓ דולק ומחובר"
+          : "⚡ הדלק וחבר";
+    }
+    if (stopSrvBtn) {
+      stopSrvBtn.classList.toggle("hidden", !(isLocalHostOrigin() || Boolean(connectionState.proxyOrigin)));
     }
     if (modelSelect && connectionState.models.length > 0) {
       modelSelect.innerHTML = "";
@@ -935,8 +1042,16 @@
     if (!list) return;
 
     if (connectionState.status === "offline") {
-      const localStartBtn = isLocalHostOrigin()
-        ? `<button type="button" class="mg-btn-primary" id="mgStartOllamaBtn">🚀 הפעל את Ollama</button>`
+      const startLabel = isStartingOllama ? "⏳ מדליק ומחבר..." : "⚡ הדלק וחבר";
+      const errHtml = connectionState.error
+        ? `<p class="mg-offline-error">${escapeHtml(connectionState.error)}</p>`
+        : "";
+      const remoteHelperHtml = !isLocalHostOrigin()
+        ? `<div class="mg-offline-helper">
+             <span>הפעלה מהירה ב-PowerShell:</span>
+             <code dir="ltr">${escapeHtml(OLLAMA_CORS_COMMAND)}</code>
+             <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgCopyOllamaCmdBtn">📋 העתק פקודה</button>
+           </div>`
         : "";
       list.innerHTML = `
         <div class="mg-offline-card">
@@ -944,20 +1059,34 @@
           <p class="mg-offline-desc">
             האתר ממשיך לעבוד כרגיל. ${
               isLocalHostOrigin()
-                ? "אפשר להפעיל את שרת Ollama ישירות מכאן בלחיצה אחת:"
-                : "כדי להפעיל את הצ'אט במחשב שלך, ודא ש-Ollama רץ עם המודל <code>medgemma2-mikbatz2</code>."
+                ? "אפשר להדליק ולחבר את Ollama ישירות בלחיצה אחת:"
+                : "לחץ על \"הדלק וחבר\" אם שרת התרגול או Ollama רצים ברקע, עם המודל <code>medgemma2-mikbatz2</code>."
             }
           </p>
+          ${errHtml}
           <div class="mg-offline-actions">
-            ${localStartBtn}
+            <button type="button" class="mg-btn-primary" id="mgStartOllamaBtn" ${isStartingOllama ? "disabled" : ""}>${startLabel}</button>
             <button type="button" class="mg-btn-secondary" id="mgRetryConnBtn">🔄 בדוק חיבור שוב</button>
           </div>
+          ${remoteHelperHtml}
         </div>
       `;
       const startBtn = el("mgStartOllamaBtn");
       if (startBtn) startBtn.onclick = () => startOllama();
       const retryBtn = el("mgRetryConnBtn");
       if (retryBtn) retryBtn.onclick = () => checkConnection();
+      const copyCmdBtn = el("mgCopyOllamaCmdBtn");
+      if (copyCmdBtn) {
+        copyCmdBtn.onclick = async () => {
+          try {
+            await navigator.clipboard?.writeText(OLLAMA_CORS_COMMAND);
+            copyCmdBtn.textContent = "✓ הועתק";
+            setTimeout(() => {
+              copyCmdBtn.textContent = "📋 העתק פקודה";
+            }, 1800);
+          } catch {}
+        };
+      }
       return;
     }
 
@@ -1500,6 +1629,7 @@
       saveSettings();
     });
 
+    el("medgemmaStartServerBtn")?.addEventListener("click", () => startOllama());
     el("medgemmaCheckConnBtn")?.addEventListener("click", () => checkConnection());
     el("medgemmaUnloadBtn")?.addEventListener("click", async () => {
       const btn = el("medgemmaUnloadBtn");
@@ -1515,7 +1645,6 @@
     });
     const stopSrvBtn = el("medgemmaStopServerBtn");
     if (stopSrvBtn) {
-      stopSrvBtn.classList.toggle("hidden", !isLocalHostOrigin());
       stopSrvBtn.addEventListener("click", () => stopOllama());
     }
 
@@ -1605,6 +1734,8 @@
     buildThoughtHtml,
     buildMetaLine,
     pruneHistoryMap,
+    isLoopbackUrl,
+    resolveChatEndpoint,
   };
 
   if (typeof window !== "undefined") {

@@ -9359,6 +9359,20 @@ body.topbar-hidden .lecturer-ticker {
   font-size: 0.84rem;
 }
 
+.mg-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.mg-settings-actions .mg-btn-primary,
+.mg-settings-actions .mg-btn-secondary,
+.mg-settings-actions .mg-btn-danger {
+  padding: 6px 10px;
+  font-size: 0.8rem;
+}
+
 .mg-tabs {
   display: flex;
   border-bottom: 1px solid var(--border);
@@ -9449,6 +9463,47 @@ body.topbar-hidden .lecturer-ticker {
 
 .mg-offline-actions {
   margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+
+.mg-offline-error {
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+  color: var(--danger);
+  line-height: 1.45;
+}
+
+.mg-offline-helper {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.mg-offline-helper code {
+  direction: ltr;
+  unicode-bidi: isolate;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.74rem;
+}
+
+.mg-btn-compact {
+  padding: 4px 8px;
+  font-size: 0.76rem;
 }
 
 .mg-msg {
@@ -9646,6 +9701,12 @@ body.topbar-hidden .lecturer-ticker {
 .mg-btn-danger {
   background: var(--danger);
   color: #ffffff;
+}
+.mg-btn-primary:disabled,
+.mg-btn-secondary:disabled,
+.mg-btn-danger:disabled {
+  opacity: 0.65;
+  cursor: wait;
 }
 
 .mg-mode-bar {

@@ -13,6 +13,8 @@ const {
   pruneHistoryMap,
   MASCOT_SPRITES,
   resolveMascotMood,
+  isLoopbackUrl,
+  resolveChatEndpoint,
 } = require("../medgemma-chat.js");
 
 const skills = require("../medgemma-skills.js");
@@ -227,4 +229,33 @@ test("MASCOT_SPRITES defines valid existing PNG files for all 5 moods", () => {
     const stat = fs.statSync(absPath);
     assert.ok(stat.size > 200, `Sprite file unexpectedly tiny: ${absPath}`);
   }
+});
+
+test("isLoopbackUrl & resolveChatEndpoint support direct, local proxy, and remote bridge", () => {
+  assert.equal(isLoopbackUrl("http://127.0.0.1:11434"), true);
+  assert.equal(isLoopbackUrl("http://localhost:11434"), true);
+  assert.equal(isLoopbackUrl("https://my-tunnel.trycloudflare.com"), false);
+  assert.equal(isLoopbackUrl("not-a-url"), false);
+
+  assert.equal(
+    resolveChatEndpoint({ via: "proxy", isLocalHost: true, directUrl: "http://127.0.0.1:11434" }),
+    "/api/ai/chat"
+  );
+  assert.equal(
+    resolveChatEndpoint({
+      via: "proxy",
+      isLocalHost: false,
+      proxyOrigin: "http://127.0.0.1:8765/",
+      directUrl: "http://127.0.0.1:11434",
+    }),
+    "http://127.0.0.1:8765/api/ai/chat"
+  );
+  assert.equal(
+    resolveChatEndpoint({
+      via: "direct",
+      isLocalHost: false,
+      directUrl: "http://127.0.0.1:11434/",
+    }),
+    "http://127.0.0.1:11434/api/chat"
+  );
 });
