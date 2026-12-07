@@ -432,6 +432,11 @@
   const noteImageDrafts = {}; // qId -> Array<{ kind: "remote"|"local", ... }>
   const editingNoteQIds = new Set();
   let activeReplyComposer = null; // { qId, noteUserId, parentReplyId, replyToAuthor, editReplyId, draft }
+  let activeDrHatulNoteEditor = null; // { qId, draft, saving }
+  const DR_HATUL_USER_ID = "dr-hatul";
+  const DR_HATUL_AUTHOR = 'ד"ר חתול';
+  const DR_HATUL_EMOJI = "🐱";
+  const DR_HATUL_CATEGORY = "AI";
   const pendingDirtyQIds = new Set();
   const pendingReplyDirtyOps = new Map(); // replyId -> { action: "create"|"update"|"delete", qId, noteUserId, reply }
   const pendingProblemDirtyQIds = new Set();
@@ -2309,6 +2314,180 @@
     }
   }
 
+  async function saveDrHatulCommunityNote(qId, rawText) {
+    const text = String(rawText || "").trim();
+    if (!qId || !text) return false;
+    if (!canModerate()) {
+      showToast('🔒 עריכת הערת ד"ר חתול זמינה למנהלים ולמפקחים בלבד.');
+      return false;
+    }
+    const data = await moderatorFetch(`/api/admin/dr-hatul-note/${encodeURIComponent(qId)}`, {
+      method: "PUT",
+      body: JSON.stringify({ text }),
+    });
+    if (!communityNotes[qId] || typeof communityNotes[qId] !== "object") {
+      communityNotes[qId] = {};
+    }
+    const prevImages = Array.isArray(communityNotes[qId][DR_HATUL_USER_ID]?.images)
+      ? communityNotes[qId][DR_HATUL_USER_ID].images
+      : [];
+    communityNotes[qId][DR_HATUL_USER_ID] = data?.note || {
+      author: DR_HATUL_AUTHOR,
+      emoji: DR_HATUL_EMOJI,
+      category: DR_HATUL_CATEGORY,
+      text,
+      images: prevImages,
+      updatedAt: Date.now(),
+    };
+    lastNoteMutationAt = Date.now();
+    leaderboardLastFetchedAt = 0;
+    saveCommunityNotesCache();
+    if (serverOnline) {
+      fetch("/api/community-notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version: 1, notes: communityNotes }),
+      }).catch(() => {});
+    }
+    return true;
+  }
+
+  function openDrHatulNoteEditor(qId) {
+    if (!qId || !canModerate()) return;
+    const existingText = String(communityNotes[qId]?.[DR_HATUL_USER_ID]?.text || "");
+    activeDrHatulNoteEditor = { qId, draft: existingText, saving: false };
+    if (isSimReviewNotesActive()) simReviewState.notesExpanded = true;
+    else if (isStudyMode(currentMode)) notesExpanded = true;
+    refreshActiveNotesUI(qId, true);
+    if (!el("adminDashboardModal")?.classList.contains("hidden") && adminActiveTab === "moderation") {
+      renderAdminModerationTab();
+    }
+    setTimeout(() => {
+      const modOpen = !el("adminDashboardModal")?.classList.contains("hidden") && adminActiveTab === "moderation";
+      const scope = modOpen
+        ? el("adminModerationList")
+        : currentMode === "wisdom"
+        ? el("wisdomView")
+        : getActiveNotesDrawerEl();
+      const ta = (scope || document).querySelector(".dr-hatul-note-textarea");
+      if (ta) {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      }
+    }, 15);
+  }
+
+  function cancelDrHatulNoteEditor() {
+    const qId = activeDrHatulNoteEditor?.qId;
+    activeDrHatulNoteEditor = null;
+    if (qId) {
+      refreshActiveNotesUI(qId, true);
+    }
+    if (!el("adminDashboardModal")?.classList.contains("hidden") && adminActiveTab === "moderation") {
+      renderAdminModerationTab();
+    }
+  }
+
+  async function submitDrHatulNoteEditor(taEl = null) {
+    if (!activeDrHatulNoteEditor || activeDrHatulNoteEditor.saving) return;
+    const { qId, draft } = activeDrHatulNoteEditor;
+    const rawText = taEl ? taEl.value : draft;
+    const trimmed = String(rawText || "").trim();
+    if (!trimmed) {
+      showToast('✏️ כתוב תוכן להערת ד"ר חתול או לחץ הסר למחיקה.');
+      taEl?.focus();
+      return;
+    }
+    activeDrHatulNoteEditor.draft = rawText;
+    activeDrHatulNoteEditor.saving = true;
+    try {
+      await saveDrHatulCommunityNote(qId, trimmed);
+      activeDrHatulNoteEditor = null;
+      refreshActiveNotesUI(qId, true);
+      if (!el("adminDashboardModal")?.classList.contains("hidden") && adminActiveTab === "moderation") {
+        renderAdminModerationTab();
+      }
+      showToast('✏️ הערת ד"ר חתול עודכנה בהצלחה! 🐱');
+    } catch (err) {
+      if (activeDrHatulNoteEditor) activeDrHatulNoteEditor.saving = false;
+      showToast(`❌ שמירת השינוי נכשלה: ${err?.message || "שגיאה"}`);
+    }
+  }
+
+  function createDrHatulEditBtn(qId) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "note-card-action-btn";
+    btn.title = isFullAdmin() ? 'ערוך תגובת ד"ר חתול כמנהל' : 'ערוך תגובת ד"ר חתול כמפקח';
+    btn.textContent = "✏️ ערוך";
+    btn.onclick = () => openDrHatulNoteEditor(qId);
+    return btn;
+  }
+
+  function createDrHatulNoteEditorEl(qId) {
+    const editor = document.createElement("div");
+    editor.className = "note-reply-editor dr-hatul-note-editor";
+
+    const editorHead = document.createElement("div");
+    editorHead.className = "note-reply-editor-head";
+
+    const labelSpan = document.createElement("span");
+    labelSpan.textContent = isFullAdmin()
+      ? '✏️ עריכת תגובת ד"ר חתול (מנהל)'
+      : '✏️ עריכת תגובת ד"ר חתול (מפקח)';
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "link-btn";
+    cancelBtn.textContent = "ביטול";
+    cancelBtn.onclick = cancelDrHatulNoteEditor;
+
+    editorHead.append(labelSpan, cancelBtn);
+
+    const ta = document.createElement("textarea");
+    ta.className = "note-reply-textarea dr-hatul-note-textarea";
+    ta.rows = 5;
+    ta.placeholder = 'ערוך את תגובת ד"ר חתול... (Enter לשמירה, Shift+Enter לשורה חדשה)';
+    ta.value = activeDrHatulNoteEditor?.qId === qId ? activeDrHatulNoteEditor.draft || "" : "";
+    ta.addEventListener("input", () => {
+      if (activeDrHatulNoteEditor && activeDrHatulNoteEditor.qId === qId) {
+        activeDrHatulNoteEditor.draft = ta.value;
+      }
+    });
+    ta.addEventListener("keydown", (e) => {
+      if (handleNoteFormatKeydown(e, ta)) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        cancelDrHatulNoteEditor();
+        return;
+      }
+      if ((e.key === "Enter" || e.code === "Enter" || e.code === "NumpadEnter") && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        submitDrHatulNoteEditor(ta);
+      }
+    });
+
+    const footer = document.createElement("div");
+    footer.className = "dr-hatul-editor-footer";
+
+    const hintSpan = document.createElement("span");
+    hintSpan.className = "muted dr-hatul-editor-hint";
+    hintSpan.textContent = "Enter לשמירה · Shift+Enter לשורה חדשה · Esc לביטול";
+
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "btn-primary btn-sm";
+    saveBtn.title = "שמור שינויים (Enter)";
+    saveBtn.textContent = "💾 שמור שינויים";
+    saveBtn.onclick = () => submitDrHatulNoteEditor(ta);
+
+    footer.append(hintSpan, saveBtn);
+
+    const fmtToolbar = createNoteFormatToolbarEl(ta);
+    editor.append(editorHead, fmtToolbar, ta, footer);
+    return editor;
+  }
+
   function removeReplyLocallyWithDescendants(qId, noteUserId, rootReplyId) {
     const list = communityNoteReplies[qId]?.[noteUserId];
     if (!Array.isArray(list) || list.length === 0) return [rootReplyId];
@@ -3230,6 +3409,9 @@
 
           headActions.append(editBtn, delBtn);
         } else if (canModerate()) {
+          if (n.userId === DR_HATUL_USER_ID) {
+            headActions.appendChild(createDrHatulEditBtn(q.id));
+          }
           const adminDelBtn = document.createElement("button");
           adminDelBtn.type = "button";
           adminDelBtn.className = "note-card-action-btn danger admin-del";
@@ -3241,12 +3423,18 @@
 
         head.append(authorSpan, headActions);
 
-        const textDiv = document.createElement("div");
-        textDiv.className = "community-note-text";
-        renderFormattedNoteText(textDiv, n.text);
+        const isEditingDrHatulHere =
+          n.userId === DR_HATUL_USER_ID &&
+          canModerate() &&
+          activeDrHatulNoteEditor?.qId === q.id;
 
         card.append(head);
-        if (n.text && n.text.trim()) {
+        if (isEditingDrHatulHere) {
+          card.appendChild(createDrHatulNoteEditorEl(q.id));
+        } else if (n.text && n.text.trim()) {
+          const textDiv = document.createElement("div");
+          textDiv.className = "community-note-text";
+          renderFormattedNoteText(textDiv, n.text);
           card.appendChild(textDiv);
         }
         const imagesGrid = createNoteImagesGridEl(n.images, `תמונה בהערה של ${n.author}`);
@@ -4184,17 +4372,24 @@
 
     const nextOverridesJson = JSON.stringify(questionOverrides);
     const nextCustomQJson = JSON.stringify(customQuestions);
+    const isTypingDrHatulEdit = Boolean(document.activeElement?.classList?.contains("dr-hatul-note-textarea"));
     if (prevOverridesJson !== nextOverridesJson || prevCustomQJson !== nextCustomQJson) {
       rebuildEffectiveQuestions({ render: true });
     } else {
-      refreshActiveNotesUI(null, true);
+      if (!isTypingDrHatulEdit) {
+        refreshActiveNotesUI(null, true);
+      }
       refreshActiveQuestionProblemViews();
       updateProblemSyncBadge();
     }
     if (!el("adminDashboardModal")?.classList.contains("hidden")) {
       if (adminActiveTab === "overrides" && canEditQuestions()) {
         renderAdminOverridesTab();
-      } else if (adminActiveTab === "moderation" && canModerate()) {
+      } else if (
+        adminActiveTab === "moderation" &&
+        canModerate() &&
+        !(isTypingDrHatulEdit && el("adminModerationList")?.contains(document.activeElement))
+      ) {
         renderAdminModerationTab();
       }
     }
@@ -6127,11 +6322,6 @@
   }
 
   // MedGemma 2 AI Tutor Bridge ("ד"ר חתול") — Admin-only
-  const DR_HATUL_USER_ID = "dr-hatul";
-  const DR_HATUL_AUTHOR = 'ד"ר חתול';
-  const DR_HATUL_EMOJI = "🐱";
-  const DR_HATUL_CATEGORY = "AI";
-
   function isMedGemmaAvailable() {
     if (!isFullAdmin()) return false;
     if (currentMode === "exam" && simState.active) return false;
@@ -6196,31 +6386,7 @@
           }
         }
         try {
-          const data = await adminFetch(`/api/admin/dr-hatul-note/${encodeURIComponent(qId)}`, {
-            method: "PUT",
-            body: JSON.stringify({ text }),
-          });
-          if (!communityNotes[qId] || typeof communityNotes[qId] !== "object") {
-            communityNotes[qId] = {};
-          }
-          communityNotes[qId][DR_HATUL_USER_ID] = data?.note || {
-            author: DR_HATUL_AUTHOR,
-            emoji: DR_HATUL_EMOJI,
-            category: DR_HATUL_CATEGORY,
-            text,
-            images: [],
-            updatedAt: Date.now(),
-          };
-          lastNoteMutationAt = Date.now();
-          leaderboardLastFetchedAt = 0;
-          saveCommunityNotesCache();
-          if (serverOnline) {
-            fetch("/api/community-notes", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ version: 1, notes: communityNotes }),
-            }).catch(() => {});
-          }
+          await saveDrHatulCommunityNote(qId, text);
           if (isSimReviewNotesActive()) {
             simReviewState.notesExpanded = true;
           } else if (isStudyMode(currentMode) && filteredList?.[currentIndex]?.id === qId) {
@@ -10635,6 +10801,9 @@
 
       headActions.append(editBtn, delBtn);
     } else if (canModerate()) {
+      if (n.userId === DR_HATUL_USER_ID) {
+        headActions.appendChild(createDrHatulEditBtn(q.id));
+      }
       const adminDelBtn = document.createElement("button");
       adminDelBtn.type = "button";
       adminDelBtn.className = "note-card-action-btn danger admin-del";
@@ -10646,13 +10815,19 @@
 
     head.append(authorSpan, headActions);
 
-    const textDiv = document.createElement("div");
-    textDiv.className = "community-note-text";
-    textDiv.dir = "auto";
-    renderFormattedNoteText(textDiv, n.text, wisdomState.search);
+    const isEditingDrHatulHere =
+      n.userId === DR_HATUL_USER_ID &&
+      canModerate() &&
+      activeDrHatulNoteEditor?.qId === q.id;
 
     card.append(head);
-    if (n.text && n.text.trim()) {
+    if (isEditingDrHatulHere) {
+      card.appendChild(createDrHatulNoteEditorEl(q.id));
+    } else if (n.text && n.text.trim()) {
+      const textDiv = document.createElement("div");
+      textDiv.className = "community-note-text";
+      textDiv.dir = "auto";
+      renderFormattedNoteText(textDiv, n.text, wisdomState.search);
       card.appendChild(textDiv);
     }
     const wisdomImgsGrid = createNoteImagesGridEl(n.images, `תמונה בהערה של ${n.author}`);
@@ -14029,6 +14204,9 @@
       await moderatorFetch(`/api/admin/notes/${encodeURIComponent(qId)}/${encodeURIComponent(targetUserId)}`, {
         method: "DELETE",
       });
+      if (targetUserId === DR_HATUL_USER_ID && activeDrHatulNoteEditor?.qId === qId) {
+        activeDrHatulNoteEditor = null;
+      }
       if (communityNotes[qId]) {
         delete communityNotes[qId][targetUserId];
         if (Object.keys(communityNotes[qId]).length === 0) delete communityNotes[qId];
@@ -15008,10 +15186,11 @@
     listWrap.innerHTML = "";
 
     const feed = [];
-    if (adminModerationFilter === "all" || adminModerationFilter === "notes") {
+    if (adminModerationFilter === "all" || adminModerationFilter === "notes" || adminModerationFilter === "dr_hatul") {
       Object.entries(communityNotes).forEach(([qId, byUser]) => {
         if (!byUser || typeof byUser !== "object") return;
         Object.entries(byUser).forEach(([userId, entry]) => {
+          if (adminModerationFilter === "dr_hatul" && userId !== DR_HATUL_USER_ID) return;
           if (!entry || typeof entry.text !== "string" || !entry.text.trim()) return;
           feed.push({
             kind: "note",
@@ -15025,27 +15204,29 @@
         });
       });
 
-      Object.entries(communityNoteReplies).forEach(([qId, byNoteUser]) => {
-        if (!byNoteUser || typeof byNoteUser !== "object") return;
-        Object.entries(byNoteUser).forEach(([noteUserId, list]) => {
-          if (!Array.isArray(list)) return;
-          list.forEach((r) => {
-            if (!r || !r.replyId || typeof r.text !== "string" || !r.text.trim()) return;
-            feed.push({
-              kind: "reply",
-              qId,
-              noteUserId,
-              replyId: r.replyId,
-              replyToAuthor: r.replyToAuthor || "",
-              userId: r.userId,
-              author: r.author || "אנונימי",
-              emoji: r.emoji || "💬",
-              text: r.text.trim(),
-              updatedAt: Number(r.updatedAt || r.createdAt) || 0,
+      if (adminModerationFilter !== "dr_hatul") {
+        Object.entries(communityNoteReplies).forEach(([qId, byNoteUser]) => {
+          if (!byNoteUser || typeof byNoteUser !== "object") return;
+          Object.entries(byNoteUser).forEach(([noteUserId, list]) => {
+            if (!Array.isArray(list)) return;
+            list.forEach((r) => {
+              if (!r || !r.replyId || typeof r.text !== "string" || !r.text.trim()) return;
+              feed.push({
+                kind: "reply",
+                qId,
+                noteUserId,
+                replyId: r.replyId,
+                replyToAuthor: r.replyToAuthor || "",
+                userId: r.userId,
+                author: r.author || "אנונימי",
+                emoji: r.emoji || "💬",
+                text: r.text.trim(),
+                updatedAt: Number(r.updatedAt || r.createdAt) || 0,
+              });
             });
           });
         });
-      });
+      }
     }
 
     if (adminModerationFilter === "all" || adminModerationFilter === "problems" || adminModerationFilter === "flagged_problems") {
@@ -15145,6 +15326,10 @@
         actions.appendChild(clearFlagsBtn);
       }
 
+      if (item.kind === "note" && item.userId === DR_HATUL_USER_ID && canModerate()) {
+        actions.appendChild(createDrHatulEditBtn(item.qId));
+      }
+
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "note-card-action-btn danger admin-del";
@@ -15158,11 +15343,20 @@
       actions.append(jumpBtn, delBtn);
       head.append(badges, actions);
 
-      const textDiv = document.createElement("div");
-      textDiv.className = "admin-feed-text";
-      textDiv.textContent = item.text || "(ללא פירוט טקסטואלי)";
+      const isEditingDrHatulHere =
+        item.kind === "note" &&
+        item.userId === DR_HATUL_USER_ID &&
+        canModerate() &&
+        activeDrHatulNoteEditor?.qId === item.qId;
 
-      card.append(head, textDiv);
+      if (isEditingDrHatulHere) {
+        card.append(head, createDrHatulNoteEditorEl(item.qId));
+      } else {
+        const textDiv = document.createElement("div");
+        textDiv.className = "admin-feed-text";
+        textDiv.textContent = item.text || "(ללא פירוט טקסטואלי)";
+        card.append(head, textDiv);
+      }
       listWrap.appendChild(card);
     });
   }

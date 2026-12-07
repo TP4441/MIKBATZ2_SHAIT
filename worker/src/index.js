@@ -4833,6 +4833,12 @@ async function handleAdminPutDrHatulNote(request, env, qId) {
     return errorResponse("Note is too long (max 8000 chars)", 400);
   }
 
+  const existingRow = await env.DB
+    .prepare("SELECT images_json FROM community_notes WHERE q_id = ? AND user_id = ?")
+    .bind(safeQId, DR_HATUL_NOTE_USER_ID)
+    .first();
+  const existingImages = parseNoteImagesJson(existingRow?.images_json);
+
   const updatedAt = Date.now();
   await env.DB
     .prepare(
@@ -4869,7 +4875,7 @@ async function handleAdminPutDrHatulNote(request, env, qId) {
       emoji: DR_HATUL_NOTE_EMOJI,
       category: DR_HATUL_NOTE_CATEGORY,
       text: rawText,
-      images: [],
+      images: existingImages,
       updatedAt,
     },
   });
@@ -6682,6 +6688,16 @@ export default {
         return finalize(jsonResponse({ ok: true, qId, problemUserId }));
       }
 
+      const adminDrHatulMatch = path.match(/^\/api\/admin\/dr-hatul-note\/([^/]+)$/);
+      if (adminDrHatulMatch && method === "PUT") {
+        const actorAuth = await verifyAdminOrSupervisor(request, trackedEnv);
+        if (!actorAuth.ok) {
+          return finalize(authFailureResponse(actorAuth));
+        }
+        const qId = decodeURIComponent(adminDrHatulMatch[1]);
+        return finalize(await handleAdminPutDrHatulNote(request, trackedEnv, qId));
+      }
+
       // All other /api/admin/* endpoints require valid Bearer HMAC token
       if (path.startsWith("/api/admin/")) {
         const auth = await verifyAdminToken(request, trackedEnv);
@@ -6743,12 +6759,6 @@ export default {
         if (adminVersionMatch && method === "DELETE") {
           const releaseId = decodeURIComponent(adminVersionMatch[1]);
           return finalize(await handleAdminDeleteVersionRelease(trackedEnv, releaseId));
-        }
-
-        const adminDrHatulMatch = path.match(/^\/api\/admin\/dr-hatul-note\/([^/]+)$/);
-        if (adminDrHatulMatch && method === "PUT") {
-          const qId = decodeURIComponent(adminDrHatulMatch[1]);
-          return finalize(await handleAdminPutDrHatulNote(request, trackedEnv, qId));
         }
 
         if (method === "GET" && path === "/api/admin/feedback") {

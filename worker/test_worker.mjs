@@ -2890,10 +2890,37 @@ async function run() {
     console.log("✓ Custom questions role logic: supervisor auto-approves, regular user submits for dashboard approval");
   }
 
-  // 8c. Admin Dr. Hatul community note publishing
+  // 8c. Admin & Supervisor Dr. Hatul community note publishing and editing
   {
     const authHeader = { Authorization: `Bearer ${adminToken}` };
     const testQId = `q_hatul_${Date.now()}`;
+    const regUser = {
+      userId: `u_hatul_reg_${Date.now()}`,
+      clientSecret: "hatul-reg-secret-12345678",
+      name: `תות_${Date.now()}`,
+      emoji: "🍓",
+      category: "פירות",
+    };
+    const supUser = {
+      userId: `u_hatul_sup_${Date.now()}`,
+      clientSecret: "hatul-sup-secret-12345678",
+      name: `לימון_${Date.now()}`,
+      emoji: "🍋",
+      category: "פירות",
+    };
+
+    assert.equal((await req("/api/identities/ping", { method: "POST", body: regUser })).status, 200);
+    assert.equal((await req("/api/identities/ping", { method: "POST", body: supUser })).status, 200);
+    assert.equal(
+      (
+        await req(`/api/admin/users/${supUser.userId}/role`, {
+          method: "POST",
+          headers: authHeader,
+          body: { role: "supervisor" },
+        })
+      ).status,
+      200
+    );
 
     // Unauthenticated call must fail
     const unauthPut = await req(`/api/admin/dr-hatul-note/${encodeURIComponent(testQId)}`, {
@@ -2901,6 +2928,14 @@ async function run() {
       body: { text: "לא מורשה" },
     });
     assert.equal(unauthPut.status, 401);
+
+    // Regular user must get 403
+    const regPut = await req(`/api/admin/dr-hatul-note/${encodeURIComponent(testQId)}`, {
+      method: "PUT",
+      headers: { "X-User-Id": regUser.userId, "X-Client-Secret": regUser.clientSecret },
+      body: { text: "משתמש רגיל" },
+    });
+    assert.equal(regPut.status, 403);
 
     // Publish Dr. Hatul note as admin
     const pubRes = await req(`/api/admin/dr-hatul-note/${encodeURIComponent(testQId)}`, {
@@ -2914,11 +2949,21 @@ async function run() {
     assert.equal(pubRes.data.note.emoji, "🐱");
     assert.equal(pubRes.data.note.category, "AI");
 
+    // Supervisor can edit Dr. Hatul's existing note
+    const supEditRes = await req(`/api/admin/dr-hatul-note/${encodeURIComponent(testQId)}`, {
+      method: "PUT",
+      headers: { "X-User-Id": supUser.userId, "X-Client-Secret": supUser.clientSecret },
+      body: { text: "הסבר ערוך של ד\"ר חתול על ידי מפקח" },
+    });
+    assert.equal(supEditRes.status, 200, `Supervisor edit of Dr. Hatul note failed: ${JSON.stringify(supEditRes.data)}`);
+    assert.equal(supEditRes.data.note.author, 'ד"ר חתול');
+    assert.equal(supEditRes.data.note.text, "הסבר ערוך של ד\"ר חתול על ידי מפקח");
+
     // Verify it appears in /api/bootstrap and NOT in /api/leaderboard
     const bootRes = await req("/api/bootstrap");
     assert.equal(bootRes.status, 200);
     assert.equal(bootRes.data.notes?.[testQId]?.["dr-hatul"]?.author, 'ד"ר חתול');
-    assert.equal(bootRes.data.notes?.[testQId]?.["dr-hatul"]?.text, "הסבר קליני של ד\"ר חתול");
+    assert.equal(bootRes.data.notes?.[testQId]?.["dr-hatul"]?.text, "הסבר ערוך של ד\"ר חתול על ידי מפקח");
 
     const lbRes = await req("/api/leaderboard");
     assert.equal(lbRes.status, 200);
@@ -2934,7 +2979,9 @@ async function run() {
       headers: authHeader,
     });
     assert.equal(delRes.status, 200);
-    console.log("✓ Dr. Hatul community note publishes to community_notes and stays off leaderboard");
+    await req(`/api/admin/users/${regUser.userId}`, { method: "DELETE", headers: authHeader });
+    await req(`/api/admin/users/${supUser.userId}`, { method: "DELETE", headers: authHeader });
+    console.log("✓ Dr. Hatul community note allows admin & supervisor editing and stays off leaderboard");
   }
 
   // 9. Rate-limit lockout after 5 consecutive wrong password attempts

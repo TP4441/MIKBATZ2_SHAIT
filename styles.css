@@ -2302,6 +2302,22 @@ button,
   border-color: var(--primary-ink);
 }
 
+.dr-hatul-note-textarea {
+  min-height: 96px;
+}
+
+.dr-hatul-editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dr-hatul-editor-hint {
+  font-size: 0.74rem;
+}
+
 .community-note-head {
   display: flex;
   justify-content: space-between;
