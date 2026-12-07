@@ -1593,33 +1593,6 @@
     if (settings.provider === "notebooklm" && !nlmState.loaded && !nlmState.loading) {
       loadNlmStatus();
     }
-    if (settings.provider === "notebooklm" && nlmState.loaded && !nlmState.authenticated) {
-      list.innerHTML = `
-        <div class="mg-offline-card">
-          <div class="mg-offline-title">חיבור NotebookLM לא פעיל כרגע 📓</div>
-          <p class="mg-offline-desc">
-            יש להפעיל את הגשר המקומי (<bdi dir="ltr">server.py</bdi>) ולוודא התחברות חד-פעמית עם <code dir="ltr">notebooklm login</code>.
-          </p>
-          ${nlmState.error ? `<p class="mg-offline-error">${escapeHtml(nlmState.error)}</p>` : ""}
-          <div class="mg-offline-actions">
-            <button type="button" class="mg-btn-primary" id="mgLoginNlmBtn">🔑 פתח חלון התחברות</button>
-            <button type="button" class="mg-btn-secondary" id="mgRetryNlmBtn">🔄 בדוק חיבור שוב</button>
-            <button type="button" class="mg-btn-secondary" id="mgOpenNlmSettingsBtn">⚙️ הגדרות מיפוי</button>
-          </div>
-        </div>
-      `;
-      const loginNlmBtn = el("mgLoginNlmBtn");
-      if (loginNlmBtn) loginNlmBtn.onclick = () => startNotebookLmLogin(loginNlmBtn);
-      const retryNlm = el("mgRetryNlmBtn");
-      if (retryNlm) retryNlm.onclick = () => loadNlmStatus(true);
-      const openNlmSettings = el("mgOpenNlmSettingsBtn");
-      if (openNlmSettings) {
-        openNlmSettings.onclick = () => {
-          el("medgemmaSettingsPanel")?.classList.remove("hidden");
-        };
-      }
-      return;
-    }
 
     const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
     const provider = settings.provider || DEFAULT_PROVIDER;
