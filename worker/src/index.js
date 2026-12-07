@@ -4812,6 +4812,69 @@ async function handleAdminPutOverride(request, env, qId, actorAuth = null) {
   return jsonResponse({ ok: true, qId, override: formatOverrideRow(savedRow) });
 }
 
+const DR_HATUL_NOTE_USER_ID = "dr-hatul";
+const DR_HATUL_NOTE_AUTHOR = 'ד"ר חתול';
+const DR_HATUL_NOTE_EMOJI = "🐱";
+const DR_HATUL_NOTE_CATEGORY = "AI";
+
+async function handleAdminPutDrHatulNote(request, env, qId) {
+  const safeQId = String(qId || "").trim();
+  if (!safeQId || safeQId.length > 120) {
+    return errorResponse("Invalid qId", 400);
+  }
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse("Invalid JSON", 400);
+
+  const rawText = typeof body.text === "string" ? body.text.trim() : "";
+  if (!rawText) {
+    return errorResponse("Note text is required", 400);
+  }
+  if (rawText.length > 8000) {
+    return errorResponse("Note is too long (max 8000 chars)", 400);
+  }
+
+  const updatedAt = Date.now();
+  await env.DB
+    .prepare(
+      `INSERT INTO community_notes (q_id, user_id, author, emoji, category, text, images_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, '[]', ?)
+       ON CONFLICT(q_id, user_id) DO UPDATE SET
+         author = excluded.author,
+         emoji = excluded.emoji,
+         category = excluded.category,
+         text = excluded.text,
+         updated_at = excluded.updated_at`
+    )
+    .bind(
+      safeQId,
+      DR_HATUL_NOTE_USER_ID,
+      DR_HATUL_NOTE_AUTHOR,
+      DR_HATUL_NOTE_EMOJI,
+      DR_HATUL_NOTE_CATEGORY,
+      rawText,
+      updatedAt
+    )
+    .run();
+
+  const communityVersion = await bumpCommunityVersion(env.DB, updatedAt);
+  invalidateLeaderboardCache();
+
+  return jsonResponse({
+    ok: true,
+    qId: safeQId,
+    userId: DR_HATUL_NOTE_USER_ID,
+    communityVersion,
+    note: {
+      author: DR_HATUL_NOTE_AUTHOR,
+      emoji: DR_HATUL_NOTE_EMOJI,
+      category: DR_HATUL_NOTE_CATEGORY,
+      text: rawText,
+      images: [],
+      updatedAt,
+    },
+  });
+}
+
 async function handleAdminImportLegacy(request, env) {
   const body = await readJsonBody(request);
   if (!body) return errorResponse("Invalid JSON", 400);
@@ -6680,6 +6743,12 @@ export default {
         if (adminVersionMatch && method === "DELETE") {
           const releaseId = decodeURIComponent(adminVersionMatch[1]);
           return finalize(await handleAdminDeleteVersionRelease(trackedEnv, releaseId));
+        }
+
+        const adminDrHatulMatch = path.match(/^\/api\/admin\/dr-hatul-note\/([^/]+)$/);
+        if (adminDrHatulMatch && method === "PUT") {
+          const qId = decodeURIComponent(adminDrHatulMatch[1]);
+          return finalize(await handleAdminPutDrHatulNote(request, trackedEnv, qId));
         }
 
         if (method === "GET" && path === "/api/admin/feedback") {

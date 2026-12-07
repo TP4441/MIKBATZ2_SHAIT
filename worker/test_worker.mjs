@@ -2890,6 +2890,53 @@ async function run() {
     console.log("✓ Custom questions role logic: supervisor auto-approves, regular user submits for dashboard approval");
   }
 
+  // 8c. Admin Dr. Hatul community note publishing
+  {
+    const authHeader = { Authorization: `Bearer ${adminToken}` };
+    const testQId = `q_hatul_${Date.now()}`;
+
+    // Unauthenticated call must fail
+    const unauthPut = await req(`/api/admin/dr-hatul-note/${encodeURIComponent(testQId)}`, {
+      method: "PUT",
+      body: { text: "לא מורשה" },
+    });
+    assert.equal(unauthPut.status, 401);
+
+    // Publish Dr. Hatul note as admin
+    const pubRes = await req(`/api/admin/dr-hatul-note/${encodeURIComponent(testQId)}`, {
+      method: "PUT",
+      headers: authHeader,
+      body: { text: "הסבר קליני של ד\"ר חתול" },
+    });
+    assert.equal(pubRes.status, 200, `Dr. Hatul note publish failed: ${JSON.stringify(pubRes.data)}`);
+    assert.equal(pubRes.data.userId, "dr-hatul");
+    assert.equal(pubRes.data.note.author, 'ד"ר חתול');
+    assert.equal(pubRes.data.note.emoji, "🐱");
+    assert.equal(pubRes.data.note.category, "AI");
+
+    // Verify it appears in /api/bootstrap and NOT in /api/leaderboard
+    const bootRes = await req("/api/bootstrap");
+    assert.equal(bootRes.status, 200);
+    assert.equal(bootRes.data.notes?.[testQId]?.["dr-hatul"]?.author, 'ד"ר חתול');
+    assert.equal(bootRes.data.notes?.[testQId]?.["dr-hatul"]?.text, "הסבר קליני של ד\"ר חתול");
+
+    const lbRes = await req("/api/leaderboard");
+    assert.equal(lbRes.status, 200);
+    assert.equal(
+      (lbRes.data.entries || []).some((e) => e.userId === "dr-hatul"),
+      false,
+      "dr-hatul bot identity must not appear on leaderboard"
+    );
+
+    // Cleanup via admin delete
+    const delRes = await req(`/api/admin/notes/${encodeURIComponent(testQId)}/dr-hatul`, {
+      method: "DELETE",
+      headers: authHeader,
+    });
+    assert.equal(delRes.status, 200);
+    console.log("✓ Dr. Hatul community note publishes to community_notes and stays off leaderboard");
+  }
+
   // 9. Rate-limit lockout after 5 consecutive wrong password attempts
   {
     for (let i = 0; i < 4; i++) {

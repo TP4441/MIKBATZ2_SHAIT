@@ -278,10 +278,14 @@ test("resolvePowerOffMode stops server when local or bridge available, otherwise
   assert.equal(resolvePowerOffMode({ isLocalHost: false, bridgeAvailable: false }), "unload-only");
 });
 
-test("stripAssistantPreamble strips conversational Dr. Gemma intros while preserving medical text", () => {
+test("stripAssistantPreamble strips conversational Dr. Gemma / Dr. Hatul intros while preserving medical text", () => {
   assert.equal(
     stripAssistantPreamble('שלום, אני ד"ר גמה. להלן הרמז הקליני הממוקד לשאלה 17:\n- ממצא ראשון'),
     "- ממצא ראשון"
+  );
+  assert.equal(
+    stripAssistantPreamble('שלום, אני ד"ר חתול. להלן ההסבר המלא:\n- ממצא שני'),
+    "- ממצא שני"
   );
   assert.equal(
     stripAssistantPreamble("להלן הרמז הקליני:\n- התועלת הפיזיולוגית"),

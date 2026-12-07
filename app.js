@@ -6126,7 +6126,12 @@
     return btn;
   }
 
-  // MedGemma 2 AI Tutor Bridge ("ד"ר גמה") — Admin-only
+  // MedGemma 2 AI Tutor Bridge ("ד"ר חתול") — Admin-only
+  const DR_HATUL_USER_ID = "dr-hatul";
+  const DR_HATUL_AUTHOR = 'ד"ר חתול';
+  const DR_HATUL_EMOJI = "🐱";
+  const DR_HATUL_CATEGORY = "AI";
+
   function isMedGemmaAvailable() {
     if (!isFullAdmin()) return false;
     if (currentMode === "exam" && simState.active) return false;
@@ -6177,18 +6182,57 @@
 
   function initMedGemmaChatBridge() {
     window.MikbatzMedGemmaChat?.init({
-      onSaveToNote: (aiText, qId) => {
-        if (!qId || !aiText) return;
-        const existing = String(progress.notes?.[qId] || "").trim();
-        const addition = `--- ד"ר גמה (AI) ---\n${String(aiText).trim()}`;
-        progress.notes[qId] = existing ? `${existing}\n\n${addition}` : addition;
-        saveProgress();
-        const activeQ = filteredList?.[currentIndex];
-        if (activeQ && activeQ.id === qId) {
-          const inputEl = el("qNoteInput");
-          if (inputEl) inputEl.value = progress.notes[qId];
+      onSaveToNote: async (aiText, qId) => {
+        const text = String(aiText || "").trim();
+        if (!qId || !text) return false;
+        if (!isFullAdmin()) {
+          showToast('🔒 פרסום הערת ד"ר חתול לקהילה זמין למנהלים בלבד.');
+          return false;
         }
-        showToast("ההסבר נשמר להערה האישית 📌", "success");
+        const existingDrNote = communityNotes[qId]?.[DR_HATUL_USER_ID];
+        if (existingDrNote && String(existingDrNote.text || "").trim()) {
+          if (!confirm('כבר קיימת הערת קהילה של ד"ר חתול לשאלה זו. להחליף אותה בהסבר החדש?')) {
+            return false;
+          }
+        }
+        try {
+          const data = await adminFetch(`/api/admin/dr-hatul-note/${encodeURIComponent(qId)}`, {
+            method: "PUT",
+            body: JSON.stringify({ text }),
+          });
+          if (!communityNotes[qId] || typeof communityNotes[qId] !== "object") {
+            communityNotes[qId] = {};
+          }
+          communityNotes[qId][DR_HATUL_USER_ID] = data?.note || {
+            author: DR_HATUL_AUTHOR,
+            emoji: DR_HATUL_EMOJI,
+            category: DR_HATUL_CATEGORY,
+            text,
+            images: [],
+            updatedAt: Date.now(),
+          };
+          lastNoteMutationAt = Date.now();
+          leaderboardLastFetchedAt = 0;
+          saveCommunityNotesCache();
+          if (serverOnline) {
+            fetch("/api/community-notes", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ version: 1, notes: communityNotes }),
+            }).catch(() => {});
+          }
+          if (isSimReviewNotesActive()) {
+            simReviewState.notesExpanded = true;
+          } else if (isStudyMode(currentMode) && filteredList?.[currentIndex]?.id === qId) {
+            notesExpanded = true;
+          }
+          refreshActiveNotesUI(qId, false);
+          showToast('הערת ד"ר חתול פורסמה לקהילה 🐱');
+          return true;
+        } catch (err) {
+          showToast(`❌ פרסום ההערה נכשל: ${err?.message || "שגיאה"}`);
+          return false;
+        }
       },
     });
     syncMedGemmaAvailability();

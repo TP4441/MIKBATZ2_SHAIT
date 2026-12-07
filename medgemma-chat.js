@@ -70,7 +70,7 @@
   function stripAssistantPreamble(text) {
     let out = String(text ?? "");
     out = out.replace(
-      /^\s*(?:שלום[,!.\s—\-]*\s*)?(?:אני\s+)?ד["״']?ר\s+גמה[^.\n:]*[.:]?\s*(?:להלן[^:\n]*:\s*)?/i,
+      /^\s*(?:שלום[,!.\s—\-]*\s*)?(?:אני\s+)?ד["״']?ר\s+(?:גמה|חתול)[^.\n:]*[.:]?\s*(?:להלן[^:\n]*:\s*)?/i,
       ""
     );
     out = out.replace(/^\s*להלן\s+(?:ה?רמז|ה?הסבר|תשובה|פירוק)[^\n:]{0,60}:\s*/i, "");
@@ -1311,7 +1311,7 @@
           : "לחץ על \"הדלק וחבר\" אם שרת התרגול או Ollama רצים ברקע, עם המודל <code>medgemma2-mikbatz2</code>.";
       list.innerHTML = `
         <div class="mg-offline-card">
-          <div class="mg-offline-title">ד"ר גמה המקומי לא מחובר כרגע 🩺</div>
+          <div class="mg-offline-title">ד"ר חתול המקומי לא מחובר כרגע 🐱</div>
           <p class="mg-offline-desc">
             האתר ממשיך לעבוד כרגיל. ${offlineDesc}
           </p>
@@ -1402,14 +1402,24 @@
           const saveBtn = document.createElement("button");
           saveBtn.type = "button";
           saveBtn.className = "mg-save-note-btn";
-          saveBtn.textContent = "📌 שמור להערה שלי";
-          saveBtn.onclick = () => {
-            if (typeof callbacks.onSaveToNote === "function") {
-              callbacks.onSaveToNote(m.content, currentCtx.question.id);
-              saveBtn.textContent = "✓ נשמר להערה";
-              saveBtn.disabled = true;
-              setTransientMood("happy", 2000);
+          saveBtn.textContent = "🐱 פרסם כהערת קהילה";
+          saveBtn.title = 'פרסם כהערת קהילה של ד"ר חתול לשאלה זו';
+          saveBtn.onclick = async () => {
+            if (typeof callbacks.onSaveToNote !== "function") return;
+            saveBtn.disabled = true;
+            saveBtn.textContent = "⏳ מפרסם...";
+            try {
+              const saved = await callbacks.onSaveToNote(m.content, currentCtx.question.id);
+              if (saved !== false) {
+                saveBtn.textContent = "✓ פורסם לקהילה";
+                setTransientMood("happy", 2000);
+                return;
+              }
+            } catch {
+              // Handled by callback toast
             }
+            saveBtn.disabled = false;
+            saveBtn.textContent = "🐱 פרסם כהערת קהילה";
           };
           actions.appendChild(saveBtn);
           bubble.appendChild(actions);

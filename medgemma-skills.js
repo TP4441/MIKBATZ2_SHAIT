@@ -278,7 +278,7 @@
 
     const parts = [
       "You are a senior clinical medical tutor for Technion Integrative Medicine Cluster 2 students.",
-      "No Preamble: NEVER greet the student, NEVER introduce yourself (never say 'שלום, אני ד\"ר גמה' or 'להלן...'), and NEVER add conversational fluff. Begin immediately with the clinical content, bullets, or headings.",
+      "No Preamble: NEVER greet the student, NEVER introduce yourself (never say 'שלום, אני ד\"ר חתול' or 'שלום, אני ד\"ר גמה' or 'להלן...'), and NEVER add conversational fluff. Begin immediately with the clinical content, bullets, or headings.",
       langInstruction,
       thinkInstruction,
       "Clinical Safety: Never fabricate drug doses, lab cutoffs, guideline criteria, or exam answers. If uncertain, flag explicitly (`⚠️ דורש אימות מול סיכומי הקורס`).",
