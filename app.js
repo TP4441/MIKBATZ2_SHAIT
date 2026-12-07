@@ -2626,11 +2626,316 @@
     }
   }
 
+  function appendNoteTextWithSearch(parentEl, str, searchTerm) {
+    if (!str) return;
+    const term = String(searchTerm || "").trim();
+    if (!term) {
+      parentEl.appendChild(document.createTextNode(str));
+      return;
+    }
+    const lowerText = str.toLowerCase();
+    const lowerTerm = term.toLowerCase();
+    const termLen = lowerTerm.length;
+    let cursor = 0;
+    let hit = lowerText.indexOf(lowerTerm, cursor);
+    if (hit < 0) {
+      parentEl.appendChild(document.createTextNode(str));
+      return;
+    }
+    while (hit >= 0) {
+      if (hit > cursor) {
+        parentEl.appendChild(document.createTextNode(str.slice(cursor, hit)));
+      }
+      const mark = document.createElement("mark");
+      mark.className = "wisdom-search-hit";
+      mark.textContent = str.slice(hit, hit + termLen);
+      parentEl.appendChild(mark);
+      cursor = hit + termLen;
+      hit = lowerText.indexOf(lowerTerm, cursor);
+    }
+    if (cursor < str.length) {
+      parentEl.appendChild(document.createTextNode(str.slice(cursor)));
+    }
+  }
+
+  function findClosingSingleStar(text, startIdx) {
+    for (let j = startIdx; j < text.length; j += 1) {
+      if (text[j] === "*" && text[j + 1] !== "*" && text[j - 1] !== "*" && !/\s/.test(text[j - 1])) {
+        return j;
+      }
+    }
+    return -1;
+  }
+
+  function appendInlineFormattedNoteText(parentEl, text, searchTerm = "") {
+    let pos = 0;
+    while (pos < text.length) {
+      let nextIdx = -1;
+      let nextType = null;
+      let closeIdx = -1;
+
+      for (let i = pos; i < text.length; i += 1) {
+        if (text[i] === "*" && text[i + 1] === "*") {
+          const c = text.indexOf("**", i + 2);
+          if (c > i + 2) {
+            nextIdx = i;
+            nextType = "bold";
+            closeIdx = c;
+            break;
+          }
+        } else if (text[i] === "_" && text[i + 1] === "_") {
+          const c = text.indexOf("__", i + 2);
+          if (c > i + 2) {
+            nextIdx = i;
+            nextType = "underline";
+            closeIdx = c;
+            break;
+          }
+        } else if (text[i] === "*" && text[i + 1] !== "*" && i + 1 < text.length && !/\s/.test(text[i + 1])) {
+          const c = findClosingSingleStar(text, i + 1);
+          if (c > i + 1) {
+            nextIdx = i;
+            nextType = "italic";
+            closeIdx = c;
+            break;
+          }
+        }
+      }
+
+      if (nextIdx === -1) {
+        appendNoteTextWithSearch(parentEl, text.slice(pos), searchTerm);
+        break;
+      }
+
+      if (nextIdx > pos) {
+        appendNoteTextWithSearch(parentEl, text.slice(pos, nextIdx), searchTerm);
+      }
+
+      const markerLen = nextType === "italic" ? 1 : 2;
+      const inner = text.slice(nextIdx + markerLen, closeIdx);
+      const elNode = document.createElement(
+        nextType === "bold" ? "strong" : nextType === "underline" ? "u" : "em"
+      );
+      appendInlineFormattedNoteText(elNode, inner, searchTerm);
+      parentEl.appendChild(elNode);
+      pos = closeIdx + markerLen;
+    }
+  }
+
+  function renderFormattedNoteText(parentEl, rawText, searchTerm = "") {
+    if (!parentEl) return;
+    const text = typeof rawText === "string" ? rawText : String(rawText || "");
+    parentEl.textContent = "";
+    if (!text) return;
+
+    const frag = document.createDocumentFragment();
+    const lines = text.split("\n");
+    let prevWasBlock = false;
+
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      const headingMatch = line.match(/^\s*(#{1,3})\s+(.+)$/);
+      if (headingMatch) {
+        const level = headingMatch[1].length;
+        const hEl = document.createElement("div");
+        hEl.className = `note-fmt-h note-fmt-h${level}`;
+        appendInlineFormattedNoteText(hEl, headingMatch[2], searchTerm);
+        frag.appendChild(hEl);
+        prevWasBlock = true;
+      } else {
+        if (i > 0 && !prevWasBlock) {
+          frag.appendChild(document.createTextNode("\n"));
+        }
+        if (line.length > 0) {
+          appendInlineFormattedNoteText(frag, line, searchTerm);
+        }
+        prevWasBlock = false;
+      }
+    }
+
+    parentEl.appendChild(frag);
+  }
+
+  function applyNoteTextFormat(textareaEl, formatType) {
+    if (!textareaEl) return;
+    const val = textareaEl.value || "";
+    const start = textareaEl.selectionStart ?? val.length;
+    const end = textareaEl.selectionEnd ?? val.length;
+
+    const inlineMarkers = { bold: "**", italic: "*", underline: "__" };
+    if (inlineMarkers[formatType]) {
+      const m = inlineMarkers[formatType];
+      const mLen = m.length;
+      const selected = val.slice(start, end);
+
+      if (
+        start !== end &&
+        selected.length >= mLen * 2 &&
+        selected.startsWith(m) &&
+        selected.endsWith(m)
+      ) {
+        const inner = selected.slice(mLen, selected.length - mLen);
+        textareaEl.setRangeText(inner, start, end, "select");
+        textareaEl.setSelectionRange(start, start + inner.length);
+      } else if (
+        start >= mLen &&
+        val.slice(start - mLen, start) === m &&
+        val.slice(end, end + mLen) === m
+      ) {
+        textareaEl.setRangeText(selected, start - mLen, end + mLen, "select");
+        textareaEl.setSelectionRange(start - mLen, end - mLen);
+      } else if (start !== end) {
+        const wrapped = m + selected + m;
+        textareaEl.setRangeText(wrapped, start, end, "select");
+        textareaEl.setSelectionRange(start + mLen, end + mLen);
+      } else {
+        textareaEl.setRangeText(m + m, start, end, "end");
+        textareaEl.setSelectionRange(start + mLen, start + mLen);
+      }
+    } else {
+      const lineStart = start === 0 ? 0 : val.lastIndexOf("\n", start - 1) + 1;
+      const rawLineEnd = val.indexOf("\n", end);
+      const lineEnd = rawLineEnd === -1 ? val.length : rawLineEnd;
+      const block = val.slice(lineStart, lineEnd);
+      const lines = block.split("\n");
+
+      let targetPrefix = "";
+      if (formatType === "heading-cycle") {
+        const firstMatch = (lines[0] || "").match(/^(#{1,3})\s+/);
+        if (!firstMatch) targetPrefix = "# ";
+        else if (firstMatch[1] === "#") targetPrefix = "## ";
+        else if (firstMatch[1] === "##") targetPrefix = "### ";
+        else targetPrefix = "";
+      } else if (formatType === "h1") {
+        targetPrefix = "# ";
+      } else if (formatType === "h2") {
+        targetPrefix = "## ";
+      } else if (formatType === "h3") {
+        targetPrefix = "### ";
+      }
+
+      const allAlreadyHaveTarget =
+        targetPrefix !== "" &&
+        lines.every((ln) => ln.startsWith(targetPrefix));
+
+      const nextLines = lines.map((ln) => {
+        const stripped = ln.replace(/^#{1,3}\s+/, "");
+        if (allAlreadyHaveTarget || targetPrefix === "") {
+          return stripped;
+        }
+        return targetPrefix + stripped;
+      });
+
+      const nextBlock = nextLines.join("\n");
+      const firstLineDelta = nextLines[0].length - lines[0].length;
+      const totalDelta = nextBlock.length - block.length;
+      textareaEl.setRangeText(nextBlock, lineStart, lineEnd, "preserve");
+      const newStart = Math.max(lineStart, start + firstLineDelta);
+      const newEnd = Math.max(newStart, end + totalDelta);
+      textareaEl.setSelectionRange(newStart, newEnd);
+    }
+
+    textareaEl.dispatchEvent(new Event("input", { bubbles: true }));
+    textareaEl.focus();
+  }
+
+  function handleNoteFormatKeydown(e, textareaEl) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+    if (!e.shiftKey) {
+      if (e.code === "KeyB") {
+        e.preventDefault();
+        applyNoteTextFormat(textareaEl, "bold");
+        return true;
+      }
+      if (e.code === "KeyI") {
+        e.preventDefault();
+        applyNoteTextFormat(textareaEl, "italic");
+        return true;
+      }
+      if (e.code === "KeyU") {
+        e.preventDefault();
+        applyNoteTextFormat(textareaEl, "underline");
+        return true;
+      }
+    } else {
+      if (e.code === "Digit1" || e.code === "Numpad1") {
+        e.preventDefault();
+        applyNoteTextFormat(textareaEl, "h1");
+        return true;
+      }
+      if (e.code === "Digit2" || e.code === "Numpad2") {
+        e.preventDefault();
+        applyNoteTextFormat(textareaEl, "h2");
+        return true;
+      }
+      if (e.code === "Digit3" || e.code === "Numpad3") {
+        e.preventDefault();
+        applyNoteTextFormat(textareaEl, "h3");
+        return true;
+      }
+      if (e.code === "KeyH") {
+        e.preventDefault();
+        applyNoteTextFormat(textareaEl, "heading-cycle");
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function createNoteFormatToolbarEl(textareaEl) {
+    const bar = document.createElement("div");
+    bar.className = "note-format-toolbar";
+    bar.setAttribute("role", "toolbar");
+    bar.setAttribute("aria-label", "עיצוב טקסט");
+
+    const buttons = [
+      { fmt: "bold", html: "<strong>B</strong>", title: "הדגשה (Ctrl+B)", aria: "הדגשה" },
+      { fmt: "italic", html: "<em>I</em>", title: "קו נטוי (Ctrl+I)", aria: "קו נטוי" },
+      { fmt: "underline", html: "<u>U</u>", title: "קו תחתון (Ctrl+U)", aria: "קו תחתון" },
+      { sep: true },
+      { fmt: "h1", html: "H1", title: "כותרת גדולה (Ctrl+Shift+1)", aria: "כותרת גדולה" },
+      { fmt: "h2", html: "H2", title: "כותרת בינונית (Ctrl+Shift+2)", aria: "כותרת בינונית" },
+      { fmt: "h3", html: "H3", title: "כותרת קטנה (Ctrl+Shift+3)", aria: "כותרת קטנה" },
+    ];
+
+    buttons.forEach((item) => {
+      if (item.sep) {
+        const sep = document.createElement("span");
+        sep.className = "note-fmt-sep";
+        sep.setAttribute("aria-hidden", "true");
+        bar.appendChild(sep);
+        return;
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "note-fmt-btn";
+      btn.dataset.fmt = item.fmt;
+      btn.tabIndex = -1;
+      btn.title = item.title;
+      btn.setAttribute("aria-label", item.aria);
+      btn.innerHTML = item.html;
+      btn.addEventListener("mousedown", (e) => e.preventDefault());
+      btn.addEventListener("click", () => applyNoteTextFormat(textareaEl, item.fmt));
+      bar.appendChild(btn);
+    });
+
+    return bar;
+  }
+
+  function bindNoteEditorToolbar(toolbarEl, textareaEl) {
+    if (!toolbarEl || !textareaEl) return;
+    toolbarEl.querySelectorAll("[data-fmt]").forEach((btn) => {
+      btn.onmousedown = (e) => e.preventDefault();
+      btn.onclick = () => applyNoteTextFormat(textareaEl, btn.dataset.fmt);
+    });
+  }
+
   function bindNoteEditorEvents({
     toggleBtn,
     refreshBtn,
     cancelBtn,
     inputEl,
+    toolbarEl,
     sendBtn,
     attachBtn,
     fileInputEl,
@@ -2692,6 +2997,10 @@
     }
     if (!inputEl) return;
 
+    if (toolbarEl) {
+      bindNoteEditorToolbar(toolbarEl, inputEl);
+    }
+
     inputEl.oninput = (e) => {
       const q = getQuestion();
       if (!q) return;
@@ -2729,6 +3038,7 @@
 
     inputEl.onkeydown = (e) => {
       lastNoteShiftDown = e.shiftKey;
+      if (handleNoteFormatKeydown(e, inputEl)) return;
       const isEnter = e.key === "Enter" || e.code === "Enter" || e.code === "NumpadEnter" || e.keyCode === 13;
       if (isEnter && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
@@ -2791,6 +3101,7 @@
       if (activeReplyComposer) activeReplyComposer.draft = ta.value;
     });
     ta.addEventListener("keydown", (e) => {
+      if (handleNoteFormatKeydown(e, ta)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         cancelReplyComposer();
@@ -2809,8 +3120,9 @@
     sendBtn.textContent = composer.editReplyId ? "💾" : "שלח";
     sendBtn.onclick = submitNoteReply;
 
+    const fmtToolbar = createNoteFormatToolbarEl(ta);
     row.append(ta, sendBtn);
-    editor.append(editorHead, row);
+    editor.append(editorHead, fmtToolbar, row);
     return editor;
   }
 
@@ -2931,7 +3243,7 @@
 
         const textDiv = document.createElement("div");
         textDiv.className = "community-note-text";
-        textDiv.textContent = n.text;
+        renderFormattedNoteText(textDiv, n.text);
 
         card.append(head);
         if (n.text && n.text.trim()) {
@@ -3036,7 +3348,7 @@
 
             const rText = document.createElement("div");
             rText.className = "note-reply-text";
-            rText.textContent = r.text;
+            renderFormattedNoteText(rText, r.text);
 
             rCard.append(rHead, rText);
             repliesWrap.appendChild(rCard);
@@ -9134,6 +9446,15 @@
               </div>
             </div>
             <div class="note-draft-images-strip hidden" id="simReviewNoteDraftImages"></div>
+            <div class="note-format-toolbar" id="simReviewNoteFormatBar" role="toolbar" aria-label="עיצוב טקסט">
+              <button type="button" class="note-fmt-btn" data-fmt="bold" tabindex="-1" title="הדגשה (Ctrl+B)" aria-label="הדגשה"><strong>B</strong></button>
+              <button type="button" class="note-fmt-btn" data-fmt="italic" tabindex="-1" title="קו נטוי (Ctrl+I)" aria-label="קו נטוי"><em>I</em></button>
+              <button type="button" class="note-fmt-btn" data-fmt="underline" tabindex="-1" title="קו תחתון (Ctrl+U)" aria-label="קו תחתון"><u>U</u></button>
+              <span class="note-fmt-sep" aria-hidden="true"></span>
+              <button type="button" class="note-fmt-btn" data-fmt="h1" tabindex="-1" title="כותרת גדולה (Ctrl+Shift+1)" aria-label="כותרת גדולה">H1</button>
+              <button type="button" class="note-fmt-btn" data-fmt="h2" tabindex="-1" title="כותרת בינונית (Ctrl+Shift+2)" aria-label="כותרת בינונית">H2</button>
+              <button type="button" class="note-fmt-btn" data-fmt="h3" tabindex="-1" title="כותרת קטנה (Ctrl+Shift+3)" aria-label="כותרת קטנה">H3</button>
+            </div>
             <div class="my-note-input-row">
               <textarea id="simReviewNoteInput" rows="2" placeholder="כתוב הסבר, אבחנה מבדלת או הדבק תמונה (Ctrl+V)... (Enter לשליחה, Shift+Enter לשורה חדשה)"></textarea>
               <input type="file" id="simReviewNoteImageInput" accept="image/*" multiple hidden />
@@ -9403,6 +9724,7 @@
       refreshBtn: el("btnSimReviewRefreshNotes"),
       cancelBtn: el("btnSimReviewCancelEditNote"),
       inputEl: el("simReviewNoteInput"),
+      toolbarEl: el("simReviewNoteFormatBar"),
       sendBtn: el("btnSimReviewSendNote"),
       attachBtn: el("btnSimReviewAttachNoteImage"),
       fileInputEl: el("simReviewNoteImageInput"),
@@ -10283,7 +10605,7 @@
     const textDiv = document.createElement("div");
     textDiv.className = "community-note-text";
     textDiv.dir = "auto";
-    appendHighlightedText(textDiv, n.text, wisdomState.search);
+    renderFormattedNoteText(textDiv, n.text, wisdomState.search);
 
     card.append(head);
     if (n.text && n.text.trim()) {
@@ -10389,7 +10711,7 @@
         const rText = document.createElement("div");
         rText.className = "note-reply-text";
         rText.dir = "auto";
-        appendHighlightedText(rText, r.text, wisdomState.search);
+        renderFormattedNoteText(rText, r.text, wisdomState.search);
 
         rCard.append(rHead, rText);
         repliesWrap.appendChild(rCard);
@@ -10453,6 +10775,7 @@
         noteDrafts[q.id] = ta.value;
       });
       ta.addEventListener("keydown", (e) => {
+        if (handleNoteFormatKeydown(e, ta)) return;
         if (e.key === "Escape") {
           e.preventDefault();
           cancelEditMyNote(q.id);
@@ -10541,7 +10864,8 @@
       saveBtn.onclick = () => submitNoteFor(q, ta);
       actionsRow.append(attachBtn, fileInput, saveBtn);
 
-      editor.append(edHead, draftStrip, ta, actionsRow);
+      const wisdomFmtBar = createNoteFormatToolbarEl(ta);
+      editor.append(edHead, draftStrip, wisdomFmtBar, ta, actionsRow);
       notesCell.appendChild(editor);
     }
 
@@ -12150,6 +12474,7 @@
       refreshBtn: el("btnRefreshNotes"),
       cancelBtn: el("btnCancelEditNote"),
       inputEl: el("qNoteInput"),
+      toolbarEl: el("qNoteFormatBar"),
       sendBtn: el("btnSendNote"),
       attachBtn: el("btnAttachNoteImage"),
       fileInputEl: el("qNoteImageInput"),
