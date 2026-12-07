@@ -14,7 +14,7 @@
   const DEFAULT_MODEL = "medgemma2-mikbatz2";
   const FALLBACK_MODEL = "medgemma2";
   const DEFAULT_MODE = "fast"; // "fast" (קל) | "deep" (בינוני) | "pivot" (קשה) | "en" (אנגלית)
-  const DEFAULT_PROVIDER = "ollama"; // "hybrid" | "gemini" | "ollama"
+  const DEFAULT_PROVIDER = "ollama"; // "hybrid" | "gemini" | "ollama" | "notebooklm"
   const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
   const OLLAMA_NUM_CTX = 4096;
   const KEEP_ALIVE = "15m";
@@ -371,6 +371,27 @@
     onStateChange: null,
   };
 
+  let nlmState = {
+    loading: false,
+    loaded: false,
+    installed: false,
+    authenticated: false,
+    notebooks: [],
+    map: {
+      defaultNotebookId: "",
+      subjects: {
+        hematology: { id: "", label: "המטולוגיה" },
+        infectious: { id: "", label: "זיהומיות" },
+        hepatology: { id: "", label: "כבד" },
+        gastro: { id: "", label: "עיכול" },
+        pathology: { id: "", label: "פתולוגיה" },
+      },
+    },
+    error: "",
+    manualNotebookByThread: {},
+    conversationIdsByThread: {},
+  };
+
   // ---------------- Storage Helpers ----------------
 
   function loadSettings() {
@@ -386,7 +407,7 @@
         if (typeof parsed?.geminiApiKey === "string") {
           settings.geminiApiKey = parsed.geminiApiKey.trim();
         }
-        if (parsed?.provider && ["hybrid", "gemini", "ollama"].includes(parsed.provider)) {
+        if (parsed?.provider && ["hybrid", "gemini", "ollama", "notebooklm"].includes(parsed.provider)) {
           settings.provider = parsed.provider;
         } else if (settings.geminiApiKey) {
           settings.provider = "hybrid";
@@ -531,7 +552,7 @@
     if ((provider === "gemini" || provider === "hybrid") && hasGeminiKey) {
       return false;
     }
-    if (provider === "gemini") {
+    if (provider === "gemini" || provider === "notebooklm") {
       return false;
     }
     return status === "offline" || (Boolean(isStartingOllama) && status !== "connected");
@@ -1293,6 +1314,161 @@
     }
   }
 
+  // ---------------- NotebookLM Bridge Helpers ----------------
+
+  function resolveNotebookForSubject(subjectSkill) {
+    const subjId = subjectSkill?.id || "";
+    const mapped = nlmState.map?.subjects?.[subjId]?.id || "";
+    if (mapped) return mapped;
+    return nlmState.map?.defaultNotebookId || "";
+  }
+
+  function populateNotebookSelect(selectEl, selectedId = "", emptyLabel = "-- בחר מחברת --") {
+    if (!selectEl) return;
+    const prev = selectedId || "";
+    selectEl.innerHTML = "";
+    const emptyOpt = document.createElement("option");
+    emptyOpt.value = "";
+    emptyOpt.textContent = emptyLabel;
+    selectEl.appendChild(emptyOpt);
+
+    (nlmState.notebooks || []).forEach((nb) => {
+      const opt = document.createElement("option");
+      opt.value = nb.id;
+      opt.textContent = nb.sourcesCount ? `${nb.title} (${nb.sourcesCount})` : nb.title;
+      selectEl.appendChild(opt);
+    });
+    selectEl.value = prev;
+  }
+
+  function renderNlmSettingsUI() {
+    const block = el("medgemmaNlmSettingsBlock");
+    if (!block) return;
+    const isNlm = (settings.provider || DEFAULT_PROVIDER) === "notebooklm";
+    block.classList.toggle("hidden", !isNlm);
+    if (!isNlm) return;
+
+    const statusEl = el("medgemmaNlmStatusText");
+    if (statusEl) {
+      if (nlmState.loading) {
+        statusEl.textContent = "⏳ טוען מחברות NotebookLM...";
+      } else if (!nlmState.loaded) {
+        statusEl.textContent = "ממתין לבדיקת חיבור לגשר המקומי";
+      } else if (!nlmState.installed) {
+        statusEl.textContent = "⚠️ notebooklm-py לא מותקן בשרת";
+      } else if (!nlmState.authenticated) {
+        statusEl.textContent = "⚠️ נדרשת התחברות (notebooklm login)";
+      } else {
+        statusEl.textContent = `✓ מחובר (${nlmState.notebooks.length} מחברות)`;
+      }
+    }
+
+    const subjects = nlmState.map?.subjects || {};
+    ["hematology", "infectious", "hepatology", "gastro", "pathology"].forEach((key) => {
+      const sel = el(`mgNlmMap_${key}`);
+      populateNotebookSelect(sel, subjects[key]?.id || "", "-- ללא מיפוי --");
+    });
+    populateNotebookSelect(
+      el("mgNlmMap_default"),
+      nlmState.map?.defaultNotebookId || "",
+      "-- ללא ברירת מחדל --"
+    );
+  }
+
+  async function loadNlmStatus(force = false) {
+    if (nlmState.loading) return nlmState;
+    if (nlmState.loaded && !force) return nlmState;
+
+    nlmState.loading = true;
+    renderNlmSettingsUI();
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/status`, {
+        method: "GET",
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      const data = await res.json();
+      nlmState.installed = Boolean(data?.installed);
+      nlmState.authenticated = Boolean(data?.authenticated);
+      nlmState.notebooks = Array.isArray(data?.notebooks) ? data.notebooks : [];
+      if (data?.map && typeof data.map === "object") {
+        nlmState.map = data.map;
+      }
+      nlmState.error = data?.error || "";
+      nlmState.loaded = true;
+    } catch (err) {
+      nlmState.loaded = true;
+      nlmState.authenticated = false;
+      nlmState.error = err?.message || "הגשר המקומי (server.py) לא זמין";
+    } finally {
+      nlmState.loading = false;
+      renderNlmSettingsUI();
+      renderContextBar();
+      renderStatusUI();
+      if (drawerOpen) renderMessages();
+    }
+    return nlmState;
+  }
+
+  async function saveNlmMapFromUI() {
+    const btn = el("medgemmaNlmSaveBtn");
+    const payload = {
+      defaultNotebookId: el("mgNlmMap_default")?.value || "",
+      subjects: {
+        hematology: { id: el("mgNlmMap_hematology")?.value || "", label: "המטולוגיה" },
+        infectious: { id: el("mgNlmMap_infectious")?.value || "", label: "זיהומיות" },
+        hepatology: { id: el("mgNlmMap_hepatology")?.value || "", label: "כבד" },
+        gastro: { id: el("mgNlmMap_gastro")?.value || "", label: "עיכול" },
+        pathology: { id: el("mgNlmMap_pathology")?.value || "", label: "פתולוגיה" },
+      },
+    };
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ שומר...";
+    }
+    try {
+      const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/map`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (data?.ok && data?.map) {
+        nlmState.map = data.map;
+      } else {
+        nlmState.map = payload;
+      }
+      if (btn) btn.textContent = "✓ המיפוי נשמר";
+      renderContextBar();
+      renderStatusUI();
+    } catch {
+      if (btn) btn.textContent = "⚠️ שגיאה בשמירה";
+    } finally {
+      setTimeout(() => {
+        if (btn) {
+          btn.textContent = "💾 שמור מיפוי מחברות";
+          btn.disabled = false;
+        }
+      }, 2000);
+    }
+  }
+
+  async function askNotebookLm({ notebookId, subjectId, prompt, conversationId }, signal) {
+    const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notebookId, subjectId, prompt, conversationId }),
+      signal,
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || `שגיאת שרת (${res.status})`);
+    }
+    return data;
+  }
+
   function renderStatusUI() {
     const fabDot = el("medgemmaFabDot");
     const statusBadge = el("medgemmaStatusBadge");
@@ -1303,6 +1479,34 @@
     const unloadBtn = el("medgemmaUnloadBtn");
 
     const st = connectionState.status;
+    if (settings.provider === "notebooklm" && !nlmState.loaded && !nlmState.loading) {
+      loadNlmStatus();
+    }
+    if (settings.provider === "notebooklm" && nlmState.loaded && !nlmState.authenticated) {
+      list.innerHTML = `
+        <div class="mg-offline-card">
+          <div class="mg-offline-title">חיבור NotebookLM לא פעיל כרגע 📓</div>
+          <p class="mg-offline-desc">
+            יש להפעיל את הגשר המקומי (<bdi dir="ltr">server.py</bdi>) ולוודא התחברות חד-פעמית עם <code dir="ltr">notebooklm login</code>.
+          </p>
+          ${nlmState.error ? `<p class="mg-offline-error">${escapeHtml(nlmState.error)}</p>` : ""}
+          <div class="mg-offline-actions">
+            <button type="button" class="mg-btn-primary" id="mgRetryNlmBtn">🔄 בדוק חיבור שוב</button>
+            <button type="button" class="mg-btn-secondary" id="mgOpenNlmSettingsBtn">⚙️ הגדרות מיפוי</button>
+          </div>
+        </div>
+      `;
+      const retryNlm = el("mgRetryNlmBtn");
+      if (retryNlm) retryNlm.onclick = () => loadNlmStatus(true);
+      const openNlmSettings = el("mgOpenNlmSettingsBtn");
+      if (openNlmSettings) {
+        openNlmSettings.onclick = () => {
+          el("medgemmaSettingsPanel")?.classList.remove("hidden");
+        };
+      }
+      return;
+    }
+
     const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
     const provider = settings.provider || DEFAULT_PROVIDER;
     const canStopServer = isLocalHostOrigin() || connectionState.bridgeAvailable;
@@ -1310,7 +1514,25 @@
     let badgeState = st;
     let badgeText = st;
     let badgeTitle = "";
-    if (provider === "gemini") {
+    if (provider === "notebooklm") {
+      if (nlmState.loading) {
+        badgeState = "checking";
+        badgeText = "בודק...";
+        badgeTitle = "בודק חיבור ל-NotebookLM...";
+      } else if (!nlmState.loaded) {
+        badgeState = "unknown";
+        badgeText = "NotebookLM";
+        badgeTitle = "לחץ להגדרות או שלח שאלה לחיבור NotebookLM";
+      } else if (nlmState.authenticated) {
+        badgeState = "connected";
+        badgeText = "NotebookLM";
+        badgeTitle = `מחובר ל-NotebookLM (${nlmState.notebooks.length} מחברות)`;
+      } else {
+        badgeState = "offline";
+        badgeText = "NLM מנותק";
+        badgeTitle = nlmState.error || "נדרש גשר מקומי והתחברות ל-NotebookLM";
+      }
+    } else if (provider === "gemini") {
       badgeState = hasGeminiKey ? "connected" : "offline";
       badgeText = hasGeminiKey ? "Gemini Free" : "חסר מפתח";
       badgeTitle = hasGeminiKey
@@ -1392,6 +1614,7 @@
       });
     }
     renderMascotUI();
+    renderNlmSettingsUI();
   }
 
   function renderModeBar() {
@@ -1440,6 +1663,9 @@
     const imgChip = el("mgToggleImage");
     const hintChip = el("mgToggleHint");
     const commChip = el("mgToggleCommunity");
+    const nlmWrap = el("mgNlmActiveWrap");
+    const nlmSelect = el("mgNlmActiveSelect");
+    const isNlm = (settings.provider || DEFAULT_PROVIDER) === "notebooklm";
 
     const hasQ = Boolean(currentCtx.question) && activeTab === "question";
     const hasImg = hasQ && Array.isArray(currentCtx.imageUrls) && currentCtx.imageUrls.length > 0;
@@ -1448,8 +1674,9 @@
       ((Array.isArray(currentCtx.communityNotes) && currentCtx.communityNotes.length > 0) ||
         Boolean(currentCtx.appealNote));
 
-    if (bar) bar.classList.toggle("hidden", activeTab === "general");
+    if (bar) bar.classList.toggle("hidden", activeTab === "general" && !isNlm);
     if (qChip) {
+      qChip.classList.toggle("hidden", activeTab === "general");
       qChip.disabled = !hasQ;
       qChip.classList.toggle("active", hasQ && toggles.includeQuestion);
     }
@@ -1458,12 +1685,33 @@
       imgChip.classList.toggle("active", hasImg && toggles.includeImage);
     }
     if (hintChip) {
+      hintChip.classList.toggle("hidden", activeTab === "general");
       hintChip.disabled = !hasQ;
       hintChip.classList.toggle("active", hasQ && toggles.hintMode);
     }
     if (commChip) {
       commChip.classList.toggle("hidden", !hasComm);
       commChip.classList.toggle("active", hasComm && toggles.includeCommunity);
+    }
+    if (nlmWrap) {
+      nlmWrap.classList.toggle("hidden", !isNlm);
+      if (isNlm && nlmSelect) {
+        const skills = getSkillsApi();
+        const detectedSubj = skills
+          ? skills.detectSubjectSkill(
+              hasQ ? currentCtx.question : null,
+              hasQ ? currentCtx.topic : "",
+              ""
+            )
+          : { id: "general", label: "מקבץ 2" };
+        const threadKey = getActiveThreadKey();
+        const resolvedId =
+          nlmState.manualNotebookByThread[threadKey] || resolveNotebookForSubject(detectedSubj);
+        const emptyLbl = detectedSubj?.label
+          ? `בחר מחברת (${detectedSubj.label})`
+          : "בחר מחברת...";
+        populateNotebookSelect(nlmSelect, resolvedId, emptyLbl);
+      }
     }
   }
 
@@ -1570,6 +1818,34 @@
   function renderMessages() {
     const list = el("medgemmaMessages");
     if (!list) return;
+
+    if (settings.provider === "notebooklm" && !nlmState.loaded && !nlmState.loading) {
+      loadNlmStatus();
+    }
+    if (settings.provider === "notebooklm" && nlmState.loaded && !nlmState.authenticated) {
+      list.innerHTML = `
+        <div class="mg-offline-card">
+          <div class="mg-offline-title">חיבור NotebookLM לא פעיל כרגע 📓</div>
+          <p class="mg-offline-desc">
+            יש להפעיל את הגשר המקומי (<bdi dir="ltr">server.py</bdi>) ולוודא התחברות חד-פעמית עם <code dir="ltr">notebooklm login</code>.
+          </p>
+          ${nlmState.error ? `<p class="mg-offline-error">${escapeHtml(nlmState.error)}</p>` : ""}
+          <div class="mg-offline-actions">
+            <button type="button" class="mg-btn-primary" id="mgRetryNlmBtn">🔄 בדוק חיבור שוב</button>
+            <button type="button" class="mg-btn-secondary" id="mgOpenNlmSettingsBtn">⚙️ הגדרות מיפוי</button>
+          </div>
+        </div>
+      `;
+      const retryNlm = el("mgRetryNlmBtn");
+      if (retryNlm) retryNlm.onclick = () => loadNlmStatus(true);
+      const openNlmSettings = el("mgOpenNlmSettingsBtn");
+      if (openNlmSettings) {
+        openNlmSettings.onclick = () => {
+          el("medgemmaSettingsPanel")?.classList.remove("hidden");
+        };
+      }
+      return;
+    }
 
     const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
     if (settings.provider === "gemini" && !hasGeminiKey) {
@@ -1697,6 +1973,28 @@
           : `<span class="mg-thinking"><span></span><span></span><span></span></span>`;
         bubble.appendChild(contentEl);
 
+        if (Array.isArray(m.citations) && m.citations.length > 0 && !m.streaming) {
+          const citDetails = document.createElement("details");
+          citDetails.className = "mg-citations";
+          const citSummary = document.createElement("summary");
+          citSummary.textContent = `📚 מקורות מ-NotebookLM (${m.citations.length})`;
+          citDetails.appendChild(citSummary);
+          const citList = document.createElement("ol");
+          citList.className = "mg-citations-list";
+          m.citations.slice(0, 8).forEach((cit) => {
+            const li = document.createElement("li");
+            const excerpt = String(cit.citedText || "").trim();
+            li.textContent = excerpt
+              ? excerpt.length > 220
+                ? `${excerpt.slice(0, 220)}…`
+                : excerpt
+              : `מקור ${cit.citationNumber || ""}`;
+            citList.appendChild(li);
+          });
+          citDetails.appendChild(citList);
+          bubble.appendChild(citDetails);
+        }
+
         if (m.meta && !m.streaming) {
           const metaStr = buildMetaLine(m.meta);
           if (metaStr) {
@@ -1768,6 +2066,34 @@
     }));
 
     const provider = settings.provider || DEFAULT_PROVIDER;
+    if (settings.provider === "notebooklm" && !nlmState.loaded && !nlmState.loading) {
+      loadNlmStatus();
+    }
+    if (settings.provider === "notebooklm" && nlmState.loaded && !nlmState.authenticated) {
+      list.innerHTML = `
+        <div class="mg-offline-card">
+          <div class="mg-offline-title">חיבור NotebookLM לא פעיל כרגע 📓</div>
+          <p class="mg-offline-desc">
+            יש להפעיל את הגשר המקומי (<bdi dir="ltr">server.py</bdi>) ולוודא התחברות חד-פעמית עם <code dir="ltr">notebooklm login</code>.
+          </p>
+          ${nlmState.error ? `<p class="mg-offline-error">${escapeHtml(nlmState.error)}</p>` : ""}
+          <div class="mg-offline-actions">
+            <button type="button" class="mg-btn-primary" id="mgRetryNlmBtn">🔄 בדוק חיבור שוב</button>
+            <button type="button" class="mg-btn-secondary" id="mgOpenNlmSettingsBtn">⚙️ הגדרות מיפוי</button>
+          </div>
+        </div>
+      `;
+      const retryNlm = el("mgRetryNlmBtn");
+      if (retryNlm) retryNlm.onclick = () => loadNlmStatus(true);
+      const openNlmSettings = el("mgOpenNlmSettingsBtn");
+      if (openNlmSettings) {
+        openNlmSettings.onclick = () => {
+          el("medgemmaSettingsPanel")?.classList.remove("hidden");
+        };
+      }
+      return;
+    }
+
     const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
 
     if (provider === "gemini" && !hasGeminiKey) {
@@ -1857,21 +2183,29 @@
       imagesPayload.length > 0 ? { role: "user", content: text, images: imagesPayload } : { role: "user", content: text },
     ];
 
-    const useGemini = hasGeminiKey && (provider === "gemini" || provider === "hybrid");
+    const isNlmProvider = provider === "notebooklm";
+    const useGemini = !isNlmProvider && hasGeminiKey && (provider === "gemini" || provider === "hybrid");
     const useHybridImage =
+      !isNlmProvider &&
       provider === "hybrid" &&
       hasGeminiKey &&
       connectionState.status === "connected" &&
       imagesPayload.length > 0 &&
       Boolean(skills?.buildImageFindingsPrompt);
 
+    if (isNlmProvider && !nlmState.loaded) {
+      await loadNlmStatus();
+    }
+
     // Add placeholder assistant message in DOM/memory
     const activeModelName = settings.model || DEFAULT_MODEL;
     const coldLoadNotice =
-      !useGemini && !isActiveModelLoaded(activeModelName)
+      !isNlmProvider && !useGemini && !isActiveModelLoaded(activeModelName)
         ? "⏳ טוען את המודל לזיכרון (כ-10 שניות בפעם הראשונה)..."
         : "";
-    const phaseStatusText = useHybridImage
+    const phaseStatusText = isNlmProvider
+      ? `📓 שואל את NotebookLM (${subjectSkill.label})...`
+      : useHybridImage
       ? "🔬 שלב 1/2: מפענח תמונה מקומית (MedGemma 2)..."
       : useGemini
         ? "✨ חושב ומנסח תשובה (Gemini Free)..."
@@ -2063,7 +2397,33 @@
 
     try {
       let providerLabel = "🐱 Ollama";
-      if (useGemini) {
+      if (isNlmProvider) {
+        const selectedNbId =
+          nlmState.manualNotebookByThread[threadKey] ||
+          el("mgNlmActiveSelect")?.value ||
+          resolveNotebookForSubject(subjectSkill);
+        const existingConvId = nlmState.conversationIdsByThread[threadKey] || "";
+        const nlmPrompt =
+          !existingConvId && includeQ && contextText
+            ? `${contextText}\n\nשאלת הסטודנט: ${text}`
+            : text;
+        const nlmRes = await askNotebookLm(
+          {
+            notebookId: selectedNbId,
+            subjectId: subjectSkill.id,
+            prompt: nlmPrompt,
+            conversationId: existingConvId,
+          },
+          activeAbortController.signal
+        );
+        if (nlmRes.conversationId) {
+          nlmState.conversationIdsByThread[threadKey] = nlmRes.conversationId;
+        }
+        firstVisibleAt = Date.now();
+        assistantMsg.content = nlmRes.answer || "";
+        assistantMsg.citations = Array.isArray(nlmRes.citations) ? nlmRes.citations : [];
+        providerLabel = "📓 NotebookLM";
+      } else if (useGemini) {
         let imageFindingsText = "";
         if (useHybridImage) {
           // Stage 1/2 (Hybrid): Local MedGemma 2 extracts concise visual findings
@@ -2362,6 +2722,7 @@
     el("medgemmaClearBtn")?.addEventListener("click", () => {
       const key = getActiveThreadKey();
       delete historyMap[key];
+      delete nlmState.conversationIdsByThread[key];
       saveHistory();
       renderMessages();
     });
@@ -2369,6 +2730,14 @@
     el("medgemmaSettingsToggle")?.addEventListener("click", () => {
       const panel = el("medgemmaSettingsPanel");
       panel?.classList.toggle("hidden");
+      if (
+        panel &&
+        !panel.classList.contains("hidden") &&
+        settings.provider === "notebooklm" &&
+        !nlmState.loaded
+      ) {
+        loadNlmStatus();
+      }
     });
 
     el("medgemmaDirectUrlInput")?.addEventListener("change", (e) => {
@@ -2384,12 +2753,30 @@
 
     el("medgemmaProviderSelect")?.addEventListener("change", (e) => {
       const val = String(e.target.value || DEFAULT_PROVIDER);
-      if (["hybrid", "gemini", "ollama"].includes(val)) {
+      if (["hybrid", "gemini", "ollama", "notebooklm"].includes(val)) {
         settings.provider = val;
         saveSettings();
+        if (val === "notebooklm" && !nlmState.loaded) {
+          loadNlmStatus();
+        }
         renderStatusUI();
+        renderContextBar();
         renderMessages();
       }
+    });
+
+    el("medgemmaNlmRefreshBtn")?.addEventListener("click", () => {
+      loadNlmStatus(true);
+    });
+
+    el("medgemmaNlmSaveBtn")?.addEventListener("click", () => {
+      saveNlmMapFromUI();
+    });
+
+    el("mgNlmActiveSelect")?.addEventListener("change", (e) => {
+      const threadKey = getActiveThreadKey();
+      nlmState.manualNotebookByThread[threadKey] = String(e.target.value || "");
+      delete nlmState.conversationIdsByThread[threadKey];
     });
 
     el("medgemmaGeminiKeyInput")?.addEventListener("change", (e) => {

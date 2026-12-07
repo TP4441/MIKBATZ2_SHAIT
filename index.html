@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=20261207-hybrid1" />
+  <link rel="stylesheet" href="styles.css?v=20261207-nlm" />
 </head>
 <body>
   <header class="topbar">
@@ -2377,8 +2377,44 @@
           <option value="hybrid">היברידי חכם (MedGemma + Gemini)</option>
           <option value="gemini">Gemini Free בלבד</option>
           <option value="ollama">Ollama מקומי בלבד</option>
+          <option value="notebooklm">NotebookLM (לפי נושא)</option>
         </select>
       </label>
+      <div class="mg-nlm-settings hidden" id="medgemmaNlmSettingsBlock">
+        <div class="mg-nlm-header">
+          <span class="mg-nlm-status" id="medgemmaNlmStatusText">טוען מחברות NotebookLM...</span>
+          <button type="button" class="mg-btn-secondary" id="medgemmaNlmRefreshBtn">🔄 רענן מחברות</button>
+        </div>
+        <div class="mg-nlm-map-grid">
+          <label class="mg-nlm-map-row">
+            <span>המטולוגיה</span>
+            <select id="mgNlmMap_hematology" data-nlm-subject="hematology"></select>
+          </label>
+          <label class="mg-nlm-map-row">
+            <span>זיהומיות</span>
+            <select id="mgNlmMap_infectious" data-nlm-subject="infectious"></select>
+          </label>
+          <label class="mg-nlm-map-row">
+            <span>כבד</span>
+            <select id="mgNlmMap_hepatology" data-nlm-subject="hepatology"></select>
+          </label>
+          <label class="mg-nlm-map-row">
+            <span>עיכול</span>
+            <select id="mgNlmMap_gastro" data-nlm-subject="gastro"></select>
+          </label>
+          <label class="mg-nlm-map-row">
+            <span>פתולוגיה</span>
+            <select id="mgNlmMap_pathology" data-nlm-subject="pathology"></select>
+          </label>
+          <label class="mg-nlm-map-row">
+            <span>ברירת מחדל</span>
+            <select id="mgNlmMap_default" data-nlm-subject="default"></select>
+          </label>
+        </div>
+        <div class="mg-settings-actions">
+          <button type="button" class="mg-btn-primary" id="medgemmaNlmSaveBtn">💾 שמור מיפוי מחברות</button>
+        </div>
+      </div>
       <div class="mg-setting-row">
         <label for="medgemmaGeminiKeyInput">
           <span>מפתח Gemini API חינמי (נשמר מקומית בדפדפן):</span>
@@ -2412,6 +2448,10 @@
       <button type="button" class="mg-ctx-chip hidden" id="mgToggleImage" title="צרף את תמונת השאלה לפענוח">🖼️ תמונה</button>
       <button type="button" class="mg-ctx-chip active" id="mgToggleHint" title="מצב רמז בלי ספוילר">🫣 רמז</button>
       <button type="button" class="mg-ctx-chip hidden" id="mgToggleCommunity" title="צרף הערות קהילה וערעורים">💬 קהילה</button>
+      <label class="mg-nlm-ctx-wrap hidden" id="mgNlmActiveWrap" title="מחברת NotebookLM פעילה לפי נושא השאלה (ניתן להחליף ידנית)">
+        <span>📓</span>
+        <select class="mg-nlm-ctx-select" id="mgNlmActiveSelect"></select>
+      </label>
     </div>
 
     <div class="mg-messages" id="medgemmaMessages"></div>
@@ -2446,7 +2486,7 @@
   <script src="topics.js?v=20261201-topics2"></script>
   <script src="custom-questions.js?v=20261201-topicsfold1"></script>
   <script src="medgemma-skills.js?v=20261207-hybrid1"></script>
-  <script src="medgemma-chat.js?v=20261207-hybrid1"></script>
+  <script src="medgemma-chat.js?v=20261207-nlm"></script>
   <script src="app.js?v=20261207-hatul2"></script>
   <script src="quotes-ticker.js?v=20261202-ticker3"></script>
 </body>

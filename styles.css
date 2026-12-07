@@ -10013,6 +10013,115 @@ body.topbar-hidden .lecturer-ticker {
   opacity: 0.88;
 }
 
+.mg-nlm-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.mg-nlm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mg-nlm-status {
+  font-size: 0.77rem;
+  color: var(--text-muted);
+}
+
+.mg-nlm-map-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mg-nlm-map-row {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text);
+}
+
+.mg-nlm-map-row select {
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.78rem;
+  min-width: 0;
+}
+
+.mg-nlm-ctx-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+  font-size: 0.73rem;
+  font-weight: 600;
+  max-width: 190px;
+}
+
+.mg-nlm-ctx-select {
+  border: none;
+  background: transparent;
+  color: var(--primary-ink);
+  font-family: inherit;
+  font-size: 0.73rem;
+  font-weight: 600;
+  max-width: 155px;
+  cursor: pointer;
+  outline: none;
+}
+
+.mg-nlm-ctx-select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.mg-citations {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.76rem;
+}
+
+.mg-citations summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--primary-ink);
+  user-select: none;
+}
+
+.mg-citations-list {
+  margin: 6px 0 0;
+  padding-inline-start: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--text-muted);
+}
+
+.mg-citations-list li {
+  line-height: 1.45;
+}
+
 @media (max-width: 720px) {
   .mg-tab {
     padding: 4px 7px;

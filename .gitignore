@@ -17,6 +17,7 @@ community_note_replies.json
 community_problems.json
 community_problem_flags.json
 question_overrides.json
+notebook_map.json
 worker/.dev.vars
 worker/.wrangler/
 worker/node_modules/
