@@ -9460,6 +9460,34 @@ body.topbar-hidden .lecturer-ticker {
   font-size: 0.84rem;
 }
 
+.mg-key-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.mg-key-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.mg-key-row .mg-btn-secondary {
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.mg-setting-link {
+  color: var(--primary-ink);
+  font-size: 0.76rem;
+  text-decoration: none;
+  align-self: flex-start;
+}
+
+.mg-setting-link:hover {
+  text-decoration: underline;
+}
+
 .mg-settings-actions {
   display: flex;
   flex-wrap: wrap;
@@ -9923,6 +9951,15 @@ body.topbar-hidden .lecturer-ticker {
   border: 1px solid var(--border);
   background: var(--surface);
   overflow: hidden;
+}
+
+.mg-thought.mg-thought-findings {
+  border-inline-start: 3px solid var(--primary-ink);
+  background: var(--primary-soft);
+}
+
+.mg-thought.mg-thought-findings summary {
+  color: var(--primary-ink);
 }
 
 .mg-thought summary {

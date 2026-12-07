@@ -315,6 +315,26 @@
     ];
   }
 
+  function buildImageFindingsPrompt({ questionContext = "", hintMode = false } = {}) {
+    const parts = [
+      "You are a clinical medical imaging & pathology observer (MedGemma 2).",
+      "Task: Inspect the attached clinical image(s) and output ONLY 3-5 concise, objective visual findings as English bullet points.",
+      "Cover: modality/stain, anatomical location, morphology/distribution, key densities/colors, and visible pathognomonic signs.",
+      "Rules:",
+      "- Output ENGLISH bullet points ONLY — no greeting, no Hebrew, no full explanation, and no distractor analysis.",
+      "- Describe ONLY what is directly visible in the image(s).",
+    ];
+    if (hintMode) {
+      parts.push(
+        "- STRICT SPOILER GUARD: Do NOT state the correct option letter (א-ו) and do NOT name the final diagnosis explicitly."
+      );
+    }
+    if (questionContext && String(questionContext).trim()) {
+      parts.push("", "Clinical Context (for orientation only):", String(questionContext).trim());
+    }
+    return parts.join("\n");
+  }
+
   const api = {
     MODES,
     SUBJECT_SKILLS,
@@ -324,6 +344,7 @@
     detectTaskSkill,
     buildUnifiedSystemPrompt,
     buildTranslationMessages,
+    buildImageFindingsPrompt,
   };
 
   if (typeof window !== "undefined") {

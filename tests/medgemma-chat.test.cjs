@@ -18,6 +18,9 @@ const {
   resolveChatEndpoint,
   resolvePowerOffMode,
   shouldShowOfflineCard,
+  shouldAttachImageForMessage,
+  resolveGeminiModelForMode,
+  buildGeminiRequestPayload,
 } = require("../medgemma-chat.js");
 
 const skills = require("../medgemma-skills.js");
@@ -303,4 +306,113 @@ test("shouldShowOfflineCard hides offline card once connected even if start tran
   assert.equal(shouldShowOfflineCard({ status: "checking", isStartingOllama: true }), true);
   assert.equal(shouldShowOfflineCard({ status: "connected", isStartingOllama: true }), false);
   assert.equal(shouldShowOfflineCard({ status: "connected", isStartingOllama: false }), false);
+  assert.equal(
+    shouldShowOfflineCard({ status: "offline", isStartingOllama: false, provider: "hybrid", hasGeminiKey: true }),
+    false
+  );
+  assert.equal(
+    shouldShowOfflineCard({ status: "offline", isStartingOllama: false, provider: "gemini", hasGeminiKey: false }),
+    false
+  );
+});
+
+test("shouldAttachImageForMessage attaches on first message or explicit image request, skips on text follow-ups", () => {
+  assert.equal(
+    shouldAttachImageForMessage({ hasImageUrls: true, includeImageToggle: true, priorMsgs: [], userText: "תן הסבר" }),
+    true
+  );
+  assert.equal(
+    shouldAttachImageForMessage({
+      hasImageUrls: true,
+      includeImageToggle: true,
+      priorMsgs: [{ role: "user", content: "hi" }],
+      userText: "למה מסיח ב שגוי?",
+    }),
+    false
+  );
+  assert.equal(
+    shouldAttachImageForMessage({
+      hasImageUrls: true,
+      includeImageToggle: true,
+      priorMsgs: [{ role: "user", content: "hi" }],
+      userText: "תפענח שוב את התמונה בבקשה",
+    }),
+    true
+  );
+  assert.equal(
+    shouldAttachImageForMessage({ hasImageUrls: true, includeImageToggle: false, priorMsgs: [], userText: "פענח תמונה" }),
+    false
+  );
+});
+
+test("skills.buildImageFindingsPrompt enforces English bullet findings and spoiler guard", () => {
+  const promptNoHint = skills.buildImageFindingsPrompt({ questionContext: "מקצוע: פתולוגיה", hintMode: false });
+  assert.match(promptNoHint, /3-5 concise, objective visual findings/);
+  assert.match(promptNoHint, /ENGLISH bullet points ONLY/);
+  assert.doesNotMatch(promptNoHint, /SPOILER GUARD/);
+
+  const promptHint = skills.buildImageFindingsPrompt({ questionContext: "מקצוע: פתולוגיה", hintMode: true });
+  assert.match(promptHint, /STRICT SPOILER GUARD/);
+});
+
+test("resolveGeminiModelForMode upgrades flash-lite to 3.8-flash when image is present and maps deep/pivot", () => {
+  const fastText = resolveGeminiModelForMode("fast", false);
+  assert.equal(fastText.model, "gemini-3.5-flash-lite");
+  assert.equal(fastText.thinkingLevel, "minimal");
+
+  const fastImg = resolveGeminiModelForMode("fast", true);
+  assert.equal(fastImg.model, "gemini-3.8-flash");
+  assert.equal(fastImg.thinkingLevel, "low");
+
+  const deep = resolveGeminiModelForMode("deep", false);
+  assert.equal(deep.model, "gemini-3.8-flash");
+  assert.equal(deep.includeThoughts, true);
+
+  const pivot = resolveGeminiModelForMode("pivot", true);
+  assert.equal(pivot.model, "gemini-4-hydrogen");
+  assert.equal(pivot.thinkingLevel, "medium");
+
+  const enText = resolveGeminiModelForMode("en", false);
+  assert.equal(enText.model, "gemini-3.5-flash-lite");
+  const enImg = resolveGeminiModelForMode("en", true);
+  assert.equal(enImg.model, "gemini-3.8-flash");
+});
+
+test("buildGeminiRequestPayload formats contents, systemInstruction, inlineData, and thinkingConfig", () => {
+  const payload = buildGeminiRequestPayload({
+    systemPrompt: "You are a tutor.",
+    priorMsgs: [
+      { role: "user", content: "שאלה קודמת" },
+      { role: "assistant", content: "תשובה קודמת" },
+    ],
+    userText: "מה רואים בצילום?",
+    imagesBase64: ["AAAA1111"],
+    maxOutputTokens: 800,
+    thinkingLevel: "low",
+    includeThoughts: true,
+  });
+
+  assert.deepEqual(payload.systemInstruction, { parts: [{ text: "You are a tutor." }] });
+  assert.equal(payload.contents.length, 3);
+  assert.equal(payload.contents[0].role, "user");
+  assert.equal(payload.contents[1].role, "model");
+  assert.equal(payload.contents[2].parts[0].text, "מה רואים בצילום?");
+  assert.deepEqual(payload.contents[2].parts[1], {
+    inlineData: { mimeType: "image/jpeg", data: "AAAA1111" },
+  });
+  assert.deepEqual(payload.generationConfig, {
+    maxOutputTokens: 800,
+    thinkingConfig: { thinkingLevel: "low", includeThoughts: true },
+  });
+});
+
+test("buildThoughtHtml renders collapsible MedGemma 2 imageFindings block", () => {
+  const html = buildThoughtHtml({
+    imageFindings: "- Peripheral smear: schistocytes visible",
+    streaming: false,
+    content: "תשובה סופית",
+  });
+  assert.match(html, /mg-thought-findings/);
+  assert.match(html, /ממצאי תמונה \(MedGemma 2\)/);
+  assert.match(html, /schistocytes/);
 });

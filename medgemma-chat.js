@@ -14,6 +14,9 @@
   const DEFAULT_MODEL = "medgemma2-mikbatz2";
   const FALLBACK_MODEL = "medgemma2";
   const DEFAULT_MODE = "fast"; // "fast" (קל) | "deep" (בינוני) | "pivot" (קשה) | "en" (אנגלית)
+  const DEFAULT_PROVIDER = "ollama"; // "hybrid" | "gemini" | "ollama"
+  const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+  const OLLAMA_NUM_CTX = 4096;
   const KEEP_ALIVE = "15m";
   const MAX_HISTORY_QUESTIONS = 40;
   const MAX_MESSAGES_PER_Q = 20;
@@ -339,6 +342,8 @@
     directUrl: DEFAULT_DIRECT_URL,
     model: DEFAULT_MODEL,
     mode: DEFAULT_MODE,
+    provider: DEFAULT_PROVIDER,
+    geminiApiKey: "",
   };
 
   let historyMap = {};
@@ -377,6 +382,14 @@
         if (parsed?.model) settings.model = String(parsed.model);
         if (parsed?.mode && ["fast", "deep", "pivot", "en"].includes(parsed.mode)) {
           settings.mode = parsed.mode;
+        }
+        if (typeof parsed?.geminiApiKey === "string") {
+          settings.geminiApiKey = parsed.geminiApiKey.trim();
+        }
+        if (parsed?.provider && ["hybrid", "gemini", "ollama"].includes(parsed.provider)) {
+          settings.provider = parsed.provider;
+        } else if (settings.geminiApiKey) {
+          settings.provider = "hybrid";
         }
       }
     } catch {}
@@ -509,8 +522,105 @@
     return isLocalHost || bridgeAvailable ? "stop-server" : "unload-only";
   }
 
-  function shouldShowOfflineCard({ status = "unknown", isStartingOllama = false } = {}) {
+  function shouldShowOfflineCard({
+    status = "unknown",
+    isStartingOllama = false,
+    provider = "ollama",
+    hasGeminiKey = false,
+  } = {}) {
+    if ((provider === "gemini" || provider === "hybrid") && hasGeminiKey) {
+      return false;
+    }
+    if (provider === "gemini") {
+      return false;
+    }
     return status === "offline" || (Boolean(isStartingOllama) && status !== "connected");
+  }
+
+  function shouldAttachImageForMessage({
+    hasImageUrls = false,
+    includeImageToggle = true,
+    priorMsgs = [],
+    userText = "",
+  } = {}) {
+    if (!hasImageUrls || !includeImageToggle) return false;
+    if (!Array.isArray(priorMsgs) || priorMsgs.length === 0) return true;
+    const txt = String(userText || "").toLowerCase();
+    return /תמונה|פענח|משטח|צילום|היסטולוג|ביופסי|אק"ג|אולטרסאונד|\bct\b|\bmri\b|\bx-?ray\b|\becg\b|\bekg\b|image|smear|scan|photo/.test(
+      txt
+    );
+  }
+
+  function resolveGeminiModelForMode(modeId = "fast", hasImage = false) {
+    switch (modeId) {
+      case "deep":
+        return { model: "gemini-3.8-flash", thinkingLevel: "low", includeThoughts: true };
+      case "pivot":
+        return { model: "gemini-4-hydrogen", thinkingLevel: "medium", includeThoughts: false };
+      case "en":
+        return hasImage
+          ? { model: "gemini-3.8-flash", thinkingLevel: "low", includeThoughts: false }
+          : { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal", includeThoughts: false };
+      case "fast":
+      default:
+        return hasImage
+          ? { model: "gemini-3.8-flash", thinkingLevel: "low", includeThoughts: false }
+          : { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal", includeThoughts: false };
+    }
+  }
+
+  function buildGeminiRequestPayload({
+    systemPrompt = "",
+    priorMsgs = [],
+    userText = "",
+    imagesBase64 = [],
+    maxOutputTokens = 900,
+    thinkingLevel = "minimal",
+    includeThoughts = false,
+  } = {}) {
+    const contents = [];
+    if (Array.isArray(priorMsgs)) {
+      priorMsgs.forEach((m) => {
+        const text = String(m?.content || "").trim();
+        if (!text) return;
+        contents.push({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text }],
+        });
+      });
+    }
+    const userParts = [{ text: String(userText || "") }];
+    if (Array.isArray(imagesBase64)) {
+      imagesBase64.forEach((b64) => {
+        if (!b64) return;
+        userParts.push({
+          inlineData: {
+            mimeType: "image/jpeg",
+            data: String(b64),
+          },
+        });
+      });
+    }
+    contents.push({ role: "user", parts: userParts });
+
+    const thinkingConfig = { thinkingLevel: thinkingLevel || "minimal" };
+    if (includeThoughts) {
+      thinkingConfig.includeThoughts = true;
+    }
+
+    const body = {
+      contents,
+      generationConfig: {
+        maxOutputTokens: Number(maxOutputTokens) || 900,
+        thinkingConfig,
+      },
+    };
+    if (systemPrompt && String(systemPrompt).trim()) {
+      body.systemInstruction = {
+        parts: [{ text: String(systemPrompt).trim() }],
+      };
+    }
+    return body;
   }
 
   function getChatEndpoint() {
@@ -554,20 +664,32 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(`${settings.directUrl}/api/tags`, {
-        cache: "no-store",
-        signal: controller.signal,
-      });
+      const [tagsResult, psResult] = await Promise.allSettled([
+        fetch(`${settings.directUrl}/api/tags`, {
+          cache: "no-store",
+          signal: controller.signal,
+        }),
+        fetch(`${settings.directUrl}/api/ps`, {
+          cache: "no-store",
+          signal: controller.signal,
+        }),
+      ]);
       clearTimeout(timer);
-      if (!res.ok) {
-        return { ok: false, models: [], error: `HTTP ${res.status}` };
+      if (tagsResult.status !== "fulfilled" || !tagsResult.value.ok) {
+        const status = tagsResult.status === "fulfilled" ? `HTTP ${tagsResult.value.status}` : "Connection failed";
+        return { ok: false, models: [], loadedModels: [], error: status };
       }
-      const data = await res.json().catch(() => ({}));
+      const data = await tagsResult.value.json().catch(() => ({}));
       const models = Array.isArray(data?.models) ? data.models.map((m) => m.name).filter(Boolean) : [];
-      return { ok: true, models, error: "" };
+      let loadedModels = [];
+      if (psResult.status === "fulfilled" && psResult.value.ok) {
+        const psData = await psResult.value.json().catch(() => ({}));
+        loadedModels = Array.isArray(psData?.models) ? psData.models.map((m) => m.name).filter(Boolean) : [];
+      }
+      return { ok: true, models, loadedModels, error: "" };
     } catch (err) {
       clearTimeout(timer);
-      return { ok: false, models: [], error: err?.message || "Connection failed" };
+      return { ok: false, models: [], loadedModels: [], error: err?.message || "Connection failed" };
     }
   }
 
@@ -679,7 +801,7 @@
         "direct",
         "",
         Boolean(isLocalHostOrigin() || bridge.reachable),
-        []
+        direct.loadedModels || []
       );
       return true;
     }
@@ -953,6 +1075,120 @@
     }
   }
 
+  async function testGeminiConnection(apiKey = settings.geminiApiKey) {
+    const cleanKey = String(apiKey || "").trim();
+    if (!cleanKey) {
+      return { ok: false, error: "לא הוזן מפתח Gemini API" };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const res = await fetch(`${GEMINI_API_BASE}/gemini-3.5-flash-lite?key=${encodeURIComponent(cleanKey)}`, {
+        method: "GET",
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        const msg = errData?.error?.message || `HTTP ${res.status}`;
+        return { ok: false, error: msg };
+      }
+      return { ok: true, error: "" };
+    } catch (err) {
+      clearTimeout(timer);
+      return { ok: false, error: err?.message || "Connection failed" };
+    }
+  }
+
+  async function streamGeminiChatRequest(
+    {
+      model = "gemini-3.5-flash-lite",
+      apiKey = settings.geminiApiKey,
+      payload,
+    },
+    handlers,
+    signal
+  ) {
+    const cleanKey = String(apiKey || "").trim();
+    if (!cleanKey) {
+      throw new Error("חסר מפתח Gemini API בהגדרות");
+    }
+    const onToken = typeof handlers === "function" ? handlers : handlers?.onToken || (() => {});
+    const onThinking = typeof handlers === "object" && handlers?.onThinking ? handlers.onThinking : () => {};
+    const onMeta = typeof handlers === "object" && handlers?.onMeta ? handlers.onMeta : () => {};
+
+    const url = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(cleanKey)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    });
+
+    if (!res.ok) {
+      const txt = await res.text().catch(() => "");
+      let parsedErr = "";
+      try {
+        parsedErr = JSON.parse(txt)?.error?.message || "";
+      } catch {}
+      throw new Error(parsedErr || txt || `HTTP ${res.status}`);
+    }
+    if (!res.body) {
+      throw new Error("Gemini streaming response body unavailable");
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+    let lastUsageCount = 0;
+
+    const handleSseLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) return;
+      const jsonStr = trimmed.slice(5).trim();
+      if (!jsonStr || jsonStr === "[DONE]") return;
+      try {
+        const parsed = JSON.parse(jsonStr);
+        const parts = parsed?.candidates?.[0]?.content?.parts;
+        if (Array.isArray(parts)) {
+          for (const part of parts) {
+            if (!part?.text) continue;
+            if (part.thought) {
+              onThinking(part.text);
+            } else {
+              onToken(part.text);
+            }
+          }
+        }
+        const usage = parsed?.usageMetadata;
+        if (usage) {
+          const outTokens = (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0);
+          if (outTokens > 0) lastUsageCount = outTokens;
+        }
+      } catch {}
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        handleSseLine(line);
+      }
+    }
+
+    if (buffer.trim()) {
+      handleSseLine(buffer);
+    }
+
+    if (lastUsageCount > 0) {
+      onMeta({ evalCount: lastUsageCount });
+    }
+  }
+
   // ---------------- DOM & UI Rendering ----------------
 
   function el(id) {
@@ -1067,11 +1303,38 @@
     const unloadBtn = el("medgemmaUnloadBtn");
 
     const st = connectionState.status;
+    const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
+    const provider = settings.provider || DEFAULT_PROVIDER;
     const canStopServer = isLocalHostOrigin() || connectionState.bridgeAvailable;
-    if (fabDot) {
-      fabDot.className = `mg-status-dot is-${st}`;
-    }
-    if (statusBadge) {
+
+    let badgeState = st;
+    let badgeText = st;
+    let badgeTitle = "";
+    if (provider === "gemini") {
+      badgeState = hasGeminiKey ? "connected" : "offline";
+      badgeText = hasGeminiKey ? "Gemini Free" : "חסר מפתח";
+      badgeTitle = hasGeminiKey
+        ? "מחובר ל-Google Gemini Free Tier"
+        : "יש להזין מפתח Gemini API בהגדרות";
+    } else if (provider === "hybrid") {
+      if (hasGeminiKey && st === "connected") {
+        badgeState = "connected";
+        badgeText = "היברידי";
+        badgeTitle = "היברידי חכם: MedGemma 2 מקומי לתמונות + Gemini Free";
+      } else if (hasGeminiKey) {
+        badgeState = "connected";
+        badgeText = "Gemini Free";
+        badgeTitle = "Gemini Free פעיל (Ollama כבוי ברקע — גם תמונות ינותחו ב-Gemini)";
+      } else if (st === "connected") {
+        badgeState = "connected";
+        badgeText = "Ollama מקומי";
+        badgeTitle = "הזן מפתח Gemini בהגדרות להפעלת מצב היברידי";
+      } else {
+        badgeState = st;
+        badgeText = st === "checking" ? (isStartingOllama ? "מדליק..." : "בודק...") : st === "offline" ? "מנותק" : "לא נבדק";
+        badgeTitle = "Ollama מנותק ואין מפתח Gemini API";
+      }
+    } else {
       const labels = {
         unknown: "לא נבדק",
         checking: isStartingOllama ? "מדליק..." : "בודק...",
@@ -1084,9 +1347,17 @@
         connected: `מחובר (${connectionState.via === "proxy" ? "גשר מקומי" : "ישיר"})`,
         offline: "Ollama לא מחובר",
       };
-      statusBadge.textContent = labels[st] || st;
-      statusBadge.title = titles[st] || "";
-      statusBadge.className = `mg-conn-badge is-${st}`;
+      badgeText = labels[st] || st;
+      badgeTitle = titles[st] || "";
+    }
+
+    if (fabDot) {
+      fabDot.className = `mg-status-dot is-${badgeState}`;
+    }
+    if (statusBadge) {
+      statusBadge.textContent = badgeText;
+      statusBadge.title = badgeTitle;
+      statusBadge.className = `mg-conn-badge is-${badgeState}`;
     }
     if (startSrvBtn) {
       startSrvBtn.disabled = isStartingOllama || isStoppingOllama;
@@ -1250,11 +1521,20 @@
   }
 
   function buildThoughtHtml(m) {
+    const hasFindings = Boolean(m.imageFindings && String(m.imageFindings).trim());
     const hasThink = Boolean(m.thinking && String(m.thinking).trim());
     const hasDraft = Boolean(m.englishDraft && String(m.englishDraft).trim());
-    if (!hasThink && !hasDraft) return "";
+    if (!hasFindings && !hasThink && !hasDraft) return "";
 
     const blocks = [];
+    if (hasFindings) {
+      blocks.push(
+        `<details class="mg-thought mg-thought-findings"${m.streaming && !m.content ? " open" : ""}>` +
+          `<summary>🔬 ממצאי תמונה (MedGemma 2)</summary>` +
+          `<div class="mg-thought-body" dir="ltr">${renderSafeMarkdown(m.imageFindings)}</div>` +
+        `</details>`
+      );
+    }
     if (hasThink) {
       const label = m.streaming && !m.content ? "🧠 חושב קלינית (אנגלית)..." : "🧠 תהליך חשיבה קלינית (אנגלית)";
       blocks.push(
@@ -1278,6 +1558,7 @@
   function buildMetaLine(meta) {
     if (!meta) return "";
     const parts = [];
+    if (meta.providerLabel) parts.push(meta.providerLabel);
     if (meta.modeLabel) parts.push(meta.modeLabel);
     if (meta.skillLabel) parts.push(meta.skillLabel);
     if (meta.ttftMs > 0) parts.push(`תגובה ראשונה ${(meta.ttftMs / 1000).toFixed(1)}s`);
@@ -1290,7 +1571,37 @@
     const list = el("medgemmaMessages");
     if (!list) return;
 
-    if (shouldShowOfflineCard({ status: connectionState.status, isStartingOllama })) {
+    const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
+    if (settings.provider === "gemini" && !hasGeminiKey) {
+      list.innerHTML = `
+        <div class="mg-offline-card">
+          <div class="mg-offline-title">נדרש מפתח Gemini API חינמי ✨</div>
+          <p class="mg-offline-desc">
+            כדי להפעיל את מצב Gemini Free, הזן מפתח מ-<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> בהגדרות (נשמר בדפדפן בלבד).
+          </p>
+          <div class="mg-offline-actions">
+            <button type="button" class="mg-btn-primary" id="mgOpenSettingsFromCardBtn">⚙️ פתח הגדרות והזן מפתח</button>
+          </div>
+        </div>
+      `;
+      const openSettingsBtn = el("mgOpenSettingsFromCardBtn");
+      if (openSettingsBtn) {
+        openSettingsBtn.onclick = () => {
+          el("medgemmaSettingsPanel")?.classList.remove("hidden");
+          el("medgemmaGeminiKeyInput")?.focus();
+        };
+      }
+      return;
+    }
+
+    if (
+      shouldShowOfflineCard({
+        status: connectionState.status,
+        isStartingOllama,
+        provider: settings.provider,
+        hasGeminiKey,
+      })
+    ) {
       const startLabel = isStartingOllama ? "⏳ מדליק ומחבר..." : "⚡ הדלק וחבר";
       const errHtml = connectionState.error
         ? `<p class="mg-offline-error">${escapeHtml(connectionState.error)}</p>`
@@ -1450,20 +1761,36 @@
       el("medgemmaInput").value = "";
     }
 
-    if (connectionState.status !== "connected") {
-      const ok = await checkConnection();
-      if (!ok) return;
-    }
-
     const threadKey = getActiveThreadKey();
     const priorMsgs = getThreadMessages(threadKey).map((m) => ({
       role: m.role,
       content: m.content,
     }));
 
+    const provider = settings.provider || DEFAULT_PROVIDER;
+    const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
+
+    if (provider === "gemini" && !hasGeminiKey) {
+      el("medgemmaSettingsPanel")?.classList.remove("hidden");
+      el("medgemmaGeminiKeyInput")?.focus();
+      renderMessages();
+      return;
+    }
+
+    if (provider === "ollama" && connectionState.status !== "connected") {
+      const ok = await checkConnection();
+      if (!ok) return;
+    } else if (provider === "hybrid" && connectionState.status === "unknown") {
+      const ok = await checkConnection();
+      if (!ok && !hasGeminiKey) return;
+    } else if (provider === "hybrid" && !hasGeminiKey && connectionState.status !== "connected") {
+      const ok = await checkConnection();
+      if (!ok) return;
+    }
+
     pushThreadMessage(threadKey, "user", text);
 
-    // Prepare context prompt + optional clinical image
+    // Prepare context prompt + optional clinical image (skip re-sending image on text-only follow-ups)
     const includeQ = activeTab === "question" && toggles.includeQuestion;
     const isHint = activeTab === "question" && toggles.hintMode;
     const contextText = buildQuestionContextPrompt({
@@ -1473,13 +1800,17 @@
       hintMode: isHint,
     });
 
-    let imagesPayload = [];
-    if (
+    const attachImage =
       includeQ &&
-      toggles.includeImage &&
-      Array.isArray(currentCtx.imageUrls) &&
-      currentCtx.imageUrls.length > 0
-    ) {
+      shouldAttachImageForMessage({
+        hasImageUrls: Array.isArray(currentCtx.imageUrls) && currentCtx.imageUrls.length > 0,
+        includeImageToggle: toggles.includeImage,
+        priorMsgs,
+        userText: text,
+      });
+
+    let imagesPayload = [];
+    if (attachImage) {
       const b64 = await imageSrcToBase64(currentCtx.imageUrls[0]);
       if (b64) imagesPayload = [b64];
     }
@@ -1507,6 +1838,7 @@
         })
       : { id: "explain", label: "הסבר", numPredict: 900, prompt: "" };
 
+    const recentPriorMsgs = priorMsgs.slice(-4);
     const pass1OutputLang = modeCfg.twoStage ? "en" : modeCfg.outputLang;
     const unifiedSystemPrompt = skills
       ? skills.buildUnifiedSystemPrompt({
@@ -1521,26 +1853,40 @@
 
     const apiMessages = [
       { role: "system", content: unifiedSystemPrompt },
-      ...priorMsgs.slice(-6),
+      ...recentPriorMsgs,
       imagesPayload.length > 0 ? { role: "user", content: text, images: imagesPayload } : { role: "user", content: text },
     ];
 
+    const useGemini = hasGeminiKey && (provider === "gemini" || provider === "hybrid");
+    const useHybridImage =
+      provider === "hybrid" &&
+      hasGeminiKey &&
+      connectionState.status === "connected" &&
+      imagesPayload.length > 0 &&
+      Boolean(skills?.buildImageFindingsPrompt);
+
     // Add placeholder assistant message in DOM/memory
     const activeModelName = settings.model || DEFAULT_MODEL;
-    const coldLoadNotice = !isActiveModelLoaded(activeModelName)
-      ? "⏳ טוען את המודל לזיכרון (כ-10 שניות בפעם הראשונה)..."
-      : "";
-    const phaseStatusText = modeCfg.twoStage
-      ? "🎯 שלב 1/2: מנתח ופותר קלינית באנגלית..."
-      : modeCfg.think
-        ? "🧠 חושב קלינית באנגלית..."
+    const coldLoadNotice =
+      !useGemini && !isActiveModelLoaded(activeModelName)
+        ? "⏳ טוען את המודל לזיכרון (כ-10 שניות בפעם הראשונה)..."
         : "";
+    const phaseStatusText = useHybridImage
+      ? "🔬 שלב 1/2: מפענח תמונה מקומית (MedGemma 2)..."
+      : useGemini
+        ? "✨ חושב ומנסח תשובה (Gemini Free)..."
+        : modeCfg.twoStage
+          ? "🎯 שלב 1/2: מנתח ופותר קלינית באנגלית..."
+          : modeCfg.think
+            ? "🧠 חושב קלינית באנגלית..."
+            : "";
     const assistantMsg = {
       id: `stream_${Date.now()}`,
       role: "assistant",
       content: "",
       thinking: "",
       englishDraft: "",
+      imageFindings: "",
       outputLang: modeCfg.outputLang,
       statusText: coldLoadNotice || phaseStatusText,
       streaming: true,
@@ -1588,18 +1934,18 @@
       list.scrollTop = list.scrollHeight;
     };
 
-    try {
+    const runOllamaPipeline = async () => {
       if (modeCfg.twoStage && skills) {
         // Stage 1: Highest-accuracy English clinical solution
         let englishDraft = "";
         await streamChatRequest(
           {
-            model: settings.model || DEFAULT_MODEL,
+            model: activeModelName,
             messages: apiMessages,
             stream: true,
             think: modeCfg.think,
             keep_alive: KEEP_ALIVE,
-            options: { num_predict: taskSkill.numPredict || 900 },
+            options: { num_predict: taskSkill.numPredict || 900, num_ctx: OLLAMA_NUM_CTX },
           },
           {
             onThinking: (chunk) => {
@@ -1640,12 +1986,15 @@
         const transMessages = skills.buildTranslationMessages(englishDraft, { hintMode: isHint });
         await streamChatRequest(
           {
-            model: settings.model || DEFAULT_MODEL,
+            model: activeModelName,
             messages: transMessages,
             stream: true,
             think: false,
             keep_alive: KEEP_ALIVE,
-            options: { num_predict: Math.round((taskSkill.numPredict || 900) * 1.45) },
+            options: {
+              num_predict: Math.round((taskSkill.numPredict || 900) * 1.45),
+              num_ctx: OLLAMA_NUM_CTX,
+            },
           },
           {
             onToken: (token) => {
@@ -1671,12 +2020,12 @@
           : taskSkill.numPredict || 900;
         await streamChatRequest(
           {
-            model: settings.model || DEFAULT_MODEL,
+            model: activeModelName,
             messages: apiMessages,
             stream: true,
             think: modeCfg.think,
             keep_alive: KEEP_ALIVE,
-            options: { num_predict: tokenBudget },
+            options: { num_predict: tokenBudget, num_ctx: OLLAMA_NUM_CTX },
           },
           {
             onThinking: (chunk) => {
@@ -1709,10 +2058,130 @@
           activeAbortController.signal
         );
       }
+      return "🐱 Ollama";
+    };
+
+    try {
+      let providerLabel = "🐱 Ollama";
+      if (useGemini) {
+        let imageFindingsText = "";
+        if (useHybridImage) {
+          // Stage 1/2 (Hybrid): Local MedGemma 2 extracts concise visual findings
+          try {
+            const findingsPrompt = skills.buildImageFindingsPrompt({
+              questionContext: contextText,
+              hintMode: isHint,
+            });
+            await streamChatRequest(
+              {
+                model: activeModelName,
+                messages: [{ role: "user", content: findingsPrompt, images: imagesPayload }],
+                stream: true,
+                think: false,
+                keep_alive: KEEP_ALIVE,
+                options: { num_predict: 220, num_ctx: OLLAMA_NUM_CTX },
+              },
+              {
+                onToken: (token) => {
+                  markModelLoaded(activeModelName);
+                  imageFindingsText += token;
+                  assistantMsg.imageFindings = imageFindingsText;
+                  updateLiveBubble();
+                },
+                onMeta: (m) => {
+                  totalEvalCount += m.evalCount || 0;
+                  totalEvalNs += m.evalDurationNs || 0;
+                },
+              },
+              activeAbortController.signal
+            );
+          } catch (stage1Err) {
+            if (stage1Err?.name === "AbortError") throw stage1Err;
+            // If local MedGemma fails mid-flight, continue cleanly to Gemini with the image
+          }
+          assistantMsg.statusText = "✨ שלב 2/2: משלב ממצאים ומנסח תשובה (Gemini Free)...";
+          updateLiveBubble();
+        }
+
+        const geminiCfg = resolveGeminiModelForMode(modeCfg.id, imagesPayload.length > 0);
+        let geminiSystemPrompt = skills
+          ? skills.buildUnifiedSystemPrompt({
+              subjectSkill,
+              taskSkill,
+              outputLang: modeCfg.outputLang,
+              thinkEnabled: geminiCfg.includeThoughts,
+              questionContext: contextText,
+              isGeneral,
+            })
+          : unifiedSystemPrompt;
+        if (imageFindingsText.trim()) {
+          geminiSystemPrompt += `\n\nVisual Findings from Local MedGemma 2 (verify against attached image):\n${imageFindingsText.trim()}`;
+        }
+
+        const geminiPayload = buildGeminiRequestPayload({
+          systemPrompt: geminiSystemPrompt,
+          priorMsgs: recentPriorMsgs,
+          userText: text,
+          imagesBase64: imagesPayload,
+          maxOutputTokens: geminiCfg.includeThoughts
+            ? (taskSkill.numPredict || 900) + 600
+            : (taskSkill.numPredict || 900) + 200,
+          thinkingLevel: geminiCfg.thinkingLevel,
+          includeThoughts: geminiCfg.includeThoughts,
+        });
+
+        try {
+          await streamGeminiChatRequest(
+            {
+              model: geminiCfg.model,
+              apiKey: settings.geminiApiKey,
+              payload: geminiPayload,
+            },
+            {
+              onThinking: (chunk) => {
+                if (!streamIsThinking) {
+                  streamIsThinking = true;
+                  renderMascotUI();
+                }
+                assistantMsg.thinking += chunk;
+                updateLiveBubble();
+              },
+              onToken: (token) => {
+                if (!firstVisibleAt) firstVisibleAt = Date.now();
+                if (streamIsThinking) {
+                  streamIsThinking = false;
+                  renderMascotUI();
+                }
+                assistantMsg.content += token;
+                updateLiveBubble();
+              },
+              onMeta: (m) => {
+                if (m.evalCount) totalEvalCount += m.evalCount;
+              },
+            },
+            activeAbortController.signal
+          );
+          providerLabel = imageFindingsText.trim() ? "🔬+✨ היברידי" : `✨ ${geminiCfg.model}`;
+        } catch (geminiErr) {
+          if (geminiErr?.name === "AbortError") throw geminiErr;
+          if (provider === "hybrid" && connectionState.status === "connected") {
+            assistantMsg.content = "";
+            assistantMsg.thinking = "";
+            assistantMsg.statusText = "⚠️ Gemini לא זמין — עובר ל-Ollama המקומי...";
+            updateLiveBubble();
+            providerLabel = await runOllamaPipeline();
+          } else {
+            throw geminiErr;
+          }
+        }
+      } else {
+        providerLabel = await runOllamaPipeline();
+      }
 
       const totalMs = Date.now() - startedAt;
       const tokPerSec = totalEvalNs > 0 ? Math.round((totalEvalCount / (totalEvalNs / 1e9)) * 10) / 10 : 0;
       assistantMsg.meta = {
+        providerLabel,
         modeLabel: `${modeCfg.icon} ${modeCfg.label}`,
         skillLabel: `${subjectSkill.icon} ${subjectSkill.label}`,
         ttftMs: firstVisibleAt ? firstVisibleAt - startedAt : totalMs,
@@ -1724,7 +2193,7 @@
       if (err?.name === "AbortError") {
         if (!assistantMsg.content) assistantMsg.content = "_התשובה נעצרה._";
       } else {
-        assistantMsg.content = `⚠️ שגיאה בתקשורת עם Ollama: ${err?.message || "לא ידוע"}`;
+        assistantMsg.content = `⚠️ שגיאה בתקשורת: ${err?.message || "לא ידוע"}`;
       }
     } finally {
       if (assistantMsg.content) {
@@ -1789,8 +2258,11 @@
     renderQuickPrompts();
     renderMessages();
     if (connectionState.status === "unknown") {
-      checkConnection();
+      checkConnection().then((ok) => {
+        if (ok) warmupActiveModel();
+      });
     } else if (!isStreaming && connectionState.status === "connected") {
+      warmupActiveModel();
       setTransientMood("talking", 1800);
     } else {
       renderMascotUI();
@@ -1910,6 +2382,53 @@
       saveSettings();
     });
 
+    el("medgemmaProviderSelect")?.addEventListener("change", (e) => {
+      const val = String(e.target.value || DEFAULT_PROVIDER);
+      if (["hybrid", "gemini", "ollama"].includes(val)) {
+        settings.provider = val;
+        saveSettings();
+        renderStatusUI();
+        renderMessages();
+      }
+    });
+
+    el("medgemmaGeminiKeyInput")?.addEventListener("change", (e) => {
+      const nextKey = String(e.target.value || "").trim();
+      const hadKey = Boolean(settings.geminiApiKey);
+      settings.geminiApiKey = nextKey;
+      if (!hadKey && nextKey && settings.provider === "ollama") {
+        settings.provider = "hybrid";
+        const provSel = el("medgemmaProviderSelect");
+        if (provSel) provSel.value = "hybrid";
+      }
+      saveSettings();
+      renderStatusUI();
+      renderMessages();
+    });
+
+    el("medgemmaTestGeminiBtn")?.addEventListener("click", async () => {
+      const btn = el("medgemmaTestGeminiBtn");
+      const keyInput = el("medgemmaGeminiKeyInput");
+      if (keyInput) {
+        settings.geminiApiKey = String(keyInput.value || "").trim();
+        saveSettings();
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "⏳ בודק...";
+      }
+      const res = await testGeminiConnection(settings.geminiApiKey);
+      if (btn) {
+        btn.textContent = res.ok ? "✓ מפתח תקין" : `⚠️ ${res.error || "שגיאה"}`;
+        setTimeout(() => {
+          btn.textContent = "🧪 בדוק מפתח";
+          btn.disabled = false;
+        }, 2500);
+      }
+      renderStatusUI();
+      renderMessages();
+    });
+
     el("medgemmaStartServerBtn")?.addEventListener("click", () => startOllama());
     el("medgemmaCheckConnBtn")?.addEventListener("click", () => checkConnection());
     el("medgemmaUnloadBtn")?.addEventListener("click", async () => {
@@ -1996,6 +2515,10 @@
 
     const urlInput = el("medgemmaDirectUrlInput");
     if (urlInput) urlInput.value = settings.directUrl;
+    const provSelect = el("medgemmaProviderSelect");
+    if (provSelect) provSelect.value = settings.provider || DEFAULT_PROVIDER;
+    const geminiKeyInput = el("medgemmaGeminiKeyInput");
+    if (geminiKeyInput) geminiKeyInput.value = settings.geminiApiKey || "";
 
     syncAvailabilityUI();
     renderStatusUI();
@@ -2032,6 +2555,9 @@
     resolveChatEndpoint,
     resolvePowerOffMode,
     shouldShowOfflineCard,
+    shouldAttachImageForMessage,
+    resolveGeminiModelForMode,
+    buildGeminiRequestPayload,
   };
 
   if (typeof window !== "undefined") {

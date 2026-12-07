@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=20261207-hatul2" />
+  <link rel="stylesheet" href="styles.css?v=20261207-hybrid1" />
 </head>
 <body>
   <header class="topbar">
@@ -2372,6 +2372,24 @@
 
     <div class="mg-settings-panel hidden" id="medgemmaSettingsPanel">
       <label class="mg-setting-row">
+        <span>מנוע AI פעיל:</span>
+        <select id="medgemmaProviderSelect">
+          <option value="hybrid">היברידי חכם (MedGemma + Gemini)</option>
+          <option value="gemini">Gemini Free בלבד</option>
+          <option value="ollama">Ollama מקומי בלבד</option>
+        </select>
+      </label>
+      <div class="mg-setting-row">
+        <label for="medgemmaGeminiKeyInput">
+          <span>מפתח Gemini API חינמי (נשמר מקומית בדפדפן):</span>
+        </label>
+        <div class="mg-key-row">
+          <input type="password" id="medgemmaGeminiKeyInput" dir="ltr" autocomplete="off" placeholder="AIza..." />
+          <button type="button" class="mg-btn-secondary" id="medgemmaTestGeminiBtn">🧪 בדוק מפתח</button>
+        </div>
+        <a class="mg-setting-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">הפקת מפתח חינמי ב-Google AI Studio ↗</a>
+      </div>
+      <label class="mg-setting-row">
         <span>כתובת Ollama ישירה:</span>
         <input type="text" id="medgemmaDirectUrlInput" dir="ltr" value="http://127.0.0.1:11434" />
       </label>
@@ -2427,8 +2445,8 @@
   <script src="recall-groups.js?v=20261130-recall1"></script>
   <script src="topics.js?v=20261201-topics2"></script>
   <script src="custom-questions.js?v=20261201-topicsfold1"></script>
-  <script src="medgemma-skills.js?v=20261207-hatul1"></script>
-  <script src="medgemma-chat.js?v=20261207-hatul1"></script>
+  <script src="medgemma-skills.js?v=20261207-hybrid1"></script>
+  <script src="medgemma-chat.js?v=20261207-hybrid1"></script>
   <script src="app.js?v=20261207-hatul2"></script>
   <script src="quotes-ticker.js?v=20261202-ticker3"></script>
 </body>
