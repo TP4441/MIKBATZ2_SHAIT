@@ -300,18 +300,21 @@
     confused: "assets/dr-gemma/confused.png",
   };
 
+  const INACTIVITY_SLEEP_MS = 30 * 1000;
+
   function resolveMascotMood({
     connectionStatus = "unknown",
     isStreaming = false,
     isThinking = false,
     transientMood = null,
+    isIdleSleep = false,
   } = {}) {
-    if (connectionStatus === "offline") return "sleeping";
     if (isStreaming) return isThinking ? "thinking" : "talking";
     if (connectionStatus === "checking") return "thinking";
     if (transientMood && Object.prototype.hasOwnProperty.call(MASCOT_SPRITES, transientMood)) {
       return transientMood;
     }
+    if (isIdleSleep) return "sleeping";
     return "idle";
   }
 
@@ -364,6 +367,9 @@
   let transientMood = null;
   let transientMoodTimer = null;
   let miniBubbleTimer = null;
+  let lastActivityAt = Date.now();
+  let inactivityTimer = null;
+  let nlmLoginPollTimer = null;
   let spritesPreloaded = false;
   let activeAbortController = null;
   let callbacks = {
@@ -1255,12 +1261,49 @@
     }
   }
 
+  function getActiveProviderConnectionStatus() {
+    const provider = settings.provider || DEFAULT_PROVIDER;
+    const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
+    if (provider === "notebooklm") {
+      if (nlmState.loading) return "checking";
+      if (!nlmState.loaded) return "unknown";
+      return nlmState.authenticated ? "connected" : "offline";
+    }
+    if (provider === "gemini") {
+      return hasGeminiKey ? "connected" : "offline";
+    }
+    if (provider === "hybrid") {
+      if (hasGeminiKey || connectionState.status === "connected") return "connected";
+      return connectionState.status;
+    }
+    return connectionState.status;
+  }
+
+  function scheduleInactivitySleep() {
+    if (inactivityTimer) {
+      clearTimeout(inactivityTimer);
+      inactivityTimer = null;
+    }
+    inactivityTimer = setTimeout(() => {
+      inactivityTimer = null;
+      renderMascotUI();
+    }, INACTIVITY_SLEEP_MS + 50);
+  }
+
+  function touchActivity({ render = true } = {}) {
+    lastActivityAt = Date.now();
+    scheduleInactivitySleep();
+    if (render) renderMascotUI();
+  }
+
   function renderMascotUI() {
+    const isIdleSleep = !isStreaming && Date.now() - lastActivityAt >= INACTIVITY_SLEEP_MS;
     const mood = resolveMascotMood({
-      connectionStatus: connectionState.status,
+      connectionStatus: getActiveProviderConnectionStatus(),
       isStreaming,
       isThinking: streamIsThinking,
       transientMood,
+      isIdleSleep,
     });
     const spriteSrc = MASCOT_SPRITES[mood] || MASCOT_SPRITES.idle;
 
@@ -1412,6 +1455,74 @@
     return nlmState;
   }
 
+  function isNlmAuthErrorMessage(msg) {
+    const text = String(msg || "").toLowerCase();
+    return (
+      text.includes("authentication expired") ||
+      text.includes("notebooklm login") ||
+      text.includes("signed-out page") ||
+      text.includes("accounts.google.com") ||
+      text.includes("re-authenticate")
+    );
+  }
+
+  function stopNlmLoginPolling() {
+    if (nlmLoginPollTimer) {
+      clearInterval(nlmLoginPollTimer);
+      nlmLoginPollTimer = null;
+    }
+  }
+
+  async function startNotebookLmLogin(triggerBtn = null) {
+    touchActivity();
+    const prevText = triggerBtn ? triggerBtn.textContent : "";
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = "⏳ פותח חלון התחברות...";
+    }
+    try {
+      const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || `שגיאת שרת (${res.status})`);
+      }
+      nlmState.error = "נפתח חלון דפדפן להתחברות ל-Google. לאחר ההתחברות החיבור יתחדש אוטומטית.";
+      renderNlmSettingsUI();
+      if (triggerBtn) {
+        triggerBtn.textContent = "🌐 התחבר בחלון שנפתח...";
+      }
+
+      stopNlmLoginPolling();
+      let attempts = 0;
+      nlmLoginPollTimer = setInterval(async () => {
+        attempts += 1;
+        const st = await loadNlmStatus(true);
+        if (st.authenticated || attempts >= 60) {
+          stopNlmLoginPolling();
+          if (st.authenticated) {
+            setTransientMood("happy", 2500, "NotebookLM מחובר ומוכן!");
+          }
+          if (triggerBtn) {
+            triggerBtn.disabled = false;
+            triggerBtn.textContent = prevText || "🔑 פתח חלון התחברות";
+          }
+        }
+      }, 3000);
+    } catch (err) {
+      nlmState.error = err?.message || "לא ניתן לפתוח את חלון ההתחברות מהגשר המקומי";
+      renderNlmSettingsUI();
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = prevText || "🔑 פתח חלון התחברות";
+      }
+      if (drawerOpen) renderMessages();
+    }
+  }
+
   async function saveNlmMapFromUI() {
     const btn = el("medgemmaNlmSaveBtn");
     const payload = {
@@ -1491,11 +1602,14 @@
           </p>
           ${nlmState.error ? `<p class="mg-offline-error">${escapeHtml(nlmState.error)}</p>` : ""}
           <div class="mg-offline-actions">
-            <button type="button" class="mg-btn-primary" id="mgRetryNlmBtn">🔄 בדוק חיבור שוב</button>
+            <button type="button" class="mg-btn-primary" id="mgLoginNlmBtn">🔑 פתח חלון התחברות</button>
+            <button type="button" class="mg-btn-secondary" id="mgRetryNlmBtn">🔄 בדוק חיבור שוב</button>
             <button type="button" class="mg-btn-secondary" id="mgOpenNlmSettingsBtn">⚙️ הגדרות מיפוי</button>
           </div>
         </div>
       `;
+      const loginNlmBtn = el("mgLoginNlmBtn");
+      if (loginNlmBtn) loginNlmBtn.onclick = () => startNotebookLmLogin(loginNlmBtn);
       const retryNlm = el("mgRetryNlmBtn");
       if (retryNlm) retryNlm.onclick = () => loadNlmStatus(true);
       const openNlmSettings = el("mgOpenNlmSettingsBtn");
@@ -1831,11 +1945,14 @@
           </p>
           ${nlmState.error ? `<p class="mg-offline-error">${escapeHtml(nlmState.error)}</p>` : ""}
           <div class="mg-offline-actions">
-            <button type="button" class="mg-btn-primary" id="mgRetryNlmBtn">🔄 בדוק חיבור שוב</button>
+            <button type="button" class="mg-btn-primary" id="mgLoginNlmBtn">🔑 פתח חלון התחברות</button>
+            <button type="button" class="mg-btn-secondary" id="mgRetryNlmBtn">🔄 בדוק חיבור שוב</button>
             <button type="button" class="mg-btn-secondary" id="mgOpenNlmSettingsBtn">⚙️ הגדרות מיפוי</button>
           </div>
         </div>
       `;
+      const loginNlmBtn = el("mgLoginNlmBtn");
+      if (loginNlmBtn) loginNlmBtn.onclick = () => startNotebookLmLogin(loginNlmBtn);
       const retryNlm = el("mgRetryNlmBtn");
       if (retryNlm) retryNlm.onclick = () => loadNlmStatus(true);
       const openNlmSettings = el("mgOpenNlmSettingsBtn");
@@ -2005,6 +2122,18 @@
           }
         }
 
+        if (m.isNlmAuthError && !m.streaming) {
+          const authActions = document.createElement("div");
+          authActions.className = "mg-msg-actions";
+          const reAuthBtn = document.createElement("button");
+          reAuthBtn.type = "button";
+          reAuthBtn.className = "mg-save-note-btn";
+          reAuthBtn.textContent = "🔑 פתח חלון התחברות ל-NotebookLM";
+          reAuthBtn.onclick = () => startNotebookLmLogin(reAuthBtn);
+          authActions.appendChild(reAuthBtn);
+          bubble.appendChild(authActions);
+        }
+
         if (m.content && activeTab === "question" && currentCtx.question?.id && !m.streaming) {
           const actions = document.createElement("div");
           actions.className = "mg-msg-actions";
@@ -2054,6 +2183,7 @@
   async function sendMessage(rawText) {
     const text = String(rawText ?? el("medgemmaInput")?.value ?? "").trim();
     if (!text || isStreaming || !available) return;
+    touchActivity({ render: false });
 
     if (el("medgemmaInput")) {
       el("medgemmaInput").value = "";
@@ -2078,11 +2208,14 @@
           </p>
           ${nlmState.error ? `<p class="mg-offline-error">${escapeHtml(nlmState.error)}</p>` : ""}
           <div class="mg-offline-actions">
-            <button type="button" class="mg-btn-primary" id="mgRetryNlmBtn">🔄 בדוק חיבור שוב</button>
+            <button type="button" class="mg-btn-primary" id="mgLoginNlmBtn">🔑 פתח חלון התחברות</button>
+            <button type="button" class="mg-btn-secondary" id="mgRetryNlmBtn">🔄 בדוק חיבור שוב</button>
             <button type="button" class="mg-btn-secondary" id="mgOpenNlmSettingsBtn">⚙️ הגדרות מיפוי</button>
           </div>
         </div>
       `;
+      const loginNlmBtn = el("mgLoginNlmBtn");
+      if (loginNlmBtn) loginNlmBtn.onclick = () => startNotebookLmLogin(loginNlmBtn);
       const retryNlm = el("mgRetryNlmBtn");
       if (retryNlm) retryNlm.onclick = () => loadNlmStatus(true);
       const openNlmSettings = el("mgOpenNlmSettingsBtn");
@@ -2553,7 +2686,13 @@
       if (err?.name === "AbortError") {
         if (!assistantMsg.content) assistantMsg.content = "_התשובה נעצרה._";
       } else {
-        assistantMsg.content = `⚠️ שגיאה בתקשורת: ${err?.message || "לא ידוע"}`;
+        const errMsg = err?.message || "לא ידוע";
+        assistantMsg.content = `⚠️ שגיאה בתקשורת: ${errMsg}`;
+        if (isNlmAuthErrorMessage(errMsg)) {
+          assistantMsg.isNlmAuthError = true;
+          nlmState.authenticated = false;
+          nlmState.error = errMsg;
+        }
       }
     } finally {
       if (assistantMsg.content) {
@@ -2564,8 +2703,10 @@
       isStreaming = false;
       streamIsThinking = false;
       activeAbortController = null;
+      touchActivity({ render: false });
       saveHistory();
       updateComposerUI();
+      renderStatusUI();
       renderMessages();
       if (completedCleanly && assistantMsg.content) {
         setTransientMood("happy", 2500);
@@ -2604,6 +2745,7 @@
   function open() {
     if (!available) return;
     drawerOpen = true;
+    touchActivity({ render: false });
     hideMiniBubble();
     const drawer = el("medgemmaDrawer");
     if (drawer) {
@@ -2765,7 +2907,12 @@
       }
     });
 
+    el("medgemmaNlmLoginBtn")?.addEventListener("click", (e) => {
+      startNotebookLmLogin(e.currentTarget);
+    });
+
     el("medgemmaNlmRefreshBtn")?.addEventListener("click", () => {
+      touchActivity({ render: false });
       loadNlmStatus(true);
     });
 
@@ -2892,13 +3039,18 @@
 
     const input = el("medgemmaInput");
     if (input) {
+      input.addEventListener("input", () => touchActivity());
       input.addEventListener("keydown", (e) => {
+        touchActivity({ render: false });
         if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           sendMessage();
         }
       });
     }
+
+    el("medgemmaDrawer")?.addEventListener("pointerdown", () => touchActivity());
+    scheduleInactivitySleep();
 
     const urlInput = el("medgemmaDirectUrlInput");
     if (urlInput) urlInput.value = settings.directUrl;
