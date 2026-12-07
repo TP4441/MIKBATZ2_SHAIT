@@ -9471,6 +9471,10 @@ body.topbar-hidden .lecturer-ticker {
   min-width: 0;
 }
 
+.mg-key-row input.mg-key-masked {
+  -webkit-text-security: disc;
+}
+
 .mg-key-row .mg-btn-secondary {
   padding: 6px 10px;
   font-size: 0.78rem;
