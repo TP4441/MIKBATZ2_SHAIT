@@ -2315,7 +2315,10 @@
   }
 
   async function saveDrHatulCommunityNote(qId, rawText) {
-    const text = String(rawText || "").trim();
+    const cleanedText = window.MikbatzMedGemmaChat?.stripNotebookCitations
+      ? window.MikbatzMedGemmaChat.stripNotebookCitations(rawText)
+      : rawText;
+    const text = String(cleanedText || "").trim();
     if (!qId || !text) return false;
     if (!canModerate()) {
       showToast('🔒 עריכת הערת ד"ר חתול זמינה למנהלים ולמפקחים בלבד.');
@@ -6373,7 +6376,10 @@
   function initMedGemmaChatBridge() {
     window.MikbatzMedGemmaChat?.init({
       onSaveToNote: async (aiText, qId) => {
-        const text = String(aiText || "").trim();
+        const cleanedText = window.MikbatzMedGemmaChat?.stripNotebookCitations
+          ? window.MikbatzMedGemmaChat.stripNotebookCitations(aiText)
+          : aiText;
+        const text = String(cleanedText || "").trim();
         if (!qId || !text) return false;
         if (!isFullAdmin()) {
           showToast('🔒 פרסום הערת ד"ר חתול לקהילה זמין למנהלים בלבד.');
@@ -10105,42 +10111,57 @@
   }
 
   // Leaderboard
-  function getMyLocalNotesCount() {
+  function getUserLocalNotesCount(targetUserId) {
+    if (!targetUserId) return 0;
     let count = 0;
     Object.values(communityNotes || {}).forEach((byUser) => {
-      const entry = byUser?.[userIdentity.userId];
-      if (entry && typeof entry.text === "string" && entry.text.trim()) {
+      const entry = byUser?.[targetUserId];
+      if (
+        entry &&
+        ((typeof entry.text === "string" && entry.text.trim()) ||
+          (Array.isArray(entry.images) && entry.images.length > 0))
+      ) {
         count += 1;
       }
     });
     return count;
   }
 
+  function getMyLocalNotesCount() {
+    return getUserLocalNotesCount(userIdentity.userId);
+  }
+
   function getMergedLeaderboardEntries() {
     const onlineSet = new Set((onlineUsersList || []).map((u) => u.userId));
     const localSolved = Object.keys(progress.attempts || {}).length;
     const localNotes = getMyLocalNotesCount();
+    const drLocalNotes = getUserLocalNotesCount(DR_HATUL_USER_ID);
     const useLocalNotes = pendingDirtyQIds.size > 0 || lastNoteMutationAt > leaderboardLastFetchedAt;
     const byId = new Map();
 
     (leaderboardEntries || []).forEach((item) => {
       if (!item || !item.userId || !item.name) return;
       const isMe = item.userId === userIdentity.userId;
-      const solvedCount = isMe
+      const isDrHatul = item.userId === DR_HATUL_USER_ID;
+      const solvedCount = isDrHatul
+        ? 0
+        : isMe
         ? (cloudProgressDirty ? localSolved : Math.max(Number(item.solvedCount) || 0, localSolved))
         : (Number(item.solvedCount) || 0);
       const notesCount = isMe
         ? (useLocalNotes ? localNotes : (Number(item.notesCount) || 0))
+        : isDrHatul && useLocalNotes
+        ? drLocalNotes
         : (Number(item.notesCount) || 0);
       byId.set(item.userId, {
         userId: item.userId,
-        name: isMe ? userIdentity.name : item.name,
-        emoji: isMe ? userIdentity.emoji : (item.emoji || "👤"),
-        category: isMe ? userIdentity.category : (item.category || ""),
+        name: isMe ? userIdentity.name : isDrHatul ? DR_HATUL_AUTHOR : item.name,
+        emoji: isMe ? userIdentity.emoji : isDrHatul ? DR_HATUL_EMOJI : (item.emoji || "👤"),
+        category: isMe ? userIdentity.category : isDrHatul ? DR_HATUL_CATEGORY : (item.category || ""),
         solvedCount,
         notesCount,
         lastSeenAt: Number(item.lastSeenAt) || 0,
-        isOnline: isMe || Boolean(item.isOnline) || onlineSet.has(item.userId),
+        isOnline: isDrHatul ? false : (isMe || Boolean(item.isOnline) || onlineSet.has(item.userId)),
       });
     });
 
@@ -10154,6 +10175,19 @@
         notesCount: localNotes,
         lastSeenAt: Date.now(),
         isOnline: true,
+      });
+    }
+
+    if (!byId.has(DR_HATUL_USER_ID) && drLocalNotes > 0) {
+      byId.set(DR_HATUL_USER_ID, {
+        userId: DR_HATUL_USER_ID,
+        name: DR_HATUL_AUTHOR,
+        emoji: DR_HATUL_EMOJI,
+        category: DR_HATUL_CATEGORY,
+        solvedCount: 0,
+        notesCount: drLocalNotes,
+        lastSeenAt: 0,
+        isOnline: false,
       });
     }
 
@@ -10412,10 +10446,11 @@
             const rank = idx + 1;
             const medal = getMedalForRank(rank);
             const isMe = entry.userId === userIdentity.userId;
+            const isDrHatul = entry.userId === DR_HATUL_USER_ID;
             const primaryValue = isNotesSort ? entry.notesCount : entry.solvedCount;
             const primaryUnit = isNotesSort ? (primaryValue === 1 ? "הערה" : "הערות") : (primaryValue === 1 ? "תשובה" : "תשובות");
             const secondaryText = isNotesSort
-              ? `${entry.solvedCount} תשובות`
+              ? (isDrHatul ? "עוזר AI" : `${entry.solvedCount} תשובות`)
               : `${entry.notesCount} הערות · ${Math.round((entry.solvedCount / totalQuestions) * 100)}% מהבנק`;
             const pct = Math.min(100, Math.round((entry.solvedCount / totalQuestions) * 100));
 
@@ -10434,6 +10469,7 @@
                     <div class="podium-user-name-line">
                       <strong>${escapeHtml(entry.name)}</strong>
                       ${isMe ? `<span class="lb-me-badge">את/ה</span>` : ""}
+                      ${isDrHatul ? `<span class="lb-ai-badge">AI</span>` : ""}
                     </div>
                   </div>
                 </div>
@@ -10477,10 +10513,17 @@
         const rank = idx + 1;
         const medal = getMedalForRank(rank);
         const isMe = entry.userId === userIdentity.userId;
+        const isDrHatul = entry.userId === DR_HATUL_USER_ID;
         const pct = Math.min(100, Math.round((entry.solvedCount / totalQuestions) * 100));
         const rankCell = medal
           ? `<span class="lb-rank-medal" title="${medal.label}" aria-label="${medal.label}">${medal.emoji}</span>`
           : `<span class="lb-rank-num tabular-text">${rank}</span>`;
+        const answersCellHtml = isDrHatul
+          ? `<span class="muted">—</span>`
+          : `<div class="lb-metric-cell">
+                <strong>${entry.solvedCount}</strong>
+                <span class="lb-metric-sub">${pct}%</span>
+              </div>`;
 
         return `
           <tr class="lb-row${isMe ? " is-me" : ""}${medal ? ` ${medal.cls}` : ""}"${isMe ? ' id="lbMyRow"' : ""}>
@@ -10491,15 +10534,13 @@
                 <div class="lb-user-info">
                   <span class="lb-user-name">${escapeHtml(entry.name)}</span>
                   ${isMe ? `<span class="lb-me-badge">את/ה</span>` : ""}
+                  ${isDrHatul ? `<span class="lb-ai-badge">AI</span>` : ""}
                   ${entry.isOnline ? `<span class="online-user-dot" title="פעיל/ה עכשיו" aria-label="מחובר/ת עכשיו"></span>` : ""}
                 </div>
               </div>
             </td>
             <td class="lb-col-metric tabular-text${!isNotesSort ? " is-sorted-col" : ""}">
-              <div class="lb-metric-cell">
-                <strong>${entry.solvedCount}</strong>
-                <span class="lb-metric-sub">${pct}%</span>
-              </div>
+              ${answersCellHtml}
             </td>
             <td class="lb-col-metric tabular-text${isNotesSort ? " is-sorted-col" : ""}">
               <strong>${entry.notesCount}</strong>

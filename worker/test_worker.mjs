@@ -2959,19 +2959,21 @@ async function run() {
     assert.equal(supEditRes.data.note.author, 'ד"ר חתול');
     assert.equal(supEditRes.data.note.text, "הסבר ערוך של ד\"ר חתול על ידי מפקח");
 
-    // Verify it appears in /api/bootstrap and NOT in /api/leaderboard
+    // Verify it appears in /api/bootstrap and in /api/leaderboard?sort=notes
     const bootRes = await req("/api/bootstrap");
     assert.equal(bootRes.status, 200);
     assert.equal(bootRes.data.notes?.[testQId]?.["dr-hatul"]?.author, 'ד"ר חתול');
     assert.equal(bootRes.data.notes?.[testQId]?.["dr-hatul"]?.text, "הסבר ערוך של ד\"ר חתול על ידי מפקח");
 
-    const lbRes = await req("/api/leaderboard");
+    const lbRes = await req("/api/leaderboard?sort=notes");
     assert.equal(lbRes.status, 200);
-    assert.equal(
-      (lbRes.data.entries || []).some((e) => e.userId === "dr-hatul"),
-      false,
-      "dr-hatul bot identity must not appear on leaderboard"
-    );
+    const drLbEntry = (lbRes.data.entries || []).find((e) => e.userId === "dr-hatul");
+    assert.ok(drLbEntry, "dr-hatul must appear on notes leaderboard when it has notes");
+    assert.equal(drLbEntry.name, 'ד"ר חתול');
+    assert.equal(drLbEntry.emoji, "🐱");
+    assert.equal(drLbEntry.solvedCount, 0);
+    assert.ok(drLbEntry.notesCount >= 1);
+    assert.equal(drLbEntry.isOnline, false);
 
     // Cleanup via admin delete
     const delRes = await req(`/api/admin/notes/${encodeURIComponent(testQId)}/dr-hatul`, {
@@ -2981,7 +2983,7 @@ async function run() {
     assert.equal(delRes.status, 200);
     await req(`/api/admin/users/${regUser.userId}`, { method: "DELETE", headers: authHeader });
     await req(`/api/admin/users/${supUser.userId}`, { method: "DELETE", headers: authHeader });
-    console.log("✓ Dr. Hatul community note allows admin & supervisor editing and stays off leaderboard");
+    console.log("✓ Dr. Hatul community note allows admin & supervisor editing and appears on notes leaderboard");
   }
 
   // 9. Rate-limit lockout after 5 consecutive wrong password attempts

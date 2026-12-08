@@ -80,6 +80,38 @@
     return out.replace(/^\s*\n+/, "");
   }
 
+  function stripNotebookCitations(text) {
+    const src = String(text ?? "");
+    if (!src) return "";
+    const bracket = "\\[[ \\t]*\\d{1,3}(?:[ \\t]*[-–—,][ \\t]*\\d{1,3})*[ \\t]*\\]";
+    const citationPattern = new RegExp(`([ \\t]*)${bracket}(?:[ \\t]*,?[ \\t]*${bracket})*([ \\t]*)`, "g");
+    return src
+      .replace(citationPattern, (match, leadSpaces, trailSpaces, offset, full) => {
+        const lineStart = full.lastIndexOf("\n", offset - 1) + 1;
+        const prefixOnLine = full.slice(lineStart, offset);
+        const trimmedCore = match.trim();
+        const isSingleNumberBracket = /^\[\s*\d{1,3}\s*\]$/.test(trimmedCore);
+        const nextChar = full[offset + match.length] || "";
+        // Preserve manual numbered list markers like "[1] סעיף ראשון" at line start.
+        if (prefixOnLine === "" && isSingleNumberBracket && nextChar && !/[\r\n]/.test(nextChar) && trailSpaces) {
+          return match;
+        }
+        const prevChar = offset > 0 ? full[offset - 1] : "";
+        if (!nextChar || /[\r\n,.;:!?\)\]]/.test(nextChar)) {
+          return "";
+        }
+        if (/["'״׳]/.test(nextChar) && !trailSpaces) {
+          return "";
+        }
+        if (!prevChar || /[\r\n(\[]/.test(prevChar)) {
+          return "";
+        }
+        return leadSpaces || trailSpaces ? " " : "";
+      })
+      .replace(/[ \t]+\n/g, "\n")
+      .trim();
+  }
+
   function renderSafeMarkdown(md) {
     const raw = String(md ?? "").replace(/\r\n/g, "\n").trim();
     if (!raw) return "";
@@ -2206,20 +2238,30 @@
           bubble.appendChild(limitActions);
         }
 
-        if (m.content && !m.isNlmLimitError && !m.isNlmAuthError && activeTab === "question" && currentCtx.question?.id && !m.streaming) {
+        if (m.content && !m.isNlmLimitError && !m.isNlmAuthError && currentCtx.question?.id && !m.streaming) {
           const actions = document.createElement("div");
           actions.className = "mg-msg-actions";
           const saveBtn = document.createElement("button");
           saveBtn.type = "button";
           saveBtn.className = "mg-save-note-btn";
-          saveBtn.textContent = "🐱 פרסם כהערת קהילה";
-          saveBtn.title = 'פרסם כהערת קהילה של ד"ר חתול לשאלה זו';
+          const qNumLabel = currentCtx.question.num ? `שאלה ${currentCtx.question.num}` : "השאלה הנוכחית";
+          const defaultLabel =
+            activeTab === "general" && currentCtx.question.num
+              ? `🐱 פרסם כהערת קהילה (${qNumLabel})`
+              : "🐱 פרסם כהערת קהילה";
+          saveBtn.textContent = defaultLabel;
+          saveBtn.title =
+            activeTab === "general"
+              ? `פרסם כהערת קהילה של ד"ר חתול ל${currentCtx.question.exam ? `${currentCtx.question.exam} · ` : ""}${qNumLabel}`
+              : 'פרסם כהערת קהילה של ד"ר חתול לשאלה זו';
           saveBtn.onclick = async () => {
             if (typeof callbacks.onSaveToNote !== "function") return;
+            const cleanedText = stripNotebookCitations(m.content);
+            if (!cleanedText) return;
             saveBtn.disabled = true;
             saveBtn.textContent = "⏳ מפרסם...";
             try {
-              const saved = await callbacks.onSaveToNote(m.content, currentCtx.question.id);
+              const saved = await callbacks.onSaveToNote(cleanedText, currentCtx.question.id);
               if (saved !== false) {
                 saveBtn.textContent = "✓ פורסם לקהילה";
                 setTransientMood("happy", 2000);
@@ -2229,7 +2271,7 @@
               // Handled by callback toast
             }
             saveBtn.disabled = false;
-            saveBtn.textContent = "🐱 פרסם כהערת קהילה";
+            saveBtn.textContent = defaultLabel;
           };
           actions.appendChild(saveBtn);
           bubble.appendChild(actions);
@@ -3190,6 +3232,7 @@
     escapeHtml,
     wrapEnglishBdi,
     stripAssistantPreamble,
+    stripNotebookCitations,
     renderSafeMarkdown,
     buildQuestionContextPrompt,
     buildThoughtHtml,

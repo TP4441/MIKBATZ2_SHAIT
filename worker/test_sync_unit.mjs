@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mergeProgressPayloads, normalizeSyncCode } from "./src/index.js";
+import { DatabaseSync } from "node:sqlite";
+import { fetchLeaderboardBaseEntries, handleLeaderboard, mergeProgressPayloads, normalizeSyncCode } from "./src/index.js";
 
 const require = createRequire(import.meta.url);
 const QrSvg = require("../qr.js");
@@ -268,3 +269,81 @@ console.log("✓ Offline QR SVG unit checks OK");
   assert.deepEqual(histReset.simHistoryDeleted, {}, "resetAt=3000 must wipe older simHistoryDeleted");
 }
 console.log("✓ mergeProgressPayloads unit checks OK");
+
+// 5. Leaderboard includes Dr. Hatul (dr-hatul) based on community_notes
+{
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(`
+    CREATE TABLE identities (
+      user_id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      emoji TEXT NOT NULL,
+      category TEXT NOT NULL,
+      last_seen_at INTEGER NOT NULL,
+      blocked INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE user_progress (
+      user_id TEXT PRIMARY KEY,
+      progress_json TEXT NOT NULL
+    );
+    CREATE TABLE community_notes (
+      q_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      author TEXT NOT NULL,
+      emoji TEXT NOT NULL,
+      category TEXT NOT NULL,
+      text TEXT NOT NULL,
+      images_json TEXT NOT NULL DEFAULT '[]',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (q_id, user_id)
+    );
+    CREATE TABLE blocked_users (user_id TEXT PRIMARY KEY);
+  `);
+  const now = Date.now();
+  sqlite
+    .prepare("INSERT INTO identities (user_id, name, emoji, category, last_seen_at, blocked) VALUES (?, ?, ?, ?, ?, 0)")
+    .run("u1", "תפוח", "🍎", "פירות", now);
+  sqlite
+    .prepare("INSERT INTO user_progress (user_id, progress_json) VALUES (?, ?)")
+    .run("u1", JSON.stringify({ attempts: { q1: { selected: 0 }, q2: { selected: 1 } } }));
+  sqlite
+    .prepare("INSERT INTO community_notes (q_id, user_id, author, emoji, category, text, images_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?)")
+    .run("q1", "u1", "תפוח", "🍎", "פירות", "הערה של סטודנט", now);
+  sqlite
+    .prepare("INSERT INTO community_notes (q_id, user_id, author, emoji, category, text, images_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?)")
+    .run("q1", "dr-hatul", 'ד"ר חתול', "🐱", "AI", "הסבר קליני 1", now);
+  sqlite
+    .prepare("INSERT INTO community_notes (q_id, user_id, author, emoji, category, text, images_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?)")
+    .run("q2", "dr-hatul", 'ד"ר חתול', "🐱", "AI", "הסבר קליני 2", now);
+
+  const db = {
+    prepare(sql) {
+      const stmt = sqlite.prepare(sql);
+      const runQuery = (args) => ({
+        all: async () => ({ results: stmt.all(...args) }),
+        first: async () => stmt.get(...args),
+      });
+      return {
+        all: async () => ({ results: stmt.all() }),
+        first: async () => stmt.get(),
+        bind: (...args) => runQuery(args),
+      };
+    },
+  };
+
+  const baseEntries = await fetchLeaderboardBaseEntries(db);
+  const drBase = baseEntries.find((e) => e.userId === "dr-hatul");
+  assert.ok(drBase, "dr-hatul must be included in fetchLeaderboardBaseEntries when it has notes");
+  assert.equal(drBase.name, 'ד"ר חתול');
+  assert.equal(drBase.emoji, "🐱");
+  assert.equal(drBase.solvedCount, 0);
+  assert.equal(drBase.notesCount, 2);
+
+  const lbRes = await handleLeaderboard({ DB: db }, "notes");
+  const lbData = await lbRes.json();
+  assert.equal(lbData.ok, true);
+  assert.equal(lbData.entries[0].userId, "dr-hatul", "dr-hatul with 2 notes must rank above u1 with 1 note");
+  assert.equal(lbData.entries[0].isOnline, false, "dr-hatul must not show as online user");
+  sqlite.close();
+}
+console.log("✓ Dr. Hatul leaderboard unit checks OK");

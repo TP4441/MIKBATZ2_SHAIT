@@ -2199,6 +2199,33 @@ async function fetchLeaderboardBaseEntries(db) {
       lastSeenAt: Number(r.lastSeenAt) || 0,
     });
   }
+
+  if (!entries.some((e) => e.userId === DR_HATUL_NOTE_USER_ID)) {
+    const drHatulRow = await db
+      .prepare(
+        `SELECT
+           COUNT(*) AS notesCount,
+           MAX(updated_at) AS lastSeenAt
+         FROM community_notes
+         WHERE user_id = ?
+           AND (TRIM(text) != '' OR (images_json IS NOT NULL AND images_json != '' AND images_json != '[]'))`
+      )
+      .bind(DR_HATUL_NOTE_USER_ID)
+      .first();
+    const drNotesCount = Number(drHatulRow?.notesCount) || 0;
+    if (drNotesCount > 0) {
+      entries.push({
+        userId: DR_HATUL_NOTE_USER_ID,
+        name: DR_HATUL_NOTE_AUTHOR,
+        emoji: DR_HATUL_NOTE_EMOJI,
+        category: DR_HATUL_NOTE_CATEGORY,
+        solvedCount: 0,
+        notesCount: drNotesCount,
+        lastSeenAt: Number(drHatulRow?.lastSeenAt) || 0,
+      });
+    }
+  }
+
   return entries;
 }
 
@@ -2235,7 +2262,10 @@ async function handleLeaderboard(env, sortBy = "answers") {
   const baseEntries = await getCachedLeaderboardBaseEntries(env.DB, now);
   const entries = baseEntries.map((entry) => ({
     ...entry,
-    isOnline: now - entry.lastSeenAt <= ONLINE_WINDOW_MS,
+    isOnline:
+      entry.userId === DR_HATUL_NOTE_USER_ID
+        ? false
+        : now - entry.lastSeenAt <= ONLINE_WINDOW_MS,
   }));
 
   entries.sort((a, b) => {
@@ -6831,4 +6861,4 @@ export default {
   },
 };
 
-export { mergeProgressPayloads, normalizeSyncCode, persistProgress };
+export { fetchLeaderboardBaseEntries, handleLeaderboard, mergeProgressPayloads, normalizeSyncCode, persistProgress };

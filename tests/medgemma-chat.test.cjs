@@ -7,6 +7,7 @@ const {
   escapeHtml,
   wrapEnglishBdi,
   stripAssistantPreamble,
+  stripNotebookCitations,
   renderSafeMarkdown,
   buildQuestionContextPrompt,
   buildThoughtHtml,
@@ -415,4 +416,27 @@ test("buildThoughtHtml renders collapsible MedGemma 2 imageFindings block", () =
   assert.match(html, /mg-thought-findings/);
   assert.match(html, /ממצאי תמונה \(MedGemma 2\)/);
   assert.match(html, /schistocytes/);
+});
+
+test("stripNotebookCitations removes NotebookLM source markers cleanly without damaging medical text", () => {
+  assert.equal(
+    stripNotebookCitations("הטיפול המומלץ הוא פניצילין [7,8]."),
+    "הטיפול המומלץ הוא פניצילין."
+  );
+  assert.equal(
+    stripNotebookCitations("הטיפול [1, 2, 3] יעיל מאוד [4-6] במבוגרים [9]."),
+    "הטיפול יעיל מאוד במבוגרים."
+  );
+  assert.equal(
+    stripNotebookCitations("מנגנון הפעולה [1] [2] (ראה גם [3, 4]) נחקר ב-[2024] עם ערכי [Hb 8.2 g/dL]."),
+    "מנגנון הפעולה (ראה גם) נחקר ב-[2024] עם ערכי [Hb 8.2 g/dL]."
+  );
+  assert.equal(
+    stripNotebookCitations("[1] סעיף ראשון חשוב [7,8]\n[2] סעיף שני [9]"),
+    "[1] סעיף ראשון חשוב\n[2] סעיף שני"
+  );
+  assert.equal(
+    stripNotebookCitations('הוא הדגיש "ממצא קריטי [7,8]" והמשיך [1,2].'),
+    'הוא הדגיש "ממצא קריטי" והמשיך.'
+  );
 });
