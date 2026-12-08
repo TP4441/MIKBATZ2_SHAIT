@@ -2154,10 +2154,55 @@ function updateLeaderboardCacheForUser(userId, identity, solvedCount, now = Date
   }
 }
 
+function noteRowCountsForLeaderboard(row) {
+  if (!row) return false;
+  if (typeof row.text === "string" && row.text.trim()) return true;
+  return parseNoteImagesJson(row.images_json).length > 0;
+}
+
+function adjustLeaderboardNotesInCache(userId, delta, profile = null, now = Date.now()) {
+  if (leaderboardInFlight) {
+    leaderboardInvalidationEpoch += 1;
+  }
+  if (!leaderboardCache.entries || !userId || !delta) return;
+  const idx = leaderboardCache.entries.findIndex((e) => e.userId === userId);
+  if (idx >= 0) {
+    const entry = leaderboardCache.entries[idx];
+    const nextCount = Math.max(0, (Number(entry.notesCount) || 0) + delta);
+    entry.notesCount = nextCount;
+    if (delta > 0) {
+      entry.lastSeenAt = Math.max(Number(entry.lastSeenAt) || 0, now);
+    }
+    if (nextCount <= 0 && (Number(entry.solvedCount) || 0) <= 0) {
+      leaderboardCache.entries.splice(idx, 1);
+    }
+  } else if (delta > 0 && profile && profile.name) {
+    leaderboardCache.entries.push({
+      userId,
+      name: profile.name,
+      emoji: String(profile.emoji || "👤").trim(),
+      category: String(profile.category || "").trim(),
+      solvedCount: 0,
+      notesCount: delta,
+      lastSeenAt: now,
+    });
+  }
+}
+
 async function fetchLeaderboardBaseEntries(db) {
   const { results } = await db
     .prepare(
-      `SELECT
+      `WITH notes_agg AS (
+         SELECT
+           user_id,
+           COUNT(*) AS cnt,
+           MAX(updated_at) AS max_updated_at
+         FROM community_notes
+         WHERE TRIM(text) != ''
+            OR (images_json IS NOT NULL AND images_json != '' AND images_json != '[]')
+         GROUP BY user_id
+       )
+       SELECT
          i.user_id AS userId,
          i.name,
          i.emoji,
@@ -2168,16 +2213,32 @@ async function fetchLeaderboardBaseEntries(db) {
        FROM identities i
        LEFT JOIN user_progress up
          ON i.user_id = up.user_id
-       LEFT JOIN (
-         SELECT user_id, COUNT(*) AS cnt
-         FROM community_notes
-         WHERE TRIM(text) != '' OR (images_json IS NOT NULL AND images_json != '' AND images_json != '[]')
-         GROUP BY user_id
-       ) n
+       LEFT JOIN notes_agg n
          ON i.user_id = n.user_id
        WHERE i.name != ''
          AND COALESCE(i.blocked, 0) = 0
-         AND i.user_id NOT IN (SELECT user_id FROM blocked_users)`
+         AND i.user_id NOT IN (SELECT user_id FROM blocked_users)
+       UNION ALL
+       SELECT
+         ? AS userId,
+         ? AS name,
+         ? AS emoji,
+         ? AS category,
+         n.max_updated_at AS lastSeenAt,
+         NULL AS progressJson,
+         n.cnt AS notesCount
+       FROM notes_agg n
+       WHERE n.user_id = ?
+         AND n.cnt > 0
+         AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = ?)`
+    )
+    .bind(
+      DR_HATUL_NOTE_USER_ID,
+      DR_HATUL_NOTE_AUTHOR,
+      DR_HATUL_NOTE_EMOJI,
+      DR_HATUL_NOTE_CATEGORY,
+      DR_HATUL_NOTE_USER_ID,
+      DR_HATUL_NOTE_USER_ID
     )
     .all();
 
@@ -2198,32 +2259,6 @@ async function fetchLeaderboardBaseEntries(db) {
       notesCount,
       lastSeenAt: Number(r.lastSeenAt) || 0,
     });
-  }
-
-  if (!entries.some((e) => e.userId === DR_HATUL_NOTE_USER_ID)) {
-    const drHatulRow = await db
-      .prepare(
-        `SELECT
-           COUNT(*) AS notesCount,
-           MAX(updated_at) AS lastSeenAt
-         FROM community_notes
-         WHERE user_id = ?
-           AND (TRIM(text) != '' OR (images_json IS NOT NULL AND images_json != '' AND images_json != '[]'))`
-      )
-      .bind(DR_HATUL_NOTE_USER_ID)
-      .first();
-    const drNotesCount = Number(drHatulRow?.notesCount) || 0;
-    if (drNotesCount > 0) {
-      entries.push({
-        userId: DR_HATUL_NOTE_USER_ID,
-        name: DR_HATUL_NOTE_AUTHOR,
-        emoji: DR_HATUL_NOTE_EMOJI,
-        category: DR_HATUL_NOTE_CATEGORY,
-        solvedCount: 0,
-        notesCount: drNotesCount,
-        lastSeenAt: Number(drHatulRow?.lastSeenAt) || 0,
-      });
-    }
   }
 
   return entries;
@@ -2785,10 +2820,11 @@ async function handlePutNote(request, env, qId) {
   }
 
   const existingNoteRow = await env.DB
-    .prepare("SELECT images_json FROM community_notes WHERE q_id = ? AND user_id = ?")
+    .prepare("SELECT text, images_json FROM community_notes WHERE q_id = ? AND user_id = ?")
     .bind(qId, userId)
     .first();
   const existingImages = parseNoteImagesJson(existingNoteRow?.images_json);
+  const wasCounted = noteRowCountsForLeaderboard(existingNoteRow);
 
   const trimmed = text.trim();
   if (!trimmed && requestedIds.length === 0) {
@@ -2803,7 +2839,9 @@ async function handlePutNote(request, env, qId) {
     if ((delRes?.meta?.changes ?? 0) > 0 || (delRepliesRes?.meta?.changes ?? 0) > 0) {
       await bumpCommunityVersion(env.DB, now);
       await syncDeletionToUserProgress(env.DB, userId, qId, "note", now);
-      invalidateLeaderboardCache();
+      if ((delRes?.meta?.changes ?? 0) > 0 && wasCounted) {
+        adjustLeaderboardNotesInCache(userId, -1, null, now);
+      }
     }
     return jsonResponse({ ok: true, deleted: true });
   }
@@ -2882,7 +2920,16 @@ async function handlePutNote(request, env, qId) {
   }
 
   await bumpCommunityVersion(env.DB, updatedAt);
-  invalidateLeaderboardCache();
+  const willCount = Boolean(trimmed || finalImages.length > 0);
+  const noteDelta = (willCount ? 1 : 0) - (wasCounted ? 1 : 0);
+  if (noteDelta !== 0) {
+    adjustLeaderboardNotesInCache(
+      userId,
+      noteDelta,
+      { name: author || "אנונימי", emoji, category },
+      updatedAt
+    );
+  }
 
   return jsonResponse({
     ok: true,
@@ -2902,12 +2949,13 @@ async function handleDeleteNote(request, env, qId) {
 
   // Prevent creating a bogus empty identity from deleting a non-existent note, or deleting someone else's
   const existingNote = await env.DB
-    .prepare("SELECT user_id, images_json FROM community_notes WHERE q_id = ? AND user_id = ?")
+    .prepare("SELECT user_id, text, images_json FROM community_notes WHERE q_id = ? AND user_id = ?")
     .bind(qId, userId)
     .first();
 
   if (existingNote) {
     const existingImages = parseNoteImagesJson(existingNote.images_json);
+    const wasCounted = noteRowCountsForLeaderboard(existingNote);
     const now = Date.now();
     await env.DB.batch([
       env.DB.prepare("DELETE FROM community_notes WHERE q_id = ? AND user_id = ?").bind(qId, userId),
@@ -2918,7 +2966,9 @@ async function handleDeleteNote(request, env, qId) {
     }
     await bumpCommunityVersion(env.DB, now);
     await syncDeletionToUserProgress(env.DB, userId, qId, "note", now);
-    invalidateLeaderboardCache();
+    if (wasCounted) {
+      adjustLeaderboardNotesInCache(userId, -1, null, now);
+    }
   }
 
   return jsonResponse({ ok: true, deleted: Boolean(existingNote) });
@@ -4864,10 +4914,11 @@ async function handleAdminPutDrHatulNote(request, env, qId) {
   }
 
   const existingRow = await env.DB
-    .prepare("SELECT images_json FROM community_notes WHERE q_id = ? AND user_id = ?")
+    .prepare("SELECT text, images_json FROM community_notes WHERE q_id = ? AND user_id = ?")
     .bind(safeQId, DR_HATUL_NOTE_USER_ID)
     .first();
   const existingImages = parseNoteImagesJson(existingRow?.images_json);
+  const wasCounted = noteRowCountsForLeaderboard(existingRow);
 
   const updatedAt = Date.now();
   await env.DB
@@ -4893,7 +4944,18 @@ async function handleAdminPutDrHatulNote(request, env, qId) {
     .run();
 
   const communityVersion = await bumpCommunityVersion(env.DB, updatedAt);
-  invalidateLeaderboardCache();
+  if (!wasCounted) {
+    adjustLeaderboardNotesInCache(
+      DR_HATUL_NOTE_USER_ID,
+      1,
+      {
+        name: DR_HATUL_NOTE_AUTHOR,
+        emoji: DR_HATUL_NOTE_EMOJI,
+        category: DR_HATUL_NOTE_CATEGORY,
+      },
+      updatedAt
+    );
+  }
 
   return jsonResponse({
     ok: true,
@@ -6634,10 +6696,11 @@ export default {
         const qId = decodeURIComponent(adminNoteMatch[1]);
         const userId = decodeURIComponent(adminNoteMatch[2]);
         const existingAdminNote = await trackedEnv.DB
-          .prepare("SELECT images_json FROM community_notes WHERE q_id = ? AND user_id = ?")
+          .prepare("SELECT text, images_json FROM community_notes WHERE q_id = ? AND user_id = ?")
           .bind(qId, userId)
           .first();
         const existingAdminImages = parseNoteImagesJson(existingAdminNote?.images_json);
+        const wasCounted = noteRowCountsForLeaderboard(existingAdminNote);
         const now = Date.now();
         const [delRes, delRepliesRes] = await trackedEnv.DB.batch([
           trackedEnv.DB.prepare("DELETE FROM community_notes WHERE q_id = ? AND user_id = ?").bind(qId, userId),
@@ -6649,7 +6712,9 @@ export default {
         if ((delRes?.meta?.changes ?? 0) > 0 || (delRepliesRes?.meta?.changes ?? 0) > 0) {
           await bumpCommunityVersion(trackedEnv.DB, now);
           await syncDeletionToUserProgress(trackedEnv.DB, userId, qId, "note", now);
-          invalidateLeaderboardCache();
+          if ((delRes?.meta?.changes ?? 0) > 0 && wasCounted) {
+            adjustLeaderboardNotesInCache(userId, -1, null, now);
+          }
         }
         return finalize(jsonResponse({ ok: true, qId, userId }));
       }
@@ -6861,4 +6926,12 @@ export default {
   },
 };
 
-export { fetchLeaderboardBaseEntries, handleLeaderboard, mergeProgressPayloads, normalizeSyncCode, persistProgress };
+export {
+  adjustLeaderboardNotesInCache,
+  fetchLeaderboardBaseEntries,
+  handleLeaderboard,
+  invalidateLeaderboardCache,
+  mergeProgressPayloads,
+  normalizeSyncCode,
+  persistProgress,
+};

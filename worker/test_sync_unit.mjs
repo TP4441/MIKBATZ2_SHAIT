@@ -2,7 +2,14 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
-import { fetchLeaderboardBaseEntries, handleLeaderboard, mergeProgressPayloads, normalizeSyncCode } from "./src/index.js";
+import {
+  adjustLeaderboardNotesInCache,
+  fetchLeaderboardBaseEntries,
+  handleLeaderboard,
+  invalidateLeaderboardCache,
+  mergeProgressPayloads,
+  normalizeSyncCode,
+} from "./src/index.js";
 
 const require = createRequire(import.meta.url);
 const QrSvg = require("../qr.js");
@@ -316,8 +323,10 @@ console.log("✓ mergeProgressPayloads unit checks OK");
     .prepare("INSERT INTO community_notes (q_id, user_id, author, emoji, category, text, images_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?)")
     .run("q2", "dr-hatul", 'ד"ר חתול', "🐱", "AI", "הסבר קליני 2", now);
 
+  let prepareCalls = 0;
   const db = {
     prepare(sql) {
+      prepareCalls += 1;
       const stmt = sqlite.prepare(sql);
       const runQuery = (args) => ({
         all: async () => ({ results: stmt.all(...args) }),
@@ -331,7 +340,9 @@ console.log("✓ mergeProgressPayloads unit checks OK");
     },
   };
 
+  invalidateLeaderboardCache();
   const baseEntries = await fetchLeaderboardBaseEntries(db);
+  assert.equal(prepareCalls, 1, "fetchLeaderboardBaseEntries must use a single unified SQL query");
   const drBase = baseEntries.find((e) => e.userId === "dr-hatul");
   assert.ok(drBase, "dr-hatul must be included in fetchLeaderboardBaseEntries when it has notes");
   assert.equal(drBase.name, 'ד"ר חתול');
@@ -339,11 +350,33 @@ console.log("✓ mergeProgressPayloads unit checks OK");
   assert.equal(drBase.solvedCount, 0);
   assert.equal(drBase.notesCount, 2);
 
+  // Warm cache via handleLeaderboard (1 query), then verify in-place note updates avoid extra DB scans
+  prepareCalls = 0;
   const lbRes = await handleLeaderboard({ DB: db }, "notes");
+  assert.equal(prepareCalls, 1, "Initial uncached handleLeaderboard must issue exactly 1 DB query");
   const lbData = await lbRes.json();
   assert.equal(lbData.ok, true);
   assert.equal(lbData.entries[0].userId, "dr-hatul", "dr-hatul with 2 notes must rank above u1 with 1 note");
   assert.equal(lbData.entries[0].isOnline, false, "dr-hatul must not show as online user");
+
+  // In-place +1 note for dr-hatul and -1/-1 deletion back to 0 without any DB queries
+  adjustLeaderboardNotesInCache("dr-hatul", 1, { name: 'ד"ר חתול', emoji: "🐱", category: "AI" }, now + 100);
+  const lbAfterAdd = await (await handleLeaderboard({ DB: db }, "notes")).json();
+  assert.equal(prepareCalls, 1, "In-place cache update must avoid extra DB queries");
+  assert.equal(lbAfterAdd.entries.find((e) => e.userId === "dr-hatul")?.notesCount, 3);
+
+  adjustLeaderboardNotesInCache("dr-hatul", -3, null, now + 200);
+  const lbAfterRemove = await (await handleLeaderboard({ DB: db }, "notes")).json();
+  assert.equal(prepareCalls, 1, "In-place cache decrement to 0 must avoid extra DB queries");
+  assert.equal(lbAfterRemove.entries.some((e) => e.userId === "dr-hatul"), false);
+
+  // Re-adding dr-hatul when not present in cache pushes new entry in-place
+  adjustLeaderboardNotesInCache("dr-hatul", 1, { name: 'ד"ר חתול', emoji: "🐱", category: "AI" }, now + 300);
+  const lbAfterReAdd = await (await handleLeaderboard({ DB: db }, "notes")).json();
+  assert.equal(prepareCalls, 1);
+  assert.equal(lbAfterReAdd.entries.find((e) => e.userId === "dr-hatul")?.notesCount, 1);
+
+  invalidateLeaderboardCache();
   sqlite.close();
 }
-console.log("✓ Dr. Hatul leaderboard unit checks OK");
+console.log("✓ Dr. Hatul leaderboard & in-place note cache unit checks OK");
