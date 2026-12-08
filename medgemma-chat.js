@@ -1455,7 +1455,8 @@
     return nlmState;
   }
 
-  function isNlmAuthErrorMessage(msg) {
+  function isNlmAuthErrorMessage(msg, errorCode = "") {
+    if (errorCode === "NLM_AUTH") return true;
     const text = String(msg || "").toLowerCase();
     return (
       text.includes("authentication expired") ||
@@ -1463,6 +1464,20 @@
       text.includes("signed-out page") ||
       text.includes("accounts.google.com") ||
       text.includes("re-authenticate")
+    );
+  }
+
+  function isNlmRetryableErrorMessage(msg, errorCode = "") {
+    if (errorCode === "NLM_RATE_LIMIT" || errorCode === "NLM_EMPTY_RESPONSE") return true;
+    const text = String(msg || "").toLowerCase();
+    return (
+      text.includes("rate limit") ||
+      text.includes("rpc payload") ||
+      text.includes("stream_terminated_without_rpc_payload") ||
+      text.includes("quota") ||
+      text.includes("resource_exhausted") ||
+      text.includes("error frame") ||
+      text.includes("תשובה ריקה")
     );
   }
 
@@ -1572,6 +1587,22 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ notebookId, subjectId, prompt, conversationId }),
       signal,
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.ok) {
+      const err = new Error(data?.error || `שגיאת שרת (${res.status})`);
+      err.errorCode = data?.errorCode || "";
+      err.rawError = data?.rawError || "";
+      throw err;
+    }
+    return data;
+  }
+
+  async function resetNotebookLmConversation({ notebookId, subjectId, conversationId = "" }) {
+    const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/reset`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notebookId, subjectId, conversationId }),
     });
     const data = await res.json();
     if (!res.ok || !data?.ok) {
@@ -2107,7 +2138,75 @@
           bubble.appendChild(authActions);
         }
 
-        if (m.content && activeTab === "question" && currentCtx.question?.id && !m.streaming) {
+        if (m.isNlmLimitError && m.nlmRetryText && !m.streaming) {
+          const limitActions = document.createElement("div");
+          limitActions.className = "mg-msg-actions";
+
+          const retryNlmBtn = document.createElement("button");
+          retryNlmBtn.type = "button";
+          retryNlmBtn.className = "mg-save-note-btn";
+          retryNlmBtn.textContent = "🔄 נסה שוב ב-NotebookLM";
+          retryNlmBtn.onclick = () =>
+            sendMessage(m.nlmRetryText, {
+              providerOverride: "notebooklm",
+              reuseLastUserMsg: true,
+            });
+          limitActions.appendChild(retryNlmBtn);
+
+          const resetNlmBtn = document.createElement("button");
+          resetNlmBtn.type = "button";
+          resetNlmBtn.className = "mg-save-note-btn";
+          resetNlmBtn.textContent = "🧹 פתח שיחה חדשה במחברת ונסה שוב";
+          resetNlmBtn.onclick = async () => {
+            resetNlmBtn.disabled = true;
+            resetNlmBtn.textContent = "⏳ מאפס שיחה...";
+            const tKey = getActiveThreadKey();
+            try {
+              await resetNotebookLmConversation({
+                notebookId: m.nlmNotebookId || "",
+                subjectId: m.nlmSubjectId || "",
+                conversationId: nlmState.conversationIdsByThread[tKey] || "",
+              });
+              delete nlmState.conversationIdsByThread[tKey];
+              sendMessage(m.nlmRetryText, {
+                providerOverride: "notebooklm",
+                reuseLastUserMsg: true,
+              });
+            } catch {
+              resetNlmBtn.disabled = false;
+              resetNlmBtn.textContent = "🧹 פתח שיחה חדשה במחברת ונסה שוב";
+            }
+          };
+          limitActions.appendChild(resetNlmBtn);
+
+          if (settings.geminiApiKey && settings.geminiApiKey.trim()) {
+            const gemFallbackBtn = document.createElement("button");
+            gemFallbackBtn.type = "button";
+            gemFallbackBtn.className = "mg-save-note-btn";
+            gemFallbackBtn.textContent = "✨ שאל את Gemini במקום";
+            gemFallbackBtn.onclick = () =>
+              sendMessage(m.nlmRetryText, {
+                providerOverride: "gemini",
+                reuseLastUserMsg: true,
+              });
+            limitActions.appendChild(gemFallbackBtn);
+          }
+
+          const ollamaFallbackBtn = document.createElement("button");
+          ollamaFallbackBtn.type = "button";
+          ollamaFallbackBtn.className = "mg-save-note-btn";
+          ollamaFallbackBtn.textContent = "🐱 שאל את MedGemma מקומי";
+          ollamaFallbackBtn.onclick = () =>
+            sendMessage(m.nlmRetryText, {
+              providerOverride: "ollama",
+              reuseLastUserMsg: true,
+            });
+          limitActions.appendChild(ollamaFallbackBtn);
+
+          bubble.appendChild(limitActions);
+        }
+
+        if (m.content && !m.isNlmLimitError && !m.isNlmAuthError && activeTab === "question" && currentCtx.question?.id && !m.streaming) {
           const actions = document.createElement("div");
           actions.className = "mg-msg-actions";
           const saveBtn = document.createElement("button");
@@ -2153,26 +2252,40 @@
     if (input) input.disabled = isStreaming;
   }
 
-  async function sendMessage(rawText) {
+  async function sendMessage(rawText, options = {}) {
     const text = String(rawText ?? el("medgemmaInput")?.value ?? "").trim();
     if (!text || isStreaming || !available) return;
     touchActivity({ render: false });
 
-    if (el("medgemmaInput")) {
+    if (el("medgemmaInput") && !options.reuseLastUserMsg) {
       el("medgemmaInput").value = "";
     }
 
     const threadKey = getActiveThreadKey();
-    const priorMsgs = getThreadMessages(threadKey).map((m) => ({
+    if (options.reuseLastUserMsg && historyMap[threadKey]?.messages?.length) {
+      const msgs = historyMap[threadKey].messages;
+      while (msgs.length > 0 && msgs[msgs.length - 1]?.role === "assistant" && msgs[msgs.length - 1]?.isNlmLimitError) {
+        msgs.pop();
+      }
+    }
+    const existingMsgs = getThreadMessages(threadKey);
+    const hasTrailingSameUser =
+      Boolean(options.reuseLastUserMsg) &&
+      existingMsgs.length > 0 &&
+      existingMsgs[existingMsgs.length - 1]?.role === "user" &&
+      existingMsgs[existingMsgs.length - 1]?.content === text;
+    const priorMsgs = (hasTrailingSameUser ? existingMsgs.slice(0, -1) : existingMsgs).map((m) => ({
       role: m.role,
       content: m.content,
     }));
 
-    const provider = settings.provider || DEFAULT_PROVIDER;
-    if (settings.provider === "notebooklm" && !nlmState.loaded && !nlmState.loading) {
+    const provider = options.providerOverride || settings.provider || DEFAULT_PROVIDER;
+    if (provider === "notebooklm" && !nlmState.loaded && !nlmState.loading) {
       loadNlmStatus();
     }
-    if (settings.provider === "notebooklm" && nlmState.loaded && !nlmState.authenticated) {
+    if (provider === "notebooklm" && nlmState.loaded && !nlmState.authenticated) {
+      const list = el("medgemmaMessages");
+      if (!list) return;
       list.innerHTML = `
         <div class="mg-offline-card">
           <div class="mg-offline-title">חיבור NotebookLM לא פעיל כרגע 📓</div>
@@ -2220,7 +2333,9 @@
       if (!ok) return;
     }
 
-    pushThreadMessage(threadKey, "user", text);
+    if (!hasTrailingSameUser) {
+      pushThreadMessage(threadKey, "user", text);
+    }
 
     // Prepare context prompt + optional clinical image (skip re-sending image on text-only follow-ups)
     const includeQ = activeTab === "question" && toggles.includeQuestion;
@@ -2348,6 +2463,7 @@
     let totalEvalCount = 0;
     let totalEvalNs = 0;
     let completedCleanly = false;
+    let activeNlmNotebookId = "";
 
     const updateLiveBubble = () => {
       const list = el("medgemmaMessages");
@@ -2508,6 +2624,7 @@
           nlmState.manualNotebookByThread[threadKey] ||
           el("mgNlmActiveSelect")?.value ||
           resolveNotebookForSubject(subjectSkill);
+        activeNlmNotebookId = selectedNbId;
         const existingConvId = nlmState.conversationIdsByThread[threadKey] || "";
         const nlmPrompt =
           !existingConvId && includeQ && contextText
@@ -2522,6 +2639,11 @@
           },
           activeAbortController.signal
         );
+        if (!String(nlmRes.answer || "").trim()) {
+          const emptyErr = new Error("NotebookLM החזיר תשובה ריקה גם לאחר ניסיונות חוזרים.");
+          emptyErr.errorCode = "NLM_EMPTY_RESPONSE";
+          throw emptyErr;
+        }
         if (nlmRes.conversationId) {
           nlmState.conversationIdsByThread[threadKey] = nlmRes.conversationId;
         }
@@ -2660,11 +2782,21 @@
         if (!assistantMsg.content) assistantMsg.content = "_התשובה נעצרה._";
       } else {
         const errMsg = err?.message || "לא ידוע";
-        assistantMsg.content = `⚠️ שגיאה בתקשורת: ${errMsg}`;
-        if (isNlmAuthErrorMessage(errMsg)) {
+        const errCode = err?.errorCode || "";
+        if (isNlmAuthErrorMessage(errMsg, errCode)) {
+          assistantMsg.content = `⚠️ נדרשת התחברות מחדש ל-NotebookLM: ${errMsg}`;
           assistantMsg.isNlmAuthError = true;
           nlmState.authenticated = false;
           nlmState.error = errMsg;
+        } else if (isNlmProvider && isNlmRetryableErrorMessage(errMsg, errCode)) {
+          assistantMsg.content =
+            "⚠️ NotebookLM לא הצליח להחזיר תשובה כרגע גם לאחר ניסיונות חוזרים (עומס רגעי בשרת או מגבלת קצב). אפשר לנסות שוב, לפתוח שיחה חדשה במחברת, או להמשיך עם מודל אחר:";
+          assistantMsg.isNlmLimitError = true;
+          assistantMsg.nlmRetryText = text;
+          assistantMsg.nlmNotebookId = activeNlmNotebookId;
+          assistantMsg.nlmSubjectId = subjectSkill.id;
+        } else {
+          assistantMsg.content = `⚠️ שגיאה בתקשורת: ${errMsg}`;
         }
       }
     } finally {
