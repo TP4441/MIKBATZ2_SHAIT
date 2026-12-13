@@ -673,6 +673,7 @@
       Array.isArray(val)
         ? val.filter((x) => typeof x === "string" && x.length > 0 && x.length <= 120).slice(0, MAX_SESSION_ARRAY_LEN)
         : [];
+    const normalizeSource = (val) => (val === "exams" || val === "practice" ? val : "all");
 
     const lastQIdByMode = {};
     if (raw.lastQIdByMode && typeof raw.lastQIdByMode === "object" && !Array.isArray(raw.lastQIdByMode)) {
@@ -697,6 +698,7 @@
     return {
       mode,
       filters: {
+        source: normalizeSource(rawFilters.source),
         exams: toStrArray(rawFilters.exams),
         subjects: toStrArray(rawFilters.subjects),
         topics: toStrArray(rawFilters.topics),
@@ -707,7 +709,10 @@
         mergePathology: rawFilters.mergePathology !== undefined ? Boolean(rawFilters.mergePathology) : true,
       },
       filterCollapsed: Boolean(raw.filterCollapsed),
+      shuffleOptions: Boolean(raw.shuffleOptions),
+      shuffledOrder: Array.isArray(raw.shuffledOrder) ? toStrArray(raw.shuffledOrder) : null,
       drillFilters: {
+        source: normalizeSource(rawDrillFilters.source),
         exams: toStrArray(rawDrillFilters.exams),
         subjects: toStrArray(rawDrillFilters.subjects),
         topics: toStrArray(rawDrillFilters.topics),
@@ -715,6 +720,8 @@
         search: typeof rawDrillFilters.search === "string" ? rawDrillFilters.search.slice(0, 500) : "",
         recalledOnly: rawDrillFilters.recalledOnly === true,
       },
+      drillShuffledOrder: Array.isArray(raw.drillShuffledOrder) ? toStrArray(raw.drillShuffledOrder) : null,
+      topicsFoldPreference: typeof raw.topicsFoldPreference === "boolean" ? raw.topicsFoldPreference : null,
       lastQIdByMode,
       lastIndexByMode,
       deviceId: typeof raw.deviceId === "string" ? raw.deviceId.slice(0, 80) : "",
@@ -5522,7 +5529,7 @@
     const totalPracticeInBank = QUESTIONS.filter((q) => isPracticeQuestion(q)).length;
     if (sourceGroup) {
       sourceGroup.classList.toggle("hidden", totalPracticeInBank === 0);
-      if (totalPracticeInBank === 0 && activeFilters.source !== "all") {
+      if (totalPracticeInBank === 0 && activeFilters.source !== "all" && cloudCommunityLoaded && !isRestoringSession) {
         activeFilters.source = "all";
       }
       const totalExamsQ = QUESTIONS.length - totalPracticeInBank;
@@ -5833,6 +5840,7 @@
     progress.studySession = {
       mode: activeStudyMode,
       filters: {
+        source: filters.source || "all",
         exams: Array.from(filters.exams),
         subjects: Array.from(filters.subjects),
         topics: Array.from(filters.topics),
@@ -5843,7 +5851,10 @@
         mergePathology: Boolean(filters.mergePathology),
       },
       filterCollapsed: Boolean(el("filterBody")?.classList.contains("hidden")),
+      shuffleOptions: Boolean(shuffleOptionsEnabled),
+      shuffledOrder: Array.isArray(shuffledQuestionOrder) ? shuffledQuestionOrder.slice(0, MAX_SESSION_ARRAY_LEN) : null,
       drillFilters: {
+        source: drillFilters.source || "all",
         exams: Array.from(drillFilters.exams),
         subjects: Array.from(drillFilters.subjects),
         topics: Array.from(drillFilters.topics),
@@ -5851,6 +5862,8 @@
         search: drillFilters.search,
         recalledOnly: drillFilters.recalledOnly,
       },
+      drillShuffledOrder: Array.isArray(drillShuffledOrder) ? drillShuffledOrder.slice(0, MAX_SESSION_ARRAY_LEN) : null,
+      topicsFoldPreference: typeof topicsFoldPreference === "boolean" ? topicsFoldPreference : null,
       lastQIdByMode: { ...lastQIdByMode },
       lastIndexByMode: { ...lastIndexByMode },
       deviceId,
@@ -6723,7 +6736,11 @@
         renderFilterChips();
         renderSimTopicChips();
         if (isStudyMode()) {
-          applyFilters(filteredList[currentIndex]?.id, { preserveShuffle: true });
+          const curId = filteredList[currentIndex]?.id || lastQIdByMode[currentMode] || null;
+          const fallbackIdx = filteredList.length > 0
+            ? currentIndex
+            : (Number.isInteger(lastIndexByMode[currentMode]) ? lastIndexByMode[currentMode] : null);
+          applyFilters(curId, { preserveShuffle: true, fallbackIndex: fallbackIdx, pinnedQId: curId });
         } else if (currentMode === "analytics") {
           renderAnalytics();
         }
@@ -7456,6 +7473,7 @@
     setActiveShuffledOrder(filteredList.map((q) => q.id));
     currentIndex = 0;
     renderQuestion();
+    persistStudySession();
     showToast("🔀 סדר השאלות עורבב!");
   }
 
@@ -7463,11 +7481,13 @@
     hasUserInteractedWithNav = true;
     setShuffleOptionsEnabled(!shuffleOptionsEnabled);
     renderQuestion();
+    persistStudySession();
     showToast(shuffleOptionsEnabled ? "🎲 ערבוב מסיחים הופעל" : "סדר מסיחים מקורי");
   }
 
   function resetStudySessionToStart() {
     hasUserInteractedWithNav = true;
+    filters.source = "all";
     filters.exams.clear();
     filters.subjects.clear();
     filters.topics.clear();
@@ -7476,6 +7496,7 @@
     filters.search = "";
     filters.recalledOnly = false;
     filters.mergePathology = true;
+    drillFilters.source = "all";
     drillFilters.exams.clear();
     drillFilters.subjects.clear();
     drillFilters.topics.clear();
@@ -7509,6 +7530,7 @@
     isRestoringSession = true;
     try {
       const f = clean.filters || {};
+      filters.source = f.source || "all";
       filters.mergePathology = f.mergePathology !== undefined ? Boolean(f.mergePathology) : true;
 
       const validExamNames = new Set(EXAMS.map((ex) => ex.name));
@@ -7526,6 +7548,7 @@
       filters.recalledOnly = f.recalledOnly;
 
       const df = clean.drillFilters || {};
+      drillFilters.source = df.source || "all";
       drillFilters.exams = new Set((df.exams || []).filter((x) => validExamNames.has(x)));
       drillFilters.subjects = new Set((df.subjects || []).filter((x) => validSubjects.has(x)));
       drillFilters.topics = new Set(Array.isArray(df.topics) ? df.topics : []);
@@ -7538,9 +7561,10 @@
       el("clearSearchBtn")?.classList.toggle("hidden", !activeSearch);
 
       setFilterPanelCollapsed(Boolean(clean.filterCollapsed));
-      setShuffleOptionsEnabled(false);
-      shuffledQuestionOrder = null;
-      drillShuffledOrder = null;
+      setShuffleOptionsEnabled(Boolean(clean.shuffleOptions));
+      shuffledQuestionOrder = Array.isArray(clean.shuffledOrder) && clean.shuffledOrder.length > 0 ? [...clean.shuffledOrder] : null;
+      drillShuffledOrder = Array.isArray(clean.drillShuffledOrder) && clean.drillShuffledOrder.length > 0 ? [...clean.drillShuffledOrder] : null;
+      topicsFoldPreference = typeof clean.topicsFoldPreference === "boolean" ? clean.topicsFoldPreference : null;
       if (el("simShuffleOpts")) el("simShuffleOpts").checked = false;
       lastQIdByMode = { ...(clean.lastQIdByMode || {}) };
       lastIndexByMode = { ...(clean.lastIndexByMode || {}) };
@@ -12137,8 +12161,11 @@
         }
       }
     } else {
-      const curId = filteredList[currentIndex]?.id || null;
-      applyFilters(curId, { preserveShuffle: true, fallbackIndex: currentIndex, pinnedQId: curId });
+      const curId = filteredList[currentIndex]?.id || lastQIdByMode[currentMode] || null;
+      const fallbackIdx = filteredList.length > 0
+        ? currentIndex
+        : (Number.isInteger(lastIndexByMode[currentMode]) ? lastIndexByMode[currentMode] : null);
+      applyFilters(curId, { preserveShuffle: true, fallbackIndex: fallbackIdx, pinnedQId: curId });
     }
     renderResumeSimBanner();
   }
@@ -12489,6 +12516,7 @@
         if (el("topicSearchInput")) el("topicSearchInput").value = "";
       }
       renderTopicFilterRow();
+      persistStudySession();
     });
     el("btnAllTopics")?.addEventListener("click", () => {
       hasUserInteractedWithNav = true;
@@ -12516,6 +12544,7 @@
         topicsFoldPreference = false;
       }
       renderTopicFilterRow();
+      persistStudySession();
     });
     el("btnAllStatuses").onclick = () => {
       hasUserInteractedWithNav = true;
@@ -17908,8 +17937,11 @@
     const curModeKey = s.mode || "practice";
     const hasNonDefault =
       (s.mode && s.mode !== "practice") ||
+      (f.source && f.source !== "all") ||
+      (df.source && df.source !== "all") ||
       (Array.isArray(f.exams) && f.exams.length > 0) ||
       (Array.isArray(f.subjects) && f.subjects.length > 0) ||
+      (Array.isArray(f.topics) && f.topics.length > 0) ||
       (Array.isArray(f.difficulties) && f.difficulties.length > 0) ||
       (Array.isArray(f.statuses) && f.statuses.length > 0) ||
       f.recalledOnly === true ||
@@ -17917,9 +17949,13 @@
       (typeof f.search === "string" && f.search.trim().length > 0) ||
       (Array.isArray(df.exams) && df.exams.length > 0) ||
       (Array.isArray(df.subjects) && df.subjects.length > 0) ||
+      (Array.isArray(df.topics) && df.topics.length > 0) ||
       (Array.isArray(df.difficulties) && df.difficulties.length > 0) ||
       (typeof df.search === "string" && df.search.trim().length > 0) ||
       Boolean(s.filterCollapsed) ||
+      Boolean(s.shuffleOptions) ||
+      (Array.isArray(s.shuffledOrder) && s.shuffledOrder.length > 0) ||
+      (Array.isArray(s.drillShuffledOrder) && s.drillShuffledOrder.length > 0) ||
       (s.lastIndexByMode?.[curModeKey] || 0) > 0;
     applyStudySessionState(s, { showToastInfo: hasNonDefault, fromOtherDevice: false });
   } else {

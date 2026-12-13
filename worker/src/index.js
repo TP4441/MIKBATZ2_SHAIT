@@ -625,6 +625,7 @@ function sanitizeStudySession(raw) {
     Array.isArray(val)
       ? val.filter((x) => typeof x === "string" && x.length > 0 && x.length <= 120).slice(0, MAX_SESSION_ARRAY_LEN)
       : [];
+  const normalizeSource = (val) => (val === "exams" || val === "practice" ? val : "all");
 
   const lastQIdByMode = {};
   if (raw.lastQIdByMode && typeof raw.lastQIdByMode === "object" && !Array.isArray(raw.lastQIdByMode)) {
@@ -649,21 +650,30 @@ function sanitizeStudySession(raw) {
   return {
     mode,
     filters: {
+      source: normalizeSource(rawFilters.source),
       exams: toStrArray(rawFilters.exams),
       subjects: toStrArray(rawFilters.subjects),
+      topics: toStrArray(rawFilters.topics),
+      difficulties: toStrArray(rawFilters.difficulties),
       statuses: toStrArray(rawFilters.statuses),
       search: typeof rawFilters.search === "string" ? rawFilters.search.slice(0, 500) : "",
+      recalledOnly: rawFilters.recalledOnly === true,
       mergePathology: rawFilters.mergePathology !== undefined ? Boolean(rawFilters.mergePathology) : true,
     },
     filterCollapsed: Boolean(raw.filterCollapsed),
     shuffleOptions: Boolean(raw.shuffleOptions),
     shuffledOrder: Array.isArray(raw.shuffledOrder) ? toStrArray(raw.shuffledOrder) : null,
     drillFilters: {
+      source: normalizeSource(rawDrillFilters.source),
       exams: toStrArray(rawDrillFilters.exams),
       subjects: toStrArray(rawDrillFilters.subjects),
+      topics: toStrArray(rawDrillFilters.topics),
+      difficulties: toStrArray(rawDrillFilters.difficulties),
       search: typeof rawDrillFilters.search === "string" ? rawDrillFilters.search.slice(0, 500) : "",
+      recalledOnly: rawDrillFilters.recalledOnly === true,
     },
     drillShuffledOrder: Array.isArray(raw.drillShuffledOrder) ? toStrArray(raw.drillShuffledOrder) : null,
+    topicsFoldPreference: typeof raw.topicsFoldPreference === "boolean" ? raw.topicsFoldPreference : null,
     lastQIdByMode,
     lastIndexByMode,
     deviceId: typeof raw.deviceId === "string" ? raw.deviceId.slice(0, 80) : "",

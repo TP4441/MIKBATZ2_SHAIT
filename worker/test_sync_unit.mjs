@@ -115,22 +115,42 @@ console.log("✓ Offline QR SVG unit checks OK");
   // 4. studySession LWW across devices + resetAt
   const desktopSess = {
     mode: "practice",
-    filters: { exams: ["2025", "2026"], subjects: ["קרדיולוגיה"], statuses: ["unsolved"], search: "לב", mergePathology: false },
+    filters: {
+      source: "practice",
+      exams: ["2025", "2026"],
+      subjects: ["קרדיולוגיה"],
+      topics: ["הפרעות קצב"],
+      difficulties: ["קשה"],
+      statuses: ["unsolved"],
+      search: "לב",
+      recalledOnly: true,
+      mergePathology: false,
+    },
     filterCollapsed: true,
     shuffleOptions: true,
     shuffledOrder: ["2025_q10", "2025_q37"],
-    drillFilters: { exams: ["2025"], subjects: ["קרדיולוגיה"], search: "" },
+    drillFilters: {
+      source: "exams",
+      exams: ["2025"],
+      subjects: ["קרדיולוגיה"],
+      topics: ["אי ספיקת לב"],
+      difficulties: ["בינוני"],
+      search: "",
+      recalledOnly: true,
+    },
     drillShuffledOrder: ["2025_q37", "2025_q10"],
+    topicsFoldPreference: true,
     lastQIdByMode: { practice: "2025_q37", flashcard: "2024_q12" },
     lastIndexByMode: { practice: 1, flashcard: 5 },
     deviceId: "dev_desktop",
   };
   const phoneSess = {
     mode: "flashcard",
-    filters: { exams: ["2024"], subjects: [], statuses: [], search: "", mergePathology: true },
+    filters: { source: "all", exams: ["2024"], subjects: [], topics: [], difficulties: [], statuses: [], search: "", recalledOnly: false, mergePathology: true },
     filterCollapsed: false,
     shuffleOptions: false,
     shuffledOrder: null,
+    topicsFoldPreference: null,
     lastQIdByMode: { flashcard: "2024_q01" },
     lastIndexByMode: { flashcard: 0 },
     deviceId: "dev_phone",
@@ -142,9 +162,30 @@ console.log("✓ Offline QR SVG unit checks OK");
   assert.equal(mergedSessNewerDesktop.studySession.mode, "practice");
   assert.equal(mergedSessNewerDesktop.studySession.deviceId, "dev_desktop");
   assert.equal(mergedSessNewerDesktop.studySession.lastQIdByMode.practice, "2025_q37");
+  assert.equal(mergedSessNewerDesktop.studySession.shuffleOptions, true);
   assert.deepEqual(mergedSessNewerDesktop.studySession.shuffledOrder, ["2025_q10", "2025_q37"]);
-  assert.deepEqual(mergedSessNewerDesktop.studySession.drillFilters, { exams: ["2025"], subjects: ["קרדיולוגיה"], search: "" });
+  assert.deepEqual(mergedSessNewerDesktop.studySession.filters, {
+    source: "practice",
+    exams: ["2025", "2026"],
+    subjects: ["קרדיולוגיה"],
+    topics: ["הפרעות קצב"],
+    difficulties: ["קשה"],
+    statuses: ["unsolved"],
+    search: "לב",
+    recalledOnly: true,
+    mergePathology: false,
+  });
+  assert.deepEqual(mergedSessNewerDesktop.studySession.drillFilters, {
+    source: "exams",
+    exams: ["2025"],
+    subjects: ["קרדיולוגיה"],
+    topics: ["אי ספיקת לב"],
+    difficulties: ["בינוני"],
+    search: "",
+    recalledOnly: true,
+  });
   assert.deepEqual(mergedSessNewerDesktop.studySession.drillShuffledOrder, ["2025_q37", "2025_q10"]);
+  assert.equal(mergedSessNewerDesktop.studySession.topicsFoldPreference, true);
   assert.equal(mergedSessNewerDesktop.studySession.filters.mergePathology, false);
   assert.equal(mergedSessNewerDesktop.studySessionUpdatedAt, 2000);
 
