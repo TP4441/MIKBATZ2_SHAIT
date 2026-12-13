@@ -2794,6 +2794,7 @@
     delete noteImageDrafts[q.id];
     editingNoteQIds.delete(q.id);
     inputEl.value = "";
+    autoResizeNoteTextarea(inputEl);
 
     pendingDirtyQIds.add(q.id);
     lastNoteMutationAt = Date.now();
@@ -3112,6 +3113,19 @@
     });
   }
 
+  function autoResizeNoteTextarea(ta) {
+    if (!ta) return;
+    ta.style.height = "auto";
+    const computed = window.getComputedStyle(ta);
+    const maxH = parseFloat(computed.maxHeight);
+    const nextH = ta.scrollHeight;
+    if (Number.isFinite(maxH) && maxH > 0 && nextH > maxH) {
+      ta.style.height = `${maxH}px`;
+    } else if (nextH > 0) {
+      ta.style.height = `${nextH}px`;
+    }
+  }
+
   function bindNoteEditorEvents({
     toggleBtn,
     refreshBtn,
@@ -3184,6 +3198,7 @@
     }
 
     inputEl.oninput = (e) => {
+      autoResizeNoteTextarea(e.target);
       const q = getQuestion();
       if (!q) return;
       noteDrafts[q.id] = e.target.value;
@@ -3571,6 +3586,9 @@
 
     if (!(preserveFocus && document.activeElement === refs.inputEl)) {
       refs.inputEl.value = noteDrafts[q.id] ?? "";
+    }
+    if (expanded) {
+      autoResizeNoteTextarea(refs.inputEl);
     }
     renderNoteDraftImagesStrip(refs.draftImagesEl, q.id);
     updateNoteSyncBadgeFor(refs.syncStatusEl, q.id);
@@ -9672,7 +9690,7 @@
               <button type="button" class="note-fmt-btn" data-fmt="h3" tabindex="-1" title="כותרת קטנה (Ctrl+Shift+3)" aria-label="כותרת קטנה">H3</button>
             </div>
             <div class="my-note-input-row">
-              <textarea id="simReviewNoteInput" rows="2" placeholder="כתוב הסבר, אבחנה מבדלת או הדבק תמונה (Ctrl+V)... (Enter לשליחה, Shift+Enter לשורה חדשה)"></textarea>
+              <textarea id="simReviewNoteInput" dir="auto" rows="3" placeholder="כתוב הסבר, אבחנה מבדלת או הדבק תמונה (Ctrl+V)... (Enter לשליחה, Shift+Enter לשורה חדשה)"></textarea>
               <input type="file" id="simReviewNoteImageInput" accept="image/*" multiple hidden />
               <button type="button" class="btn-ghost note-attach-btn" id="btnSimReviewAttachNoteImage" title="צרף תמונה (או הדבק Ctrl+V / גרור לכאן)" aria-label="צרף תמונה להערה">📷</button>
               <button type="button" class="btn-primary note-send-btn" id="btnSimReviewSendNote" title="שלח ושמור בענן (Enter)" aria-label="שלח הערה">
