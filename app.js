@@ -14186,18 +14186,15 @@
 
   async function adminToggleHideQuestion(qId, shouldHide) {
     const rawQ = RAW_Q_MAP.get(qId);
-    if (!rawQ) {
-      if (shouldHide) {
-        const cq = findCustomQuestionById(qId);
-        if (cq) {
-          await deleteAdminCustomQuestion(cq);
-        } else {
-          showToast("⚠️ לא ניתן להסיר שאלה זו.");
-        }
-      }
+    const cq = rawQ ? null : findCustomQuestionById(qId);
+    const baseQ = rawQ || Q_MAP.get(qId) || cq;
+    if (!baseQ) {
+      showToast("⚠️ לא ניתן לעדכן שאלה זו.");
       return;
     }
-    if (shouldHide && !confirm(`להסיר את שאלה ${rawQ.num} (${rawQ.exam}) מהבנק עבור כל המשתמשים? ניתן לשחזר מלוח הבקרה.`)) {
+    const examLabel = baseQ.exam || (baseQ.kind === "practice" ? PRACTICE_EXAM_NAME : baseQ.examName) || PRACTICE_EXAM_NAME;
+    const refLabel = baseQ.num ? `שאלה ${baseQ.num} (${examLabel})` : `שאלה (${examLabel})`;
+    if (shouldHide && !confirm(`להסיר את ${refLabel} מהבנק עבור כל המשתמשים? ניתן לשחזר מלוח הבקרה.`)) {
       return;
     }
     try {
@@ -15082,6 +15079,33 @@
     listWrap.appendChild(table);
   }
 
+  function resolveAdminQuestionMeta(qId) {
+    const q = RAW_Q_MAP.get(qId) || Q_MAP.get(qId);
+    if (q) {
+      return {
+        q,
+        exam: q.exam || "",
+        num: q.num || "",
+        subject: q.subject || "",
+        stem: q.stem || "",
+        label: `${q.exam} · שאלה ${q.num}`,
+      };
+    }
+    const cq = findCustomQuestionById(qId);
+    if (cq) {
+      const exam = cq.kind === "practice" ? PRACTICE_EXAM_NAME : (cq.examName || "תרגוליישן");
+      return {
+        q: cq,
+        exam,
+        num: "",
+        subject: cq.subject || "",
+        stem: cq.stem || "",
+        label: `${exam} · ${qId}`,
+      };
+    }
+    return { q: null, exam: "", num: "", subject: "", stem: "", label: qId };
+  }
+
   function jumpToQuestionFromAdmin(qId) {
     const q = Q_MAP.get(qId);
     if (!q) {
@@ -15108,15 +15132,35 @@
     const listWrap = el("adminOverridesList");
     listWrap.innerHTML = "";
 
-    const entries = Object.entries(questionOverrides)
-      .map(([qId, ov]) => ({ qId, ov, rawQ: RAW_Q_MAP.get(qId) || Q_MAP.get(qId) }))
-      .filter(({ qId, ov, rawQ }) => {
-        if (!ov) return false;
+    const overrideEntries = Object.entries(questionOverrides)
+      .map(([qId, ov]) => ({ qId, ov, meta: resolveAdminQuestionMeta(qId), rejectedCq: null }))
+      .filter(({ ov }) => Boolean(ov));
+
+    const rejectedCqEntries = (Array.isArray(adminCustomQuestionsCache) ? adminCustomQuestionsCache : [])
+      .filter((cq) => cq && cq.id && cq.status === "rejected" && !questionOverrides[cq.id])
+      .map((cq) => ({
+        qId: cq.id,
+        ov: {
+          hidden: true,
+          stem: cq.stem || "",
+          subject: cq.subject || "",
+          topic: cq.topic || "",
+          updatedAt: Number(cq.reviewedAt || cq.updatedAt || cq.createdAt) || 0,
+          updatedByName: cq.reviewedBy?.name || "",
+          updatedByRole: cq.reviewedBy?.role || "admin",
+          updatedByEmoji: cq.reviewedBy?.emoji || "",
+        },
+        meta: resolveAdminQuestionMeta(cq.id),
+        rejectedCq: cq,
+      }));
+
+    const entries = [...overrideEntries, ...rejectedCqEntries]
+      .filter(({ qId, ov, meta }) => {
         if (adminOverridesFilter === "hidden" && !ov.hidden) return false;
         if (adminOverridesFilter === "edited" && ov.hidden) return false;
         if (!term) return true;
-        const stem = ov.stem || rawQ?.stem || "";
-        const hay = `${qId} ${rawQ?.exam || ""} ${rawQ?.num || ""} ${ov.subject || rawQ?.subject || ""} ${ov.topic || ""} ${stem} ${ov.updatedByName || ""}`.toLowerCase();
+        const stem = ov.stem || meta.stem || "";
+        const hay = `${qId} ${meta.exam} ${meta.num} ${ov.subject || meta.subject} ${ov.topic || ""} ${stem} ${ov.updatedByName || ""}`.toLowerCase();
         return hay.includes(term);
       })
       .sort((a, b) => (b.ov.updatedAt || 0) - (a.ov.updatedAt || 0));
@@ -15126,7 +15170,7 @@
       return;
     }
 
-    entries.forEach(({ qId, ov, rawQ }) => {
+    entries.forEach(({ qId, ov, meta, rejectedCq }) => {
       const card = document.createElement("div");
       card.className = "admin-feed-card" + (ov.hidden ? " is-hidden-q" : "");
 
@@ -15138,15 +15182,15 @@
 
       const badge = document.createElement("span");
       badge.className = "admin-status-badge" + (ov.hidden ? " hidden-badge" : "");
-      badge.textContent = ov.hidden ? "🗑️ מוסתרת" : "✏️ ערוכה";
+      badge.textContent = rejectedCq ? "❌ נדחתה" : (ov.hidden ? "🗑️ מוסתרת" : "✏️ ערוכה");
 
       const refSpan = document.createElement("strong");
-      refSpan.textContent = rawQ ? `${rawQ.exam} · שאלה ${rawQ.num}` : qId;
+      refSpan.textContent = meta.label;
 
       const actorName = String(ov.updatedByName || "").trim();
       const actorRole = ov.updatedByRole === "supervisor" ? "supervisor" : "admin";
       const actorEmoji = String(ov.updatedByEmoji || (actorRole === "supervisor" ? "🎓" : "🛡️")).trim();
-      const actorVerb = ov.hidden ? "הוסרה ע״י" : "שונתה ע״י";
+      const actorVerb = rejectedCq ? "נדחתה ע״י" : (ov.hidden ? "הוסרה ע״י" : "שונתה ע״י");
       const actorSpan = document.createElement("span");
       if (actorName) {
         actorSpan.className = `admin-user-badge ${actorRole === "supervisor" ? "supervisor" : "admin-role"}`;
@@ -15198,23 +15242,26 @@
         restoreBtn.type = "button";
         restoreBtn.className = "note-card-action-btn";
         restoreBtn.textContent = "♻️ שחזר";
-        restoreBtn.onclick = () => adminToggleHideQuestion(qId, false);
+        restoreBtn.onclick = () =>
+          rejectedCq ? quickUpdateAdminCustomQStatus(rejectedCq, "approved") : adminToggleHideQuestion(qId, false);
         actions.appendChild(restoreBtn);
       }
 
-      const resetBtn = document.createElement("button");
-      resetBtn.type = "button";
-      resetBtn.className = "note-card-action-btn danger";
-      resetBtn.textContent = "↩️ אפס למקור";
-      resetBtn.onclick = () => resetAdminQuestionOverride(qId);
-      actions.appendChild(resetBtn);
+      if (!rejectedCq) {
+        const resetBtn = document.createElement("button");
+        resetBtn.type = "button";
+        resetBtn.className = "note-card-action-btn danger";
+        resetBtn.textContent = "↩️ אפס למקור";
+        resetBtn.onclick = () => resetAdminQuestionOverride(qId);
+        actions.appendChild(resetBtn);
+      }
 
       head.append(badges, actions);
 
       const preview = document.createElement("div");
       preview.className = "admin-feed-text";
-      const stemText = (ov.stem || rawQ?.stem || "").slice(0, 180);
-      preview.textContent = stemText + ((ov.stem || rawQ?.stem || "").length > 180 ? "…" : "");
+      const stemText = (ov.stem || meta.stem || "").slice(0, 180);
+      preview.textContent = stemText + ((ov.stem || meta.stem || "").length > 180 ? "…" : "");
 
       card.append(head, preview);
       listWrap.appendChild(card);
@@ -15296,8 +15343,8 @@
     const filteredFeed = feed
       .filter((item) => {
         if (!term) return true;
-        const rawQ = RAW_Q_MAP.get(item.qId);
-        const hay = `${item.author} ${item.text} ${item.qId} ${rawQ?.exam || ""} ${rawQ?.num || ""}`.toLowerCase();
+        const meta = resolveAdminQuestionMeta(item.qId);
+        const hay = `${item.author} ${item.text} ${item.qId} ${meta.exam} ${meta.num}`.toLowerCase();
         return hay.includes(term);
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -15308,7 +15355,7 @@
     }
 
     filteredFeed.forEach((item) => {
-      const rawQ = RAW_Q_MAP.get(item.qId);
+      const meta = resolveAdminQuestionMeta(item.qId);
       const card = document.createElement("div");
       card.className = "admin-feed-card";
 
@@ -15335,7 +15382,7 @@
 
       const qRef = document.createElement("span");
       qRef.className = "muted";
-      qRef.textContent = rawQ ? `· ${rawQ.exam} · שאלה ${rawQ.num}` : `· ${item.qId}`;
+      qRef.textContent = `· ${meta.label}`;
 
       const timeSpan = document.createElement("span");
       timeSpan.className = "muted";
@@ -18629,6 +18676,8 @@
       adminCustomQuestionsLoaded = true;
       updateAdminCustomQBadges();
       if (adminActiveTab === "customQuestions") renderAdminCustomQuestionsTab();
+      else if (adminActiveTab === "overrides") renderAdminOverridesTab();
+      else if (adminActiveTab === "moderation") renderAdminModerationTab();
       if (showFeedback) showToast("🔄 תור השאלות רוענן");
     } catch (err) {
       if (showFeedback) showToast(`❌ שגיאה בטעינת שאלות: ${err?.message || ""}`);
@@ -18870,10 +18919,26 @@
     if (targetStatus) payload.status = targetStatus;
 
     try {
-      await moderatorFetch(`/api/admin/custom-questions/${encodeURIComponent(activeAdminEditCustomQId)}`, {
+      const editedQId = activeAdminEditCustomQId;
+      const existingItem = findCustomQuestionById(editedQId);
+      await moderatorFetch(`/api/admin/custom-questions/${encodeURIComponent(editedQId)}`, {
         method: "PUT",
         body: JSON.stringify(payload),
       });
+      if (targetStatus !== "rejected" && (targetStatus === "approved" || existingItem?.status === "approved")) {
+        try {
+          const ovData = await questionOverrideFetch(`/api/admin/overrides/${encodeURIComponent(editedQId)}`, {
+            method: "PUT",
+            body: JSON.stringify({ hidden: false }),
+          });
+          if (ovData?.override) {
+            questionOverrides[editedQId] = ovData.override;
+            saveQuestionOverridesCache();
+          }
+        } catch {
+          // Best-effort override audit entry
+        }
+      }
       closeAdminCustomQuestionModal();
       showToast(
         targetStatus === "approved"
