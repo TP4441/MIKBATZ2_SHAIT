@@ -1613,6 +1613,23 @@
     }
   }
 
+  const NLM_CONCISE_STYLE_INSTRUCTION = [
+    "הנחיית סגנון חובה: ענה בקצרה, בחדות ובתכלסיות בעברית רפואית.",
+    "ללא הקדמות, ללא חזרה על גוף השאלה וללא סיכומים מיותרים.",
+    "השתמש בבולטים קצרים (3–5 נקודות ממוקדות או שלילה במשפט אחד לכל מסיח) והדגש רק את השורה התחתונה למבחן.",
+  ].join(" ");
+
+  function buildNotebookLmPrompt({ contextText = "", includeQuestion = false, userText = "", isFollowUp = false } = {}) {
+    const cleanText = String(userText || "").trim();
+    if (isFollowUp) {
+      return `[תשובה קצרה ותכלסית בבולטים, ללא הקדמות או חזרות]\n${cleanText}`;
+    }
+    if (includeQuestion && contextText) {
+      return `${contextText}\n\n${NLM_CONCISE_STYLE_INSTRUCTION}\n\nשאלת הסטודנט: ${cleanText}`;
+    }
+    return `${NLM_CONCISE_STYLE_INSTRUCTION}\n\n${cleanText}`;
+  }
+
   async function askNotebookLm({ notebookId, subjectId, prompt, conversationId }, signal) {
     const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/ask`, {
       method: "POST",
@@ -2668,10 +2685,12 @@
           resolveNotebookForSubject(subjectSkill);
         activeNlmNotebookId = selectedNbId;
         const existingConvId = nlmState.conversationIdsByThread[threadKey] || "";
-        const nlmPrompt =
-          !existingConvId && includeQ && contextText
-            ? `${contextText}\n\nשאלת הסטודנט: ${text}`
-            : text;
+        const nlmPrompt = buildNotebookLmPrompt({
+          contextText,
+          includeQuestion: includeQ,
+          userText: text,
+          isFollowUp: Boolean(existingConvId),
+        });
         const nlmRes = await askNotebookLm(
           {
             notebookId: selectedNbId,
@@ -3235,6 +3254,7 @@
     stripNotebookCitations,
     renderSafeMarkdown,
     buildQuestionContextPrompt,
+    buildNotebookLmPrompt,
     buildThoughtHtml,
     buildMetaLine,
     pruneHistoryMap,

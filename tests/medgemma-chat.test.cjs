@@ -440,3 +440,33 @@ test("stripNotebookCitations removes NotebookLM source markers cleanly without d
     'הוא הדגיש "ממצא קריטי" והמשיך.'
   );
 });
+
+test("buildNotebookLmPrompt enforces concise to-the-point instructions on initial and follow-up turns", () => {
+  const { buildNotebookLmPrompt } = require("../medgemma-chat.js");
+  const initialQ = buildNotebookLmPrompt({
+    contextText: "מקצוע: כבד\nגוף השאלה: ...",
+    includeQuestion: true,
+    userText: "מה האבחנה?",
+    isFollowUp: false,
+  });
+  assert.match(initialQ, /הנחיית סגנון חובה: ענה בקצרה, בחדות ובתכלסיות/);
+  assert.match(initialQ, /שאלת הסטודנט: מה האבחנה\?/);
+
+  const general = buildNotebookLmPrompt({
+    contextText: "",
+    includeQuestion: false,
+    userText: "השווה בין UC ל-Crohn",
+    isFollowUp: false,
+  });
+  assert.match(general, /הנחיית סגנון חובה: ענה בקצרה, בחדות ובתכלסיות/);
+  assert.match(general, /השווה בין UC ל-Crohn/);
+
+  const followUp = buildNotebookLmPrompt({
+    contextText: "מקצוע: כבד",
+    includeQuestion: true,
+    userText: "ולמה לא ג?",
+    isFollowUp: true,
+  });
+  assert.match(followUp, /\[תשובה קצרה ותכלסית בבולטים, ללא הקדמות או חזרות\]/);
+  assert.match(followUp, /ולמה לא ג\?/);
+});
