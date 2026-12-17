@@ -1,0 +1,107 @@
+// Service worker for MIKBATZ2_SHAIT (Issue #9).
+// Strategy:
+// - App shell precached under a versioned cache; bump VERSION every release
+//   until content-hashed asset names land (Issue #6).
+// - Navigations: network-first, fall back to the cached shell offline.
+// - Same-origin static files: stale-while-revalidate.
+// - Cross-origin requests (Cloudflare Worker API, R2 note images, fonts):
+//   network only. API responses are NEVER cached, so sync, notes and
+//   presence can never serve stale data.
+const VERSION = "2026-12-17-ux-ideas";
+const SHELL_CACHE = `mikbatz2-shell-${VERSION}`;
+const RUNTIME_CACHE = `mikbatz2-runtime-${VERSION}`;
+
+// Must match the exact URLs referenced from index.html, including ?v= tags.
+const PRECACHE_URLS = [
+  "./",
+  "index.html",
+  "manifest.webmanifest",
+  "styles.css?v=ee3c45942d",
+  "questions_data.js?v=2c4f554d1a",
+  "dialog-controls.js?v=e2abac9811",
+  "recall-groups.js?v=2a5c123c47",
+  "topics.js?v=cb3ab026a9",
+  "custom-questions.js?v=6bd61cf249",
+  "lazy-loader.js?v=a9b434906b",
+  "shared-constants.js?v=d3958dcc47",
+  "app.js?v=7c3a79821d",
+  "qr.js?v=2202e513e4",
+  "drawboard.js?v=1aac81beb4",
+  "export.js?v=a023212465",
+  "medgemma-skills.js?v=dac7880835",
+  "medgemma-chat.js?v=801274b7e4",
+  "quotes-ticker.js?v=526cf8065a",
+  "favicon.ico?v=20261130-cat-cutout",
+  "assets/favicon-192x192.png?v=20261130-cat-cutout",
+  "assets/apple-touch-icon.png?v=20261125"
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(SHELL_CACHE).then((cache) =>
+      // Add files individually so one missing asset cannot fail the
+      // whole install and leave the app with no offline shell at all.
+      Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(url)))
+    )
+  );
+  // No skipWaiting here: updates wait for the user's "עדכן" tap.
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((key) => key.startsWith("mikbatz2-") && key !== SHELL_CACHE && key !== RUNTIME_CACHE)
+          .map((key) => caches.delete(key))
+      )
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+
+  // API and every other cross-origin request: network only, never cached.
+  if (url.origin !== self.location.origin) return;
+
+  // Navigations: network-first so a fresh deploy is picked up immediately,
+  // with the cached shell as the offline fallback.
+  if (request.mode === "navigate") {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          const copy = response.clone();
+          caches.open(SHELL_CACHE).then((cache) => cache.put("index.html", copy));
+          return response;
+        })
+        .catch(() => caches.match("index.html", { ignoreSearch: true }))
+    );
+    return;
+  }
+
+  // Same-origin static assets: stale-while-revalidate.
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      const network = fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => cached);
+      return cached || network;
+    })
+  );
+});

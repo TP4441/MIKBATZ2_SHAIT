@@ -1,0 +1,32 @@
+{
+  "name": "mikbatz2-shait",
+  "version": "0.1.0",
+  "private": true,
+  "description": "תרגול מבחני עבר – מקבץ 2 (עותק עבודה פרטי)",
+  "engines": {
+    "node": ">=22.7"
+  },
+  "scripts": {
+    "test": "npm run check:syntax && npm run check:versions && npm run validate:questions && npm run test:unit && npm run test:ux && npm run test:api && npm run test:worker:unit && npm run smoke",
+    "test:unit": "node --test tests/*.test.cjs",
+    "test:ux": "node scripts/ci-run.cjs node test-ux.cjs && npm run test:api",
+    "test:api": "node scripts/ci-run.cjs node test-api-override.cjs",
+    "test:worker:unit": "node scripts/ci-run.cjs node worker/test_sync_unit.mjs && node scripts/ci-run.cjs node worker/test_progress_race.mjs && node scripts/ci-run.cjs node worker/test_hard_sync.mjs",
+    "test:worker:integration": "node worker/test_worker.mjs",
+    "validate:questions": "node scripts/validate-questions.cjs",
+    "check:syntax": "node scripts/check-syntax.cjs && npm run check:versions",
+    "smoke": "node scripts/ci-run.cjs node scripts/smoke-http.cjs",
+    "check:versions": "node tools/bump-versions.mjs --check",
+    "bump:versions": "node tools/bump-versions.mjs",
+    "measure:load": "node tools/measure-load.mjs",
+    "lint": "eslint . --max-warnings=99999",
+    "format:check": "prettier --check \"*.js\" \"tests/**/*.cjs\" \"docs/**/*.md\" || true",
+    "typecheck": "tsc -p jsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "eslint": "^9.0.0",
+    "prettier": "^3.0.0",
+    "typescript": "^5.0.0"
+  }
+}

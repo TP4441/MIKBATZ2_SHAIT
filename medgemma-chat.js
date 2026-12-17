@@ -341,6 +341,7 @@
     transientMood = null,
     isIdleSleep = false,
   } = {}) {
+    if (connectionStatus === "offline") return "sleeping";
     if (isStreaming) return isThinking ? "thinking" : "talking";
     if (connectionStatus === "checking") return "thinking";
     if (transientMood && Object.prototype.hasOwnProperty.call(MASCOT_SPRITES, transientMood)) {

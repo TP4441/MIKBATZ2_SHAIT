@@ -11,8 +11,9 @@
   const IDENTITY_KEY = "med_exam_user_identity_v1";
   const DEVICE_ID_KEY = "med_exam_device_id_v1";
   const ONBOARDING_SEEN_KEY = "med_exam_cluster2_onboarding_v1_seen";
-  const SYNC_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-  const SYNC_CODE_REGEX = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12}$/;
+  // Loaded by index.html immediately before app.js (same pattern as topics.js).
+  // Worker copy is kept in sync by tests/shared-constants.test.cjs.
+  const { SYNC_ALPHABET, SYNC_CODE_REGEX } = window.ExamSharedConstants;
   const COMMUNITY_NOTES_CACHE_KEY = "med_exam_cluster2_community_notes_cache_v1";
   const COMMUNITY_NOTE_REPLIES_CACHE_KEY = "med_exam_cluster2_community_note_replies_cache_v1";
   const COMMUNITY_PROBLEMS_CACHE_KEY = "med_exam_cluster2_community_problems_cache_v1";
@@ -43,25 +44,54 @@
     note: "התרומה היא וולונטרית לחלוטין ומתבצעת ישירות דרך PayBox ללא שמירת פרטי תשלום באתר.",
   };
 
+  function isLocalHostname(hostname) {
+    return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
+  }
+
+  // Only the official Worker, or a local Worker while developing locally, may
+  // override the API base. A shared link must never redirect sync, community
+  // notes, or admin requests to an arbitrary server (see issue #4).
+  function allowedCloudApiBase(value) {
+    try {
+      const url = new URL(String(value || "").trim());
+      if (url.username || url.password || url.search || url.hash) return null;
+      const clean = url.href.replace(/\/+$/, "");
+      if (clean === DEFAULT_CLOUD_API_BASE.replace(/\/+$/, "")) return clean;
+      if (
+        isLocalHostname(window.location.hostname) &&
+        isLocalHostname(url.hostname) &&
+        (url.protocol === "http:" || url.protocol === "https:")
+      ) {
+        return clean;
+      }
+    } catch {}
+    return null;
+  }
+
   function resolveCloudApiBase() {
     try {
       const params = new URLSearchParams(window.location.search);
       const apiParam = params.get("api");
       if (apiParam) {
-        const clean = apiParam.replace(/\/+$/, "");
-        sessionStorage.setItem(CLOUD_API_OVERRIDE_KEY, clean);
         params.delete("api");
         const qs = params.toString();
         const nextUrl = window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash;
         history.replaceState(null, "", nextUrl);
-        return clean;
+        const allowed = allowedCloudApiBase(apiParam);
+        if (allowed) {
+          sessionStorage.setItem(CLOUD_API_OVERRIDE_KEY, allowed);
+          return allowed;
+        }
+        sessionStorage.removeItem(CLOUD_API_OVERRIDE_KEY);
+      } else {
+        const savedOverride = sessionStorage.getItem(CLOUD_API_OVERRIDE_KEY);
+        const allowedSaved = allowedCloudApiBase(savedOverride);
+        if (allowedSaved) return allowedSaved;
+        if (savedOverride) sessionStorage.removeItem(CLOUD_API_OVERRIDE_KEY);
       }
-      const savedOverride = sessionStorage.getItem(CLOUD_API_OVERRIDE_KEY);
-      if (savedOverride) return savedOverride.replace(/\/+$/, "");
     } catch {}
-    if (typeof window.CLOUD_API_BASE === "string" && window.CLOUD_API_BASE.trim()) {
-      return window.CLOUD_API_BASE.trim().replace(/\/+$/, "");
-    }
+    const configured = allowedCloudApiBase(window.CLOUD_API_BASE);
+    if (configured) return configured;
     return DEFAULT_CLOUD_API_BASE.replace(/\/+$/, "");
   }
 
@@ -415,6 +445,11 @@
   let flashcardRevealed = false;
   let sessionAnswered = 0;
   let sessionCorrect = 0;
+  const sessionResults = []; // last answers this session, for the session HUD dots
+  const sessionBySubject = new Map(); // subject -> {answered, correct}
+  let pendingConfidence = null; // "sure" | "unsure" | "guess" for the current question
+  const CONFIDENCE_KEY = "med_exam_cluster2_confidence_v1";
+  const FOCUS_MODE_KEY = "med_exam_cluster2_focus_mode_v1";
   let notesExpanded = false; // Always closed by default (strict manual spoiler toggle)
   let lastRenderedQId = null;
   let markerMode = false;
@@ -1916,7 +1951,8 @@
     if (!img) return "";
     const id = typeof img === "string" ? img : String(img.id || "").trim();
     if (!id) return "";
-    const ext = img.ext && img.ext !== "webp" ? String(img.ext) : "webp";
+    const rawExt = String(img.ext || "webp").toLowerCase();
+    const ext = ["webp", "jpg", "jpeg", "png", "gif"].includes(rawExt) ? rawExt : "webp";
     if (noteImagesBaseUrl) {
       return `${noteImagesBaseUrl}/notes/${encodeURIComponent(id)}.${ext}`;
     }
@@ -6333,12 +6369,27 @@
     syncMedGemmaAvailability();
   }
 
+  let drawBoardReady = false;
+  function ensureDrawBoard() {
+    if (drawBoardReady) return Promise.resolve(window.MikbatzDrawBoard);
+    return window.MikbatzLazy.load("drawboard").then((api) => {
+      if (!drawBoardReady && api) {
+        drawBoardReady = true;
+        api.init({
+          onStateChange: () => updateDrawBoardTriggerUI(),
+          getActiveQuestion: getActiveDrawBoardQuestion,
+          showToast,
+        });
+        syncDrawBoardAvailability();
+      }
+      return api;
+    }).catch(() => null);
+  }
+
   function initDrawBoardBridge() {
-    window.MikbatzDrawBoard?.init({
-      onStateChange: () => updateDrawBoardTriggerUI(),
-      getActiveQuestion: getActiveDrawBoardQuestion,
-      showToast,
-    });
+    // Prefetch off the critical path so the saved-board dot appears;
+    // skipped on save-data / 2G by the loader.
+    window.MikbatzLazy?.scheduleIdle("drawboard", () => { void ensureDrawBoard(); });
   }
 
   function createImageToBoardButton(src, caption) {
@@ -6350,7 +6401,7 @@
     btn.innerHTML = `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg><span>ללוח</span>`;
     btn.onclick = (e) => {
       e.stopPropagation();
-      window.MikbatzDrawBoard?.importQuestionImage(src, caption);
+      void ensureDrawBoard().then((api) => api?.importQuestionImage(src, caption));
     };
     return btn;
   }
@@ -6364,7 +6415,14 @@
 
   function syncMedGemmaAvailability() {
     const aiApi = window.MikbatzMedGemmaChat;
-    if (!aiApi) return;
+    if (!aiApi) {
+      const available = isMedGemmaAvailable();
+      el("medgemmaFab")?.classList.toggle("hidden", !available);
+      if (available) {
+        window.MikbatzLazy?.scheduleIdle("medgemma", () => { void ensureMedGemmaChat(); });
+      }
+      return;
+    }
     aiApi.setAvailable(isMedGemmaAvailable());
   }
 
@@ -6404,9 +6462,14 @@
     });
   }
 
-  function initMedGemmaChatBridge() {
-    window.MikbatzMedGemmaChat?.init({
-      onSaveToNote: async (aiText, qId) => {
+  let medGemmaReady = false;
+  function ensureMedGemmaChat() {
+    if (medGemmaReady) return Promise.resolve(window.MikbatzMedGemmaChat);
+    return window.MikbatzLazy.load("medgemma").then((api) => {
+      if (!medGemmaReady && api) {
+        medGemmaReady = true;
+        api.init({
+          onSaveToNote: async (aiText, qId) => {
         const cleanedText = window.MikbatzMedGemmaChat?.stripNotebookCitations
           ? window.MikbatzMedGemmaChat.stripNotebookCitations(aiText)
           : aiText;
@@ -6436,9 +6499,23 @@
           showToast(`❌ פרסום ההערה נכשל: ${err?.message || "שגיאה"}`);
           return false;
         }
-      },
-    });
-    syncMedGemmaAvailability();
+        },
+        });
+        syncMedGemmaAvailability();
+        syncMedGemmaQuestionContext(getActiveDrawBoardQuestion());
+      }
+      return api;
+    }).catch(() => null);
+  }
+
+  function initMedGemmaChatBridge() {
+    const fab = el("medgemmaFab");
+    if (!fab) return;
+    const lazyOpen = () => {
+      if (medGemmaReady) return; // הצ'אט עצמו כבר מטפל בלחיצה
+      void ensureMedGemmaChat().then((api) => api?.toggle());
+    };
+    fab.addEventListener("click", lazyOpen);
   }
 
   let practiceContinuousView = loadPracticeContinuousPref();
@@ -6957,6 +7034,23 @@
     listEl.appendChild(footer);
   }
 
+  function renderQuestionSourceLine(q) {
+    const line = el("qSourceLine");
+    if (!line) return;
+    const src = (q && q.source) || {};
+    const key = (q && q.answerKey) || {};
+    const page = src.page || (q && q.pdfPage);
+    const extra = [];
+    if (page) extra.push(`עמוד ${page}`);
+    if (key.version) extra.push(`מפתח תשובות: ${key.version}`);
+    if (key.appealStatus) extra.push(`ערעור: ${key.appealStatus}`);
+    else if (q && (q.correct.length > 1 || q.allAccepted)) extra.push("ערעור: יותר מתשובה אחת מתקבלת");
+    if (key.verifiedAt) extra.push(`אומת לאחרונה: ${key.verifiedAt}`);
+    const parts = extra.length && q && q.exam ? [`מקור: מבחן ${q.exam}${q.num ? `, שאלה ${q.num}` : ""}`, ...extra] : [];
+    line.textContent = parts.join(" · ");
+    line.classList.toggle("hidden", parts.length === 0);
+  }
+
   function renderQuestion() {
     if (currentMode === "exam" || currentMode === "analytics" || currentMode === "leaderboard" || currentMode === "wisdom") return;
 
@@ -7056,6 +7150,7 @@
     } else {
       pdfLink.classList.add("hidden");
     }
+    renderQuestionSourceLine(q);
 
     el("btnFlagStar").classList.toggle("active", !!fl.star);
     el("btnFlagUnsure").classList.toggle("active", !!fl.unsure);
@@ -7077,6 +7172,8 @@
     el("qSessionStatsText").textContent = sessionAnswered > 0
       ? `בסשן: ${sessionCorrect}/${sessionAnswered} (${Math.round((sessionCorrect / sessionAnswered) * 100)}%)`
       : "";
+    updateSessionHud();
+    renderConfidenceRow(q);
 
     renderProblemBanner(el("qProblemBanner"), q);
 
@@ -7255,6 +7352,9 @@
     if (firstTime || currentMode === "drill") {
       sessionAnswered += 1;
       if (isCorrect) sessionCorrect += 1;
+      sessionResults.push(Boolean(isCorrect));
+      recordSessionSubject(q, isCorrect);
+      recordConfidence(q, isCorrect);
       recordDaily(isCorrect);
     }
 
@@ -7343,6 +7443,305 @@
     el("flashcardRate").classList.remove("hidden");
   }
 
+  // Session HUD: position progress bar, last-answer dots, correct streak.
+  function updateSessionHud() {
+    const fill = el("qProgressFill");
+    const track = el("qProgressTrack");
+    if (fill && filteredList.length > 0) {
+      const pct = Math.round(((currentIndex + 1) / filteredList.length) * 100);
+      fill.style.width = pct + "%";
+      track?.setAttribute("aria-valuenow", String(pct));
+    }
+    const dots = el("sessionDots");
+    if (dots) {
+      dots.innerHTML = sessionResults
+        .slice(-24)
+        .map((ok) => `<span class="session-dot ${ok ? "is-correct" : "is-wrong"}"></span>`)
+        .join("");
+    }
+    let streak = 0;
+    for (let i = sessionResults.length - 1; i >= 0 && sessionResults[i]; i--) streak++;
+    let bestStreak = 0;
+    let run = 0;
+    for (const ok of sessionResults) { run = ok ? run + 1 : 0; if (run > bestStreak) bestStreak = run; }
+    const streakEl = el("sessionStreak");
+    if (streakEl) {
+      streakEl.classList.toggle("hidden", streak < 1);
+      streakEl.classList.remove("streak-tier-1", "streak-tier-2", "streak-tier-3", "streak-pop");
+      if (streak >= 1) {
+        const tier = streak >= 5 ? "streak-tier-3" : streak >= 3 ? "streak-tier-2" : "streak-tier-1";
+        streakEl.classList.add(tier);
+        const icon = streak >= 5 ? "⚡🔥" : "🔥";
+        const text = streak >= 3 ? `${icon} ${streak} ברצף!` : `${icon} רצף ${streak}`;
+        if (streakEl.textContent !== text) {
+          streakEl.textContent = text;
+          void streakEl.offsetWidth;
+          streakEl.classList.add("streak-pop");
+        }
+        streakEl.title = `רצף תשובות נכונות בסשן · שיא בסשן: ${bestStreak}`;
+        streakEl.setAttribute("aria-label", `רצף של ${streak} תשובות נכונות`);
+      } else {
+        streakEl.textContent = "";
+      }
+    }
+  }
+
+  // Focus mode: hide chrome, enlarge the question, sticky bottom nav.
+  let focusModeEnabled = false;
+  function syncFocusModeUI() {
+    const active = focusModeEnabled && isStudyMode(currentMode);
+    document.body.classList.toggle("focus-study", active);
+    el("btnFocusMode")?.setAttribute("aria-pressed", focusModeEnabled ? "true" : "false");
+    el("btnFocusMode")?.classList.toggle("active", focusModeEnabled);
+  }
+  function setFocusMode(on) {
+    focusModeEnabled = Boolean(on);
+    syncFocusModeUI();
+    try { localStorage.setItem(FOCUS_MODE_KEY, focusModeEnabled ? "1" : "0"); } catch {}
+  }
+  function initFocusMode() {
+    let saved = false;
+    try { saved = localStorage.getItem(FOCUS_MODE_KEY) === "1"; } catch {}
+    if (saved) setFocusMode(true);
+    const btn = el("btnFocusMode");
+    if (btn) btn.onclick = () => setFocusMode(!focusModeEnabled);
+  }
+
+
+  // ---------- Confidence calibration ----------
+  function loadConfidence() {
+    try { return JSON.parse(localStorage.getItem(CONFIDENCE_KEY) || "{}") || {}; } catch { return {}; }
+  }
+  function recordConfidence(q, isCorrect) {
+    if (!pendingConfidence) return;
+    const all = loadConfidence();
+    all[q.id] = { level: pendingConfidence, correct: Boolean(isCorrect), ts: Date.now() };
+    try { localStorage.setItem(CONFIDENCE_KEY, JSON.stringify(all)); } catch {}
+    if (pendingConfidence === "sure" && !isCorrect) {
+      showToast("⚠️ היית בטוח וטעית — אלה השאלות הכי חשובות לחזרה");
+    }
+    pendingConfidence = null;
+  }
+  function renderConfidenceRow(q) {
+    pendingConfidence = null;
+    document.querySelectorAll(".confidence-btn").forEach((b) => {
+      b.classList.remove("active");
+      b.setAttribute("aria-pressed", "false");
+    });
+    const row = el("confidenceRow");
+    const alreadyAnswered = currentMode !== "drill" && Boolean(q && progress.attempts[q.id]);
+    if (row) row.classList.toggle("hidden", currentMode === "flashcard" || alreadyAnswered);
+  }
+  function initConfidenceRow() {
+    document.querySelectorAll(".confidence-btn").forEach((btn) => {
+      btn.onclick = () => {
+        const level = btn.dataset.confidence;
+        pendingConfidence = pendingConfidence === level ? null : level;
+        document.querySelectorAll(".confidence-btn").forEach((b) => {
+          const on = b.dataset.confidence === pendingConfidence;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+      };
+    });
+  }
+  function renderCalibrationCard() {
+    const card = el("calibrationCard");
+    if (!card) return;
+    const all = Object.values(loadConfidence());
+    if (all.length === 0) {
+      card.innerHTML = `<h2>🧭 כיול ביטחון</h2><p class="muted">סמן לפני כל תשובה אם אתה בטוח, מתלבט או מנחש — כאן תראה כמה הביטחון שלך מכויל.</p>`;
+      return;
+    }
+    const levels = [["sure", "💪 בטוח"], ["unsure", "🤔 מתלבט"], ["guess", "🎲 ניחשתי"]];
+    const rows = levels.map(([key, label]) => {
+      const items = all.filter((x) => x.level === key);
+      const ok = items.filter((x) => x.correct).length;
+      const pct = items.length ? Math.round((ok / items.length) * 100) : null;
+      return `<div class="calibration-row"><span>${label}</span><span class="tabular-text">${items.length ? `${ok}/${items.length} (${pct}%)` : "—"}</span></div>`;
+    }).join("");
+    const danger = all.filter((x) => x.level === "sure" && !x.correct).length;
+    card.innerHTML = `<h2>🧭 כיול ביטחון</h2>${rows}` +
+      (danger ? `<p class="calibration-danger">⚠️ ${danger} פעמים היית בטוח וטעית — שווה לחזור עליהן בתיקון טעויות.</p>` : "");
+  }
+
+  // ---------- Smart next ----------
+  function recordSessionSubject(q, isCorrect) {
+    const s = getSubject(q);
+    const cur = sessionBySubject.get(s) || { answered: 0, correct: 0 };
+    cur.answered += 1;
+    if (isCorrect) cur.correct += 1;
+    sessionBySubject.set(s, cur);
+  }
+  function subjectAccuracy() {
+    const map = new Map();
+    for (const q of QUESTIONS) {
+      const att = progress.attempts[q.id];
+      if (!att) continue;
+      const s = getSubject(q);
+      const cur = map.get(s) || { answered: 0, correct: 0 };
+      cur.answered += 1;
+      if (att.isCorrect) cur.correct += 1;
+      map.set(s, cur);
+    }
+    return map;
+  }
+  function smartNext() {
+    if (simState.active) {
+      showToast("⏱️ לא ניתן להשתמש בקפיצה חכמה בזמן סימולציית מבחן פעילה.");
+      return;
+    }
+    if (!isStudyMode(currentMode) || currentMode === "flashcard") {
+      switchMode("practice", { persist: false });
+    }
+    if (!filteredList.length) {
+      showToast("אין שאלות בסינון הנוכחי.");
+      return;
+    }
+    const acc = subjectAccuracy();
+    const scored = filteredList
+      .map((q, idx) => {
+        const att = progress.attempts[q.id];
+        const fl = progress.flags[q.id] || {};
+        if (att && att.isCorrect && !fl.unsure) return null; // already mastered
+        const s = acc.get(getSubject(q));
+        const subjectAcc = s && s.answered >= 3 ? s.correct / s.answered : 0.5;
+        let score = (1 - subjectAcc) * 2;
+        if (!att) score += 0.6;
+        if (att && !att.isCorrect) score += 1;
+        if (fl.unsure) score += 0.8;
+        if (idx === currentIndex) score -= 10;
+        return { q, idx, score };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.score - a.score);
+    if (!scored.length) {
+      showToast("🎉 אין שאלות חלשות ברשימה הנוכחית — שלטת בכולן");
+      return;
+    }
+    const pick = scored[0];
+    currentIndex = pick.idx;
+    hasUserInteractedWithNav = true;
+    renderQuestion();
+    persistStudySession();
+    showToast(`🧭 ${formatSubject(getSubject(pick.q))} — הנושא שהכי שווה לחזק עכשיו`);
+  }
+  function initSmartNext() {
+    const btn = el("btnSmartNext");
+    if (btn) btn.onclick = () => smartNext();
+  }
+
+  // ---------- Session summary ----------
+  function openSessionSummary() {
+    const body = el("sessionSummaryBody");
+    const modal = el("sessionSummaryModal");
+    if (!body || !modal) return;
+    if (sessionAnswered === 0) {
+      body.innerHTML = `<p class="muted">עוד לא ענית על שאלות בסשן הזה. קדימה, שאלה ראשונה 💪</p>`;
+    } else {
+      const pct = Math.round((sessionCorrect / sessionAnswered) * 100);
+      let best = 0, run = 0;
+      for (const ok of sessionResults) { run = ok ? run + 1 : 0; best = Math.max(best, run); }
+      const subjects = [...sessionBySubject.entries()]
+        .map(([s, v]) => ({ s, ...v, acc: v.correct / v.answered }))
+        .sort((a, b) => a.acc - b.acc);
+      const weak = subjects[0];
+      const strong = subjects[subjects.length - 1];
+      body.innerHTML = `
+        <div class="summary-grid">
+          <div class="kpi-card"><div class="kpi-label">נענו בסשן</div><div class="kpi-value">${sessionAnswered}</div></div>
+          <div class="kpi-card"><div class="kpi-label">דיוק</div><div class="kpi-value">${pct}%</div></div>
+          <div class="kpi-card"><div class="kpi-label">רצף מיטבי</div><div class="kpi-value">🔥 ${best}</div></div>
+        </div>
+        ${weak && weak.acc < 1 ? `<p>📌 לחזק: <strong>${escapeHtml(formatSubject(weak.s))}</strong> (${weak.correct}/${weak.answered})</p>` : ""}
+        ${strong && strong !== weak ? `<p>💪 חזק במיוחד: <strong>${escapeHtml(formatSubject(strong.s))}</strong> (${strong.correct}/${strong.answered})</p>` : ""}
+        <p class="muted">${pct >= 80 ? "סשן מצוין — ככה נראית מוכנות למבחן." : pct >= 60 ? "התקדמות טובה. תיקון טעויות קצר יסגור את הפערים." : "סשן קשה הוא סשן מלמד. עבור על הטעויות בעדינות."}</p>`;
+    }
+    modal.classList.remove("hidden");
+    el("btnSummaryContinue")?.focus();
+  }
+  function initSessionSummary() {
+    el("btnSessionSummary") && (el("btnSessionSummary").onclick = () => openSessionSummary());
+    const close = () => el("sessionSummaryModal")?.classList.add("hidden");
+    el("btnSummaryClose") && (el("btnSummaryClose").onclick = close);
+    el("btnSummaryContinue") && (el("btnSummaryContinue").onclick = close);
+    el("btnSummaryDrill") && (el("btnSummaryDrill").onclick = () => { close(); switchMode("drill", { fromUser: true }); });
+    el("sessionSummaryModal")?.addEventListener("click", (e) => { if (e.target.id === "sessionSummaryModal") close(); });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !el("sessionSummaryModal")?.classList.contains("hidden")) {
+        close();
+      }
+    });
+  }
+
+  // ---------- Command palette (Ctrl+K) ----------
+  function paletteActions() {
+    const modes = [["practice", "📚 תרגול"], ["exam", "⏱️ סימולציית מבחן"], ["drill", "🎯 תיקון טעויות"], ["flashcard", "🃏 כרטיסיות"], ["analytics", "📊 אנליטיקה"], ["leaderboard", "🏆 לידרבורד"], ["wisdom", "👥 חכמת ההמונים"]];
+    const actions = modes.map(([mode, label]) => ({ label, hint: "מצב", run: () => switchMode(mode, { fromUser: true }) }));
+    actions.push(
+      { label: "🧭 השאלה הבאה שהכי שווה", hint: "פעולה", run: () => smartNext() },
+      { label: "📋 סיכום סשן", hint: "פעולה", run: () => openSessionSummary() },
+      { label: "🎯 מצב ריכוז", hint: "פעולה", run: () => setFocusMode(!focusModeEnabled) },
+    );
+    for (const subj of getUniqueSubjects()) {
+      actions.push({
+        label: formatSubject(subj),
+        hint: "מקצוע",
+        run: () => {
+          filters.exams.clear();
+          filters.subjects = new Set([subj]);
+          filters.topics.clear();
+          filters.statuses.clear();
+          switchMode("practice", { persist: false });
+          renderFilterChips();
+          applyFilters();
+          persistStudySession();
+          showToast(`📌 מסונן לפי מקצוע: ${formatSubject(subj)}`);
+        },
+      });
+    }
+    return actions;
+  }
+  function initCommandPalette() {
+    const overlay = el("commandPalette");
+    const input = el("paletteInput");
+    const list = el("paletteList");
+    if (!overlay || !input || !list) return;
+    let items = [];
+    let active = 0;
+    const render = () => {
+      const q = input.value.trim().toLowerCase();
+      items = paletteActions().filter((a) => !q || a.label.toLowerCase().includes(q) || a.hint.toLowerCase().includes(q)).slice(0, 12);
+      active = Math.min(active, Math.max(0, items.length - 1));
+      list.innerHTML = items.map((a, i) =>
+        `<button type="button" role="option" aria-selected="${i === active}" class="palette-item${i === active ? " active" : ""}" data-idx="${i}"><span>${escapeHtml(a.label)}</span><span class="palette-hint">${escapeHtml(a.hint)}</span></button>`
+      ).join("") || `<p class="muted palette-empty">לא נמצא כלום</p>`;
+      list.querySelectorAll(".palette-item").forEach((btn) => {
+        btn.onclick = () => { close(); items[Number(btn.dataset.idx)]?.run(); };
+      });
+    };
+    const open = () => { overlay.classList.remove("hidden"); input.value = ""; active = 0; render(); input.focus(); };
+    const close = () => overlay.classList.add("hidden");
+    input.addEventListener("input", () => { active = 0; render(); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); active = Math.min(active + 1, items.length - 1); render(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); active = Math.max(active - 1, 0); render(); }
+      else if (e.key === "Enter") { e.preventDefault(); const a = items[active]; close(); a?.run(); }
+      else if (e.key === "Escape") { e.preventDefault(); close(); }
+    });
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (simState.active) {
+          showToast("⏱️ לא ניתן לפתוח חיפוש מהיר בזמן סימולציית מבחן פעילה.");
+          return;
+        }
+        overlay.classList.contains("hidden") ? open() : close();
+      }
+    });
+  }
+
   function rateFlashcard(knew) {
     if (filteredList.length === 0) return;
     hasUserInteractedWithNav = true;
@@ -7356,6 +7755,8 @@
     if (progress.clearedAttempts) delete progress.clearedAttempts[q.id];
     sessionAnswered += 1;
     if (knew) sessionCorrect += 1;
+    sessionResults.push(Boolean(knew));
+    recordSessionSubject(q, knew);
     recordDaily(knew);
     saveProgress({ syncCloud: false });
     nextQuestion();
@@ -7679,7 +8080,7 @@
         const src = lbCurrentSrc;
         const caption = lbCurrentCaption;
         closeLightbox();
-        if (src) window.MikbatzDrawBoard?.importQuestionImage(src, caption);
+        if (src) void ensureDrawBoard().then((api) => api?.importQuestionImage(src, caption));
       };
     }
   }
@@ -8835,7 +9236,7 @@
       </article>
     `;
 
-    el("simDrawBoardBtn").onclick = () => window.MikbatzDrawBoard?.toggle();
+    el("simDrawBoardBtn").onclick = () => { void ensureDrawBoard().then((api) => api?.toggle()); };
     el("simMarkerBtn").onclick = () => toggleMarkerMode();
     el("simClearMarkersBtn").onclick = () => clearQuestionHighlights(q.id);
     el("simUnsureBtn").onclick = () => {
@@ -9894,7 +10295,7 @@
       </article>
     `;
 
-    el("simReviewDrawBoardBtn").onclick = () => window.MikbatzDrawBoard?.toggle();
+    el("simReviewDrawBoardBtn").onclick = () => { void ensureDrawBoard().then((api) => api?.toggle()); };
     el("simReviewMarkerBtn").onclick = () => toggleMarkerMode();
     el("simReviewClearMarkersBtn").onclick = () => clearQuestionHighlights(q.id);
     el("simReviewStarBtn").onclick = () => {
@@ -10029,6 +10430,8 @@
       <div class="kpi-card"><div class="kpi-label">📅 נפתרו היום</div><div class="kpi-value">${today.answered}</div></div>
       <div class="kpi-card"><div class="kpi-label">⭐ מועדפים לחזרה</div><div class="kpi-value">${starredCount}</div></div>
     `;
+
+    renderCalibrationCard();
 
     // By subject (with expandable sub-topics accordion when classified)
     const subjs = getUniqueSubjects();
@@ -11971,11 +12374,12 @@
     }
   }
 
-  function openExportModal() {
+  async function openExportModal() {
     if (simState.active) {
       showToast("⏱️ לא ניתן לייצא בזמן סימולציית מבחן פעילה.");
       return;
     }
+    await window.MikbatzLazy?.load("export").catch(() => null);
     if (!exportState.initialized) {
       exportState.mergePathology = Boolean(filters.mergePathology);
       exportState.initialized = true;
@@ -12090,10 +12494,19 @@
     lastRenderedQId = null;
     hideMarkerFloatingPill();
     document.querySelectorAll("#modeTabs .tab-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.mode === mode);
+      const isActive = b.dataset.mode === mode;
+      b.classList.toggle("active", isActive);
+      b.setAttribute("aria-selected", isActive ? "true" : "false");
+      b.tabIndex = isActive ? 0 : -1;
     });
+    // studyView is shared by practice/drill/flashcard; point it at the active tab.
+    const activePanelId = isStudyMode(mode)
+      ? "studyView"
+      : { exam: "examView", analytics: "analyticsView", leaderboard: "leaderboardView", wisdom: "wisdomView" }[mode];
+    if (activePanelId) el(activePanelId)?.setAttribute("aria-labelledby", `modeTab-${mode}`);
 
     const isStudy = isStudyMode(mode);
+    syncFocusModeUI();
     el("filterPanel").classList.toggle("hidden", !isStudy);
     el("statusFilterRow")?.classList.toggle("hidden", mode === "drill");
     el("studyView").classList.toggle("hidden", !isStudy);
@@ -12180,8 +12593,26 @@
 
   // Event bindings
   function bindEvents() {
-    document.querySelectorAll("#modeTabs .tab-btn").forEach((btn) => {
+    const modeTabBtns = [...document.querySelectorAll("#modeTabs .tab-btn")];
+    modeTabBtns.forEach((btn) => {
       btn.onclick = () => switchMode(btn.dataset.mode, { fromUser: true });
+    });
+    // Arrow keys move focus only (manual activation): passing over the drill
+    // tab must not clear a drill session, and leaderboard/wisdom must not
+    // fire network loads until the user actually activates the tab.
+    // RTL: ArrowLeft moves to the next tab visually, ArrowRight to the previous.
+    el("modeTabs")?.addEventListener("keydown", (e) => {
+      const current = modeTabBtns.indexOf(document.activeElement);
+      if (current < 0) return;
+      let next = null;
+      if (e.key === "ArrowLeft") next = (current + 1) % modeTabBtns.length;
+      else if (e.key === "ArrowRight") next = (current - 1 + modeTabBtns.length) % modeTabBtns.length;
+      else if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = modeTabBtns.length - 1;
+      if (next === null) return;
+      e.preventDefault();
+      modeTabBtns.forEach((b, i) => { b.tabIndex = i === next ? 0 : -1; });
+      modeTabBtns[next].focus();
     });
 
     el("btnResumeSim")?.addEventListener("click", () => resumeSavedSimulation());
@@ -12656,12 +13087,17 @@
     // Question controls
     el("btnPrevQ").onclick = prevQuestion;
     el("btnNextQ").onclick = nextQuestion;
-    el("btnFlagDrawBoard")?.addEventListener("click", () => window.MikbatzDrawBoard?.toggle());
+    el("btnFlagDrawBoard")?.addEventListener("click", () => { void ensureDrawBoard().then((api) => api?.toggle()); });
     el("btnFlagMarker").onclick = () => toggleMarkerMode();
     el("btnClearMarkers").onclick = () => {
       if (filteredList.length > 0) clearQuestionHighlights(filteredList[currentIndex].id);
     };
     el("btnFlagStar").onclick = () => toggleFlag("star");
+    initFocusMode();
+    initConfidenceRow();
+    initSmartNext();
+    initCommandPalette();
+    initSessionSummary();
     el("btnFlagUnsure").onclick = () => toggleFlag("unsure");
     el("btnFlagProblem").onclick = () => {
       if (filteredList.length === 0) return;
@@ -13018,12 +13454,6 @@
         }
         openNicknamePickerModal();
       };
-      identityPillEl.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          openNicknamePickerModal();
-        }
-      });
     }
 
     // Flashcard
@@ -13550,14 +13980,14 @@
       if (lowerKey === "a") {
         if (isMedGemmaAvailable()) {
           e.preventDefault();
-          window.MikbatzMedGemmaChat?.toggle();
+          void ensureMedGemmaChat().then((api) => api?.toggle());
         }
         return;
       }
       if (lowerKey === "d") {
         if (isDrawBoardModeAvailable()) {
           e.preventDefault();
-          window.MikbatzDrawBoard?.toggle();
+          void ensureDrawBoard().then((api) => api?.toggle());
         }
         return;
       }
@@ -16308,15 +16738,18 @@
       if (linkEl) linkEl.href = safeUrl;
       if (urlPreviewEl) urlPreviewEl.textContent = safeUrl;
       if (qrContainer) {
-        if (window.QrSvg && typeof window.QrSvg.renderSvg === "function") {
-          try {
-            qrContainer.innerHTML = window.QrSvg.renderSvg(safeUrl, { size: 184 });
-          } catch {
-            qrContainer.textContent = "לא ניתן ליצור QR עבור כתובת זו";
+        qrContainer.textContent = "טוען QR…";
+        void window.MikbatzLazy?.load("qr").then(() => {
+          if (window.QrSvg && typeof window.QrSvg.renderSvg === "function") {
+            try {
+              qrContainer.innerHTML = window.QrSvg.renderSvg(safeUrl, { size: 184 });
+              return;
+            } catch { /* fall through */ }
           }
-        } else {
+          qrContainer.textContent = "לא ניתן ליצור QR עבור כתובת זו";
+        }).catch(() => {
           qrContainer.textContent = "מחולל ה-QR אינו זמין";
-        }
+        });
       }
     } else {
       activeWrap?.classList.add("hidden");
@@ -16539,9 +16972,11 @@
     }
   }
 
-  function renderSyncQrCode() {
+  async function renderSyncQrCode() {
     const container = el("syncQrContainer");
     if (!container || !userIdentity.syncCode) return;
+    await window.MikbatzLazy?.load("qr").catch(() => null);
+    if (el("syncQrWrap")?.classList.contains("hidden")) return;
     if (window.QrSvg && typeof window.QrSvg.renderSvg === "function") {
       try {
         container.innerHTML = window.QrSvg.renderSvg(buildMagicLink(userIdentity.syncCode), { size: 196 });
@@ -17914,6 +18349,37 @@
     maybeShowPendingSiteAnnouncement();
   }
 
+  // PWA: register the service worker and offer updates instead of forcing
+  // a reload mid-practice or mid-simulation.
+  function initServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloading) return;
+      reloading = true;
+      location.reload();
+    });
+    window.addEventListener("load", async () => {
+      try {
+        const registration = await navigator.serviceWorker.register("sw.js");
+        registration.addEventListener("updatefound", () => {
+          const installing = registration.installing;
+          if (!installing) return;
+          installing.addEventListener("statechange", () => {
+            if (installing.state === "installed" && navigator.serviceWorker.controller) {
+              showToast("יש גרסה חדשה של האתר", {
+                actionLabel: "עדכן",
+                duration: 20000,
+                onAction: () => installing.postMessage({ type: "SKIP_WAITING" }),
+              });
+            }
+          });
+        });
+      } catch {}
+    });
+  }
+
   // Init
   const initialMagicSyncCode = extractMagicSyncCodeFromHash();
   initTheme();
@@ -17927,6 +18393,7 @@
   initExamSetup();
   updateDrillBadge();
   bindEvents();
+  initServiceWorker();
   initSupportDonation();
   initDrawBoardBridge();
   initMedGemmaChatBridge();

@@ -1,3 +1,4 @@
+# Mirror of ../wrangler.toml for local runs from worker/ — keep bindings in sync; root file is authoritative.
 name = "mikbatz2-api"
 main = "src/index.js"
 compatibility_date = "2025-11-01"

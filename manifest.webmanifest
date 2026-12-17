@@ -1,0 +1,32 @@
+{
+  "name": "תרגול מבחני עבר – מקבץ 2",
+  "short_name": "מבחנים מקבץ 2",
+  "description": "תרגול מבחני עבר, סימולציית מבחן ותיקון טעויות – מקבץ 2",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#FAF9FC",
+  "theme_color": "#DFD3EE",
+  "icons": [
+    {
+      "src": "assets/favicon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/favicon-32x32.png",
+      "sizes": "32x32",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

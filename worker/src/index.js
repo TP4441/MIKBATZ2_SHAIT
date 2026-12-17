@@ -1,4 +1,4 @@
-const TOKEN_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours (issue #4: limit leaked-token window)
 const RATE_LIMIT_MAX_ATTEMPTS = 5;
 const RATE_LIMIT_LOCK_MS = 10 * 60 * 1000; // 10 minutes
 const SYNC_RATE_LIMIT_MAX_ATTEMPTS = 10;
@@ -25,7 +25,8 @@ const R2_CLASS_B_FLUSH_OPS = 50; // Or every 50 Class B ops
 const NOTE_IMAGE_META_CACHE_MAX = 500; // Max cached note_images metadata rows
 const VALID_USER_ROLES = new Set(["user", "supervisor"]);
 
-const WORKER_VERSION = "2026.11.29.1";
+// Bump on every Worker deploy (YYYY.MM.DD.N).
+const WORKER_VERSION = "2026.12.17.1";
 const WORKER_SCHEMA_VERSION = 11;
 const MAX_NOTE_IMAGES_PER_NOTE = 3;
 const MAX_NOTE_IMAGE_BYTES = 350 * 1024;
@@ -34,6 +35,7 @@ const NOTE_IMAGE_UNATTACHED_TTL_MS = 24 * 60 * 60 * 1000;
 const GITHUB_REPO_OWNER = "TP4441";
 const GITHUB_REPO_NAME = "MIKBATZ2_SHAIT";
 const DEFAULT_CF_ACCOUNT_ID = "e612e80b92d2545210e838c4825c5ca0";
+// Fallback for Cloudflare metrics queries only; the runtime D1 binding is defined in wrangler.toml. Verify before changing.
 const DEFAULT_D1_DATABASE_ID = "60baa58e-1b62-4a62-9d03-999465bbc05a";
 const TELEMETRY_FLUSH_INTERVAL_MS = 180 * 1000; // 3 minutes (was 60s)
 const TELEMETRY_FLUSH_REQUESTS = 100; // 100 requests (was 25)

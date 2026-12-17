@@ -85,10 +85,12 @@
           ? "exam"
           : "practice";
     const defaultExam = kind === "practice" ? DEFAULT_PRACTICE_EXAM_NAME : "";
-    const examName =
-      kind === "practice"
-        ? DEFAULT_PRACTICE_EXAM_NAME
-        : String(raw.examName || raw.exam || def.examName || "").trim();
+    const examName = String(
+      raw.examName ||
+        (typeof raw.exam === "string" ? raw.exam : "") ||
+        def.examName ||
+        defaultExam
+    ).trim();
     const subject = String(raw.subject || def.subject || "").trim();
     const topic = String(raw.topic || raw.subtopic || def.topic || "").trim();
     const difficulty = normalizeDifficulty(

@@ -137,6 +137,8 @@ const simSubjWrap = {
 const simRatioHintEl = { textContent: "" };
 const simCountEl = { value: "10" };
 const customSimCtx = vm.createContext({
+  simSourceFilter: "all",
+  matchesSourceFilter: (q, source) => !source || source === "all" || (source === "practice" ? q.exam === "תרגוליישן" : q.exam !== "תרגוליישן"),
   EXAMS: [{ name: "2026" }, { name: "2025" }, { name: "2016" }],
   QUESTIONS: [
     { id: "q1", exam: "2026", subject: "ריאות" },
@@ -237,7 +239,7 @@ console.log("PASS custom simulation single and multi-year filtering");
   console.log("PASS site-wide broadcast popup show, dismiss, and pending queue");
 }
 
-// Verify question & option shuffling is one-time per session and never persisted/restored on refresh
+// Verify question & option shuffling is persisted and restored across refreshes
 {
   const extractFn = (name) => {
     const start = app.indexOf("  function " + name + "(");
@@ -346,7 +348,7 @@ console.log("PASS custom simulation single and multi-year filtering");
     vm.runInContext(extractFn(fn), shufCtx);
   }
 
-  // 1. Legacy saved studySession with shuffle flags is sanitized without shuffle fields and resets active shuffle
+  // 1. Saved studySession shuffle state is restored as-is
   vm.runInContext(`
     shuffledQuestionOrder = ["q3", "q1", "q2"];
     drillShuffledOrder = ["q2", "q1"];
@@ -360,24 +362,23 @@ console.log("PASS custom simulation single and multi-year filtering");
       lastIndexByMode: { practice: 0 },
     });
   `, shufCtx);
-  assert.equal(shufCtx.shuffledQuestionOrder, null);
-  assert.equal(shufCtx.drillShuffledOrder, null);
-  assert.equal(shufCtx.shuffleOptionsEnabled, false);
-  assert.equal(btnOptDesktop.classList.contains("btn-primary"), false);
-  assert.deepEqual(Array.from(vm.runInContext(`getOptionOrder({ id: "q1", options: [0,1,2,3] })`, shufCtx)), [0, 1, 2, 3]);
+  assert.deepEqual(Array.from(shufCtx.shuffledQuestionOrder), ["q3", "q1", "q2"]);
+  assert.deepEqual(Array.from(shufCtx.drillShuffledOrder), ["q2", "q1"]);
+  assert.equal(shufCtx.shuffleOptionsEnabled, true);
+  assert.equal(btnOptDesktop.classList.contains("btn-primary"), true);
+  assert.deepEqual(Array.from(vm.runInContext(`getOptionOrder({ id: "q1", options: [0,1,2,3] })`, shufCtx)).sort(), [0, 1, 2, 3]);
 
-  // 2. One-time shuffle works in memory, and persistStudySession does NOT save shuffle state
+  // 2. Shuffle works in memory, and persistStudySession saves shuffle state for restore
   vm.runInContext(`
     shuffleFilteredQuestions();
-    toggleShuffleOptions();
     persistStudySession();
   `, shufCtx);
   assert.equal(Array.isArray(shufCtx.shuffledQuestionOrder), true);
   assert.equal(shufCtx.shuffleOptionsEnabled, true);
-  assert.equal("shuffledOrder" in shufCtx.progress.studySession, false);
-  assert.equal("drillShuffledOrder" in shufCtx.progress.studySession, false);
-  assert.equal("shuffleOptions" in shufCtx.progress.studySession, false);
-  console.log("PASS one-time question and option shuffle (not persisted across refreshes)");
+  assert.deepEqual(Array.from(shufCtx.progress.studySession.shuffledOrder), Array.from(shufCtx.shuffledQuestionOrder));
+  assert.deepEqual(Array.from(shufCtx.progress.studySession.drillShuffledOrder), ["q2", "q1"]);
+  assert.equal(shufCtx.progress.studySession.shuffleOptions, true);
+  console.log("PASS question and option shuffle persisted across refreshes");
 }
 
 // Verify exam simulation shuffle is never retained across refreshes (setup checkbox, activeSim, and resume)
@@ -517,6 +518,11 @@ console.log("PASS custom simulation single and multi-year filtering");
     clearActiveSimulation() {},
     getSelectedSimExams: () => new Set(["2026"]),
     getSelectedSimSubjects: () => new Set(["ריאות"]),
+    isPracticeQuestion: (q) => q.exam === "תרגוליישן",
+    simSourceFilter: "all",
+    renderSimTopicChips() {},
+    loadSimContinuousPref: () => false,
+    selectSimTypeRadio() {},
   });
 
   for (const fn of [
@@ -683,12 +689,11 @@ console.log("PASS custom simulation single and multi-year filtering");
   const examData = dataCtx.window.EXAM_DATA;
   const exam2020 = examData.exams.find((e) => e.name === "2020");
   assert.ok(exam2020, "2020 exam exists in EXAM_DATA");
-  assert.equal(exam2020.expectedCount, 113);
+  assert.equal(exam2020.expectedCount, 85);
   const qs2020 = examData.questions.filter((q) => q.exam === "2020");
-  assert.equal(qs2020.length, 113);
-  assert.ok(qs2020.every((q) => q.aiAnswers === true), "All 2020 questions flagged aiAnswers");
-  assert.equal(qs2020.find((q) => q.num === 9).options.length, 4);
-  assert.deepEqual(Array.from(qs2020.find((q) => q.num === 88).correct), [2, 3]);
+  assert.equal(qs2020.length, 85);
+  assert.equal(qs2020.find((q) => q.num === 9).options.length, 5);
+  assert.deepEqual(Array.from(qs2020.find((q) => q.num === 9).correct), [0]);
 
   const fbNode = {
     innerHTML: "",

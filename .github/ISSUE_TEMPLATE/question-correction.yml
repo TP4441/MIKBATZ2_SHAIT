@@ -1,0 +1,47 @@
+name: תיקון שאלה
+description: דיווח על טעות בשאלה, במסיחים, במפתח התשובות או במקור
+title: "[תיקון שאלה] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        אל תכללו מידע אישי מזהה. אם אפשר, דווחו גם מתוך האתר בכפתור הבעיות של השאלה.
+  - type: input
+    id: question-id
+    attributes:
+      label: מזהה/מספר שאלה
+      description: כפי שמופיע באתר, כולל שנת מבחן אם ידועה
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: סוג הבעיה
+      options:
+        - נוסח שאלה
+        - מסיחים
+        - תשובה נכונה / מפתח תשובות
+        - ערעור / כל התשובות מתקבלות
+        - תמונה
+        - מקור / עמוד / קישור למבחן
+        - אחר
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: מה מופיע כיום
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: מה לדעתכם נכון, ועל סמך מה
+      description: מקור, עמוד, מפתח תשובות או חומר קורס
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: מקור (מבחן/עמוד/גרסת מפתח, אם ידוע)

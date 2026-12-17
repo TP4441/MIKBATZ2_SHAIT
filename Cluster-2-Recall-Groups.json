@@ -1,6 +1,6 @@
 {
   "cluster": 2,
-  "questionBankBlobSha": "8113e2e795eb879f8cbb5c48216d90ad818f5d50",
+  "questionBankBlobSha": "1c04a5a14717d6519b1f9d3a10c85d6fac76c86e",
   "recallGroupIdByQuestionId": {
     "2026_q023": "c2-recall-001",
     "2026_q067": "c2-recall-002",

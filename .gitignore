@@ -19,6 +19,8 @@ community_problem_flags.json
 question_overrides.json
 notebook_map.json
 worker/.dev.vars
+.dev.vars
+.wrangler/
 worker/.wrangler/
 worker/node_modules/
 __pycache__/

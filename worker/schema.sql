@@ -1,4 +1,4 @@
--- Cloudflare D1 (SQLite) schema for Mikbatz 1 Exam Practice App
+-- Cloudflare D1 (SQLite) schema for Mikbatz 2 Exam Practice App
 
 CREATE TABLE IF NOT EXISTS identities (
   user_id TEXT PRIMARY KEY,
