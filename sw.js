@@ -16,7 +16,7 @@ const PRECACHE_URLS = [
   "./",
   "index.html",
   "manifest.webmanifest",
-  "styles.css?v=ee3c45942d",
+  "styles.css?v=a029efb1b0",
   "questions_data.js?v=2c4f554d1a",
   "dialog-controls.js?v=e2abac9811",
   "recall-groups.js?v=2a5c123c47",
