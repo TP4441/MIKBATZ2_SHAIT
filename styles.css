@@ -9135,11 +9135,15 @@ body.topbar-hidden .lecturer-ticker {
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 0.18s ease;
+  transition: transform 0.2s cubic-bezier(0.22, 1.2, 0.36, 1);
 }
 
 .medgemma-fab:hover {
-  transform: translateY(-3px);
+  transform: translateY(-4px);
+}
+
+.medgemma-fab:active {
+  transform: translateY(1px) scale(0.98);
 }
 
 .medgemma-fab:focus-visible {
@@ -9155,136 +9159,400 @@ body.topbar-hidden .lecturer-ticker {
   justify-content: center;
   width: 84px;
   height: 84px;
+  isolation: isolate;
 }
 
-.mg-cat-sprite,
-.mg-header-sprite {
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  display: block;
+/* Ambient Aura behind the cat */
+.mg-cat-stage::before {
+  content: "";
+  position: absolute;
+  inset: 6px 4px 10px;
+  border-radius: 50%;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 52%, var(--primary-soft) 0%, rgba(14, 116, 144, 0) 72%);
+  opacity: 0.72;
+  transform: scale(0.96);
+  transition: opacity 0.32s ease, transform 0.32s ease, background 0.32s ease;
+}
+
+[data-theme="dark"] .mg-cat-stage::before {
+  background: radial-gradient(circle at 50% 52%, rgba(94, 234, 212, 0.14) 0%, rgba(94, 234, 212, 0) 72%);
+  opacity: 0.85;
+}
+
+/* Ground Contact Shadow */
+.mg-cat-stage::after {
+  content: "";
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 52px;
+  height: 11px;
+  border-radius: 50%;
+  z-index: 0;
+  pointer-events: none;
+  transform: translateX(-50%) scaleX(1);
+  background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.26) 0%, rgba(15, 23, 42, 0.08) 54%, rgba(15, 23, 42, 0) 76%);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+[data-theme="dark"] .mg-cat-stage::after {
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0.18) 56%, rgba(0, 0, 0, 0) 78%);
 }
 
 .mg-cat-sprite {
+  position: relative;
+  z-index: 1;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
   width: 84px;
   height: 84px;
-  filter: drop-shadow(0 5px 8px rgba(15, 23, 42, 0.22));
+  filter: drop-shadow(0 2px 2px rgba(15, 23, 42, 0.16));
   transform-origin: center bottom;
   will-change: transform;
+  transition: filter 0.3s ease;
 }
 
 [data-theme="dark"] .mg-cat-sprite {
-  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.55));
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.42));
 }
 
-.mg-mood-fx {
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  font-size: 0.85rem;
-  line-height: 1;
-  pointer-events: none;
-  opacity: 0;
-  transform: translateY(2px);
-  transition: opacity 0.2s ease, transform 0.2s ease;
-}
-
-.medgemma-fab[data-mood="thinking"] .mg-mood-fx,
-.medgemma-fab[data-mood="happy"] .mg-mood-fx,
-.medgemma-fab[data-mood="sleeping"] .mg-mood-fx,
-.medgemma-fab[data-mood="sad"] .mg-mood-fx,
-.medgemma-fab[data-mood="confused"] .mg-mood-fx {
+.medgemma-fab:hover .mg-cat-stage::before {
   opacity: 1;
-  transform: translateY(0);
-  animation: mgFxFloat 2s ease-in-out infinite;
+  transform: scale(1.08);
 }
 
-.medgemma-fab[data-mood="idle"] .mg-cat-sprite {
-  animation: mgCatBreathe 3.2s ease-in-out infinite;
+.medgemma-fab:active .mg-cat-sprite {
+  animation: none !important;
+  transform: scale(1.1, 0.86) translateY(3px);
 }
 
-.medgemma-fab[data-mood="thinking"] .mg-cat-sprite {
-  animation: mgCatThink 1.8s ease-in-out infinite;
+.medgemma-fab:active .mg-cat-stage::after {
+  animation: none !important;
+  transform: translateX(-50%) scaleX(1.18);
+  opacity: 1;
 }
 
-.medgemma-fab[data-mood="talking"] .mg-cat-sprite {
-  animation: mgCatTalk 0.42s ease-in-out infinite;
+/* Mood-specific Aura */
+.medgemma-fab[data-mood="happy"] .mg-cat-stage::before {
+  background: radial-gradient(circle at 50% 48%, rgba(245, 158, 11, 0.28) 0%, rgba(16, 185, 129, 0.14) 45%, rgba(16, 185, 129, 0) 74%);
+  opacity: 1;
+  animation: mgAuraHappy 0.78s ease-in-out infinite;
 }
 
-.medgemma-fab[data-mood="happy"] .mg-cat-sprite {
-  animation: mgCatBounce 0.6s cubic-bezier(0.22, 1.25, 0.36, 1) infinite;
+[data-theme="dark"] .medgemma-fab[data-mood="happy"] .mg-cat-stage::before {
+  background: radial-gradient(circle at 50% 48%, rgba(251, 191, 36, 0.30) 0%, rgba(52, 211, 153, 0.16) 45%, rgba(52, 211, 153, 0) 74%);
+}
+
+.medgemma-fab[data-mood="thinking"] .mg-cat-stage::before,
+.medgemma-fab[data-mood="talking"] .mg-cat-stage::before {
+  opacity: 0.94;
+  animation: mgAuraPulse 2s ease-in-out infinite;
+}
+
+.medgemma-fab[data-mood="sleeping"] .mg-cat-stage::before {
+  opacity: 0.06;
 }
 
 .medgemma-fab[data-mood="sleeping"] .mg-cat-sprite {
-  animation: mgCatSleep 4.5s ease-in-out infinite;
+  filter: saturate(0.84) brightness(0.92) drop-shadow(0 1px 2px rgba(15, 23, 42, 0.14));
+}
+
+[data-theme="dark"] .medgemma-fab[data-mood="sleeping"] .mg-cat-sprite {
+  filter: saturate(0.82) brightness(0.86) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.36));
+}
+
+.medgemma-fab[data-mood="sad"] .mg-cat-stage::before {
+  background: radial-gradient(circle at 50% 54%, rgba(100, 116, 139, 0.22) 0%, rgba(100, 116, 139, 0) 72%);
+  opacity: 0.7;
+}
+
+.medgemma-fab[data-mood="confused"] .mg-cat-stage::before {
+  background: radial-gradient(circle at 50% 50%, rgba(217, 119, 6, 0.18) 0%, rgba(217, 119, 6, 0) 72%);
+  opacity: 0.85;
+}
+
+/* Pixel-Art SVG Mood FX */
+.mg-mood-fx {
+  display: none;
+}
+
+.mg-fx-svg-layer {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 26px;
+  height: 26px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.mg-fx-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  shape-rendering: crispEdges;
+  display: none;
+  overflow: visible;
+}
+
+.medgemma-fab[data-mood="thinking"] .mg-fx-thinking { display: block; }
+.medgemma-fab[data-mood="sleeping"] .mg-fx-sleeping { display: block; }
+.medgemma-fab[data-mood="sad"] .mg-fx-sad { display: block; }
+.medgemma-fab[data-mood="confused"] .mg-fx-confused { display: block; }
+
+.mg-fx-dot {
+  animation: mgDotHop 1.2s steps(2, end) infinite;
+}
+.mg-fx-dot-2 { animation-delay: 0.2s; }
+.mg-fx-dot-3 { animation-delay: 0.4s; }
+
+@keyframes mgDotHop {
+  0%, 100% { transform: translateY(0); opacity: 0.55; }
+  50% { transform: translateY(-2px); opacity: 1; }
+}
+
+.mg-fx-z {
+  opacity: 0;
+  animation: mgZzzFloat 2.4s ease-in-out infinite;
+}
+.mg-fx-z-2 { animation-delay: 0.8s; }
+.mg-fx-z-3 { animation-delay: 1.6s; }
+
+@keyframes mgZzzFloat {
+  0% { opacity: 0; transform: translate(0, 4px) scale(0.8); }
+  28% { opacity: 0.95; }
+  85% { opacity: 0.7; }
+  100% { opacity: 0; transform: translate(4px, -10px) scale(1.05); }
+}
+
+.mg-fx-drop {
+  animation: mgDropFall 1.8s ease-in infinite;
+}
+@keyframes mgDropFall {
+  0% { opacity: 0; transform: translateY(-3px); }
+  25% { opacity: 0.95; transform: translateY(0); }
+  85% { opacity: 0.8; transform: translateY(6px); }
+  100% { opacity: 0; transform: translateY(9px); }
+}
+
+.mg-fx-qmark {
+  transform-origin: center bottom;
+  animation: mgQPop 1.4s ease-in-out infinite;
+}
+@keyframes mgQPop {
+  0%, 100% { transform: translateY(0) rotate(-4deg); }
+  50% { transform: translateY(-4px) rotate(4deg); }
+}
+
+/* Expressive Squash & Stretch Mood Keyframes */
+.medgemma-fab[data-mood="idle"] .mg-cat-sprite {
+  animation: mgCatBreathe 2.8s ease-in-out infinite;
+}
+.medgemma-fab[data-mood="idle"] .mg-cat-stage::after {
+  animation: mgShadowBreathe 2.8s ease-in-out infinite;
+}
+
+.medgemma-fab[data-mood="thinking"] .mg-cat-sprite {
+  animation: mgCatThink 2.2s ease-in-out infinite;
+}
+.medgemma-fab[data-mood="thinking"] .mg-cat-stage::after {
+  animation: mgShadowThink 2.2s ease-in-out infinite;
+}
+
+.medgemma-fab[data-mood="talking"] .mg-cat-sprite {
+  animation: mgCatTalk 0.38s ease-in-out infinite;
+}
+.medgemma-fab[data-mood="talking"] .mg-cat-stage::after {
+  animation: mgShadowTalk 0.38s ease-in-out infinite;
+}
+
+.medgemma-fab[data-mood="happy"] .mg-cat-sprite {
+  animation: mgCatBounce 0.78s cubic-bezier(0.22, 1.25, 0.36, 1) infinite;
+}
+.medgemma-fab[data-mood="happy"] .mg-cat-stage::after {
+  animation: mgShadowHappy 0.78s cubic-bezier(0.22, 1.25, 0.36, 1) infinite;
+}
+
+.medgemma-fab[data-mood="sleeping"] .mg-cat-sprite {
+  animation: mgCatSleep 4.2s ease-in-out infinite;
+}
+.medgemma-fab[data-mood="sleeping"] .mg-cat-stage::after {
+  animation: mgShadowSleep 4.2s ease-in-out infinite;
 }
 
 .medgemma-fab[data-mood="sad"] .mg-cat-sprite {
-  animation: mgCatSad 2.2s ease-in-out infinite;
+  animation: mgCatSad 2.8s ease-in-out infinite;
+}
+.medgemma-fab[data-mood="sad"] .mg-cat-stage::after {
+  animation: mgShadowSad 2.8s ease-in-out infinite;
 }
 
 .medgemma-fab[data-mood="confused"] .mg-cat-sprite {
-  animation: mgCatConfused 1.6s ease-in-out infinite;
+  animation: mgCatConfused 1.65s ease-in-out infinite;
+}
+.medgemma-fab[data-mood="confused"] .mg-cat-stage::after {
+  animation: mgShadowThink 1.65s ease-in-out infinite;
+}
+
+/* One-shot data-react Animations */
+.medgemma-fab[data-react="mood-pop"] .mg-cat-sprite {
+  animation: mgReactMoodPop 0.26s cubic-bezier(0.22, 1.35, 0.36, 1) 1 !important;
+}
+.medgemma-fab[data-react="poke"] .mg-cat-sprite {
+  animation: mgReactPoke 0.56s cubic-bezier(0.22, 1.3, 0.36, 1) 1 !important;
+}
+.medgemma-fab[data-react="poke"] .mg-cat-stage::after {
+  animation: mgShadowPoke 0.56s ease-out 1 !important;
+}
+.medgemma-fab[data-react="stretch"] .mg-cat-sprite {
+  animation: mgReactStretch 0.78s cubic-bezier(0.22, 1.15, 0.36, 1) 1 !important;
+}
+.medgemma-fab[data-react="tilt"] .mg-cat-sprite {
+  animation: mgReactTilt 0.96s ease-in-out 1 !important;
+}
+.medgemma-fab[data-react="peek"] .mg-cat-sprite {
+  animation: mgReactPeek 0.86s cubic-bezier(0.22, 1.2, 0.36, 1) 1 !important;
 }
 
 @keyframes mgCatBreathe {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-2px); }
+  0%, 100% { transform: scale(1.03, 0.96) translateY(0); }
+  50% { transform: scale(0.96, 1.05) translateY(-4px); }
 }
 
 @keyframes mgCatThink {
-  0%, 100% { transform: rotate(-2deg) translateY(0); }
-  50% { transform: rotate(2deg) translateY(-2px); }
+  0%, 100% { transform: rotate(-6deg) scale(1.01, 0.99) translateY(0); }
+  28% { transform: rotate(-6.5deg) scale(0.98, 1.02) translateY(-2.5px); }
+  52% { transform: rotate(6deg) scale(1.02, 0.98) translateY(-3.5px); }
+  78% { transform: rotate(6.5deg) scale(0.99, 1.01) translateY(-2px); }
 }
 
 @keyframes mgCatTalk {
-  0%, 100% { transform: scaleY(1) translateY(0); }
-  50% { transform: scaleY(1.04) translateY(-2px); }
+  0%, 100% { transform: scale(1.05, 0.94) translateY(0); }
+  50% { transform: scale(0.95, 1.08) translateY(-6px); }
 }
 
 @keyframes mgCatBounce {
-  0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-7px) scale(1.04); }
+  0%, 100% { transform: scale(1.14, 0.86) translateY(2px); }
+  20% { transform: scale(0.92, 1.12) translateY(-12px); }
+  42% { transform: scale(0.97, 1.04) translateY(-14px); }
+  74% { transform: scale(1.06, 0.93) translateY(0); }
 }
 
 @keyframes mgCatSleep {
-  0%, 100% { transform: scaleY(1) translateY(0); }
-  50% { transform: scaleY(0.97) translateY(1px); }
+  0%, 100% { transform: scale(1.06, 0.92) translateY(2px); }
+  50% { transform: scale(0.98, 1.03) translateY(-1px); }
 }
 
 @keyframes mgCatSad {
-  0%, 100% { transform: translateY(1px) scaleY(0.98); }
-  50% { transform: translateY(3px) scaleY(0.95); }
+  0%, 100% { transform: scale(1.04, 0.94) translateY(2px) rotate(-1.5deg); }
+  50% { transform: scale(1.06, 0.91) translateY(5px) rotate(1deg); }
 }
 
 @keyframes mgCatConfused {
-  0%, 100% { transform: rotate(-4deg) translateY(0); }
-  50% { transform: rotate(4deg) translateY(-2px); }
+  0%, 100% { transform: rotate(-8.5deg) translateY(0); }
+  26% { transform: rotate(-9.5deg) translateY(-3px); }
+  55% { transform: rotate(8.5deg) translateY(-4px); }
+  78% { transform: rotate(6deg) translateY(-1px); }
 }
 
-@keyframes mgFxFloat {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-4px); }
+@keyframes mgShadowBreathe {
+  0%, 100% { transform: translateX(-50%) scaleX(1.06); opacity: 0.95; }
+  50% { transform: translateX(-50%) scaleX(0.86); opacity: 0.65; }
+}
+@keyframes mgShadowThink {
+  0%, 100% { transform: translateX(-50%) scaleX(1); opacity: 0.88; }
+  50% { transform: translateX(-50%) scaleX(0.86); opacity: 0.62; }
+}
+@keyframes mgShadowTalk {
+  0%, 100% { transform: translateX(-50%) scaleX(1.08); opacity: 0.96; }
+  50% { transform: translateX(-50%) scaleX(0.8); opacity: 0.56; }
+}
+@keyframes mgShadowHappy {
+  0%, 100% { transform: translateX(-50%) scaleX(1.16); opacity: 1; }
+  38% { transform: translateX(-50%) scaleX(0.62); opacity: 0.36; }
+  74% { transform: translateX(-50%) scaleX(1.06); opacity: 0.9; }
+}
+@keyframes mgShadowSleep {
+  0%, 100% { transform: translateX(-50%) scaleX(1.14); opacity: 0.98; }
+  50% { transform: translateX(-50%) scaleX(0.98); opacity: 0.78; }
+}
+@keyframes mgShadowSad {
+  0%, 100% { transform: translateX(-50%) scaleX(1.06); opacity: 0.88; }
+  50% { transform: translateX(-50%) scaleX(1.14); opacity: 0.98; }
+}
+
+@keyframes mgAuraPulse {
+  0%, 100% { transform: scale(0.92); opacity: 0.65; }
+  50% { transform: scale(1.1); opacity: 1; }
+}
+@keyframes mgAuraHappy {
+  0%, 100% { transform: scale(0.92); opacity: 0.68; }
+  42% { transform: scale(1.18); opacity: 1; }
+}
+
+@keyframes mgReactMoodPop {
+  0% { transform: scale(0.84, 0.86) translateY(3px); }
+  55% { transform: scale(1.1, 1.12) translateY(-6px); }
+  100% { transform: scale(1, 1) translateY(0); }
+}
+@keyframes mgReactPoke {
+  0% { transform: scale(1.22, 0.74) translateY(5px); }
+  30% { transform: scale(0.88, 1.16) translateY(-18px) rotate(8deg); }
+  58% { transform: scale(1.08, 0.92) translateY(2px) rotate(-5deg); }
+  80% { transform: scale(0.97, 1.03) translateY(-4px) rotate(3deg); }
+  100% { transform: scale(1, 1) translateY(0) rotate(0deg); }
+}
+@keyframes mgShadowPoke {
+  0% { transform: translateX(-50%) scaleX(1.28); opacity: 1; }
+  30% { transform: translateX(-50%) scaleX(0.52); opacity: 0.3; }
+  58% { transform: translateX(-50%) scaleX(1.12); opacity: 0.95; }
+  100% { transform: translateX(-50%) scaleX(1); opacity: 0.9; }
+}
+@keyframes mgReactStretch {
+  0% { transform: scale(1.12, 0.84) translateY(3px); }
+  36% { transform: scale(0.86, 1.22) translateY(-10px); }
+  70% { transform: scale(1.06, 0.94) translateY(0); }
+  100% { transform: scale(1, 1) translateY(0); }
+}
+@keyframes mgReactTilt {
+  0% { transform: rotate(0deg) translate(0, 0); }
+  22% { transform: rotate(15deg) translate(3px, -4px); }
+  48% { transform: rotate(13deg) translate(2px, -3px); }
+  72% { transform: rotate(-10deg) translate(-2px, -3px); }
+  100% { transform: rotate(0deg) translate(0, 0); }
+}
+@keyframes mgReactPeek {
+  0% { transform: translateY(0) scale(1, 1); }
+  18% { transform: translateY(6px) scale(1.08, 0.88); }
+  42% { transform: translateY(-16px) scale(0.92, 1.1) rotate(-8deg); }
+  68% { transform: translateY(-14px) scale(0.96, 1.05) rotate(6deg); }
+  100% { transform: translateY(0) scale(1, 1) rotate(0deg); }
 }
 
 .mg-mini-bubble {
   position: absolute;
-  bottom: calc(100% + 6px);
-  left: 4px;
-  padding: 6px 11px;
+  bottom: calc(100% + 8px);
+  left: 2px;
+  padding: 7px 12px;
   border-radius: 12px;
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow-elevated);
-  font-size: 0.78rem;
+  font-size: 0.79rem;
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.35;
   white-space: nowrap;
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
-  animation: mgMiniPop 0.22s cubic-bezier(0.22, 1.15, 0.36, 1);
+  transform-origin: 28px calc(100% + 8px);
+  animation: mgMiniPop 0.24s cubic-bezier(0.22, 1.25, 0.36, 1);
 }
 
 .mg-mini-bubble::before {
@@ -10181,6 +10449,16 @@ body.topbar-hidden .lecturer-ticker {
     width: 64px;
     height: 64px;
   }
+  .mg-cat-stage::after {
+    width: 40px;
+    height: 9px;
+  }
+  .mg-fx-svg-layer {
+    width: 22px;
+    height: 22px;
+    top: -5px;
+    right: -5px;
+  }
   .mg-status-dot {
     top: 14px;
     left: 2px;
@@ -10221,8 +10499,14 @@ body.topbar-hidden .lecturer-ticker {
 
 @media (prefers-reduced-motion: reduce) {
   .medgemma-fab,
+  .medgemma-fab .mg-cat-stage::before,
+  .medgemma-fab .mg-cat-stage::after,
   .medgemma-fab .mg-cat-sprite,
   .medgemma-fab .mg-mood-fx,
+  .mg-fx-dot,
+  .mg-fx-z,
+  .mg-fx-drop,
+  .mg-fx-qmark,
   .medgemma-drawer,
   .mg-mini-bubble,
   .mg-status-dot.is-checking {

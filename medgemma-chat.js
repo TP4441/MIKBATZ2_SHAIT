@@ -402,6 +402,11 @@
   let miniBubbleTimer = null;
   let lastActivityAt = Date.now();
   let inactivityTimer = null;
+  let lastRenderedMood = "idle";
+  let reactTimer = null;
+  let skipNextMoodPop = false;
+  let idleMicroTimer = null;
+  let correctStreak = 0;
   let nlmLoginPollTimer = null;
   let spritesPreloaded = false;
   let activeAbortController = null;
@@ -1329,6 +1334,48 @@
     if (render) renderMascotUI();
   }
 
+  function isReducedMotion() {
+    try {
+      return typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+    } catch {
+      return false;
+    }
+  }
+
+  function triggerMascotReact(name, durationMs = 600) {
+    const fab = el("medgemmaFab");
+    if (!fab || isReducedMotion()) return;
+    if (reactTimer) {
+      clearTimeout(reactTimer);
+      reactTimer = null;
+    }
+    fab.removeAttribute("data-react");
+    void fab.offsetWidth; // clean CSS animation restart
+    fab.dataset.react = name;
+    reactTimer = setTimeout(() => {
+      fab.removeAttribute("data-react");
+      reactTimer = null;
+    }, durationMs);
+  }
+
+  function scheduleIdleMicroReact() {
+    if (idleMicroTimer) {
+      clearTimeout(idleMicroTimer);
+      idleMicroTimer = null;
+    }
+    if (typeof document === "undefined" || isReducedMotion()) return;
+    const delayMs = 10000 + Math.floor(Math.random() * 8000); // 10–18s
+    idleMicroTimer = setTimeout(() => {
+      const fab = el("medgemmaFab");
+      const currentMood = fab?.dataset?.mood || "idle";
+      if (!document.hidden && !drawerOpen && currentMood === "idle" && !isReducedMotion()) {
+        const pick = Math.random() < 0.5 ? "tilt" : "peek";
+        triggerMascotReact(pick, pick === "tilt" ? 1150 : 950);
+      }
+      scheduleIdleMicroReact();
+    }, delayMs);
+  }
+
   function renderMascotUI() {
     const isIdleSleep = !isStreaming && Date.now() - lastActivityAt >= INACTIVITY_SLEEP_MS;
     const mood = resolveMascotMood({
@@ -1342,7 +1389,17 @@
 
     const fab = el("medgemmaFab");
     if (fab && fab.dataset.mood !== mood) {
+      const prevMood = lastRenderedMood;
+      lastRenderedMood = mood;
       fab.dataset.mood = mood;
+      if (skipNextMoodPop) {
+        skipNextMoodPop = false;
+      } else if (prevMood === "sleeping" && mood === "idle") {
+        triggerMascotReact("stretch", 820);
+        if (!drawerOpen) showMiniBubble("בוקר טוב! חזרנו לעבוד 🐾", 2400);
+      } else {
+        triggerMascotReact("mood-pop", 280);
+      }
     }
 
     const catImg = el("medgemmaCatSprite");
@@ -1350,24 +1407,10 @@
       catImg.setAttribute("src", spriteSrc);
     }
 
-    const headerImg = el("medgemmaHeaderSprite");
-    if (headerImg && headerImg.getAttribute("src") !== spriteSrc) {
-      headerImg.setAttribute("src", spriteSrc);
-    }
-
+    // Pixel-art SVGs drive mood FX via CSS; clear any legacy emoji text
     const fxEl = el("medgemmaMoodFx");
-    if (fxEl) {
-      const fxMap = {
-        thinking: "💭",
-        happy: "✨",
-        sleeping: "Zzz",
-        sad: "💧",
-        confused: "❓",
-      };
-      const nextFx = fxMap[mood] || "";
-      if (fxEl.textContent !== nextFx) {
-        fxEl.textContent = nextFx;
-      }
+    if (fxEl && fxEl.textContent !== "") {
+      fxEl.textContent = "";
     }
   }
 
@@ -2988,8 +3031,21 @@
         Number.isInteger(currentCtx.question?.answer);
       if (hasIndices) {
         if (currentCtx.selectedIndex === currentCtx.question.answer) {
-          setTransientMood("happy", 2500, !drawerOpen ? "כל הכבוד! 🩺✨" : "");
+          correctStreak += 1;
+          const streakMsg =
+            correctStreak === 10
+              ? 'רצף של 10! ד"ר חתול גאה בך! 🏆'
+              : correctStreak === 5
+                ? "רצף של 5! מכונה רפואית! 🩺✨"
+                : correctStreak === 3
+                  ? "רצף של 3! יפה מאוד! 🐾"
+                  : "כל הכבוד! 🩺✨";
+          const isMilestone = correctStreak === 3 || correctStreak === 5 || correctStreak === 10;
+          if (isMilestone) skipNextMoodPop = true;
+          setTransientMood("happy", isMilestone ? 3200 : 2500, !drawerOpen ? streakMsg : "");
+          if (isMilestone) triggerMascotReact("poke", 620);
         } else {
+          correctStreak = 0;
           setTransientMood("sad", 2800, !drawerOpen ? "אוי, לא נורא! רוצה הסבר?" : "");
         }
       }
@@ -3022,8 +3078,16 @@
         showMiniBubble("Zzz... Ollama כבוי", 2500);
         return;
       }
-      setTransientMood("happy", 2500, "מיאו! בהצלחה במבחן 🐾");
+      skipNextMoodPop = true;
+      setTransientMood("happy", 1800, "מיאו! בהצלחה במבחן 🐾");
+      triggerMascotReact("poke", 620);
     });
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) scheduleIdleMicroReact();
+      });
+    }
+    scheduleIdleMicroReact();
     el("medgemmaCloseBtn")?.addEventListener("click", () => close());
     el("medgemmaStopBtn")?.addEventListener("click", () => stopStreaming());
     el("medgemmaSendBtn")?.addEventListener("click", () => sendMessage());

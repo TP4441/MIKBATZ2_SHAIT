@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=9e3103b95d" />
+  <link rel="stylesheet" href="styles.css?v=ab7e7381a4" />
 </head>
 <body>
   <header class="topbar">
@@ -2361,6 +2361,61 @@
     <span class="mg-cat-stage" aria-hidden="true">
       <img class="mg-cat-sprite" id="medgemmaCatSprite" src="assets/dr-gemma/idle.png" alt="" width="84" height="84" decoding="async" />
       <span class="mg-mood-fx" id="medgemmaMoodFx" aria-hidden="true"></span>
+      <span class="mg-fx-svg-layer" aria-hidden="true">
+        <svg class="mg-fx-svg mg-fx-thinking" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="2" y="3" width="12" height="7" fill="var(--surface)" />
+          <rect x="3" y="2" width="10" height="1" fill="var(--border-strong)" />
+          <rect x="3" y="10" width="10" height="1" fill="var(--border-strong)" />
+          <rect x="1" y="4" width="1" height="5" fill="var(--border-strong)" />
+          <rect x="14" y="4" width="1" height="5" fill="var(--border-strong)" />
+          <rect x="3" y="11" width="2" height="2" fill="var(--surface)" />
+          <rect x="2" y="11" width="1" height="2" fill="var(--border-strong)" />
+          <rect x="4" y="12" width="1" height="1" fill="var(--border-strong)" />
+          <rect class="mg-fx-dot mg-fx-dot-1" x="4" y="6" width="2" height="2" fill="var(--primary)" />
+          <rect class="mg-fx-dot mg-fx-dot-2" x="7" y="6" width="2" height="2" fill="var(--primary)" />
+          <rect class="mg-fx-dot mg-fx-dot-3" x="10" y="6" width="2" height="2" fill="var(--primary)" />
+        </svg>
+        <svg class="mg-fx-svg mg-fx-sleeping" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <g class="mg-fx-z mg-fx-z-1" fill="var(--text-muted)">
+            <rect x="2" y="9" width="4" height="1" />
+            <rect x="4" y="10" width="1" height="1" />
+            <rect x="3" y="11" width="1" height="1" />
+            <rect x="2" y="12" width="4" height="1" />
+          </g>
+          <g class="mg-fx-z mg-fx-z-2" fill="var(--primary-ink)">
+            <rect x="6" y="5" width="4" height="1" />
+            <rect x="8" y="6" width="1" height="1" />
+            <rect x="7" y="7" width="1" height="1" />
+            <rect x="6" y="8" width="4" height="1" />
+          </g>
+          <g class="mg-fx-z mg-fx-z-3" fill="var(--primary)">
+            <rect x="9" y="1" width="5" height="1" />
+            <rect x="12" y="2" width="1" height="1" />
+            <rect x="11" y="3" width="1" height="1" />
+            <rect x="10" y="4" width="1" height="1" />
+            <rect x="9" y="5" width="5" height="1" />
+          </g>
+        </svg>
+        <svg class="mg-fx-svg mg-fx-sad" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <g class="mg-fx-drop">
+            <rect x="7" y="2" width="2" height="2" fill="#0ea5e9" />
+            <rect x="6" y="4" width="4" height="2" fill="#0284c7" />
+            <rect x="5" y="6" width="6" height="3" fill="#0284c7" />
+            <rect x="6" y="9" width="4" height="1" fill="#0369a1" />
+            <rect x="6" y="5" width="1" height="2" fill="#bae6fd" />
+          </g>
+        </svg>
+        <svg class="mg-fx-svg mg-fx-confused" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <g class="mg-fx-qmark" fill="#d97706">
+            <rect x="5" y="2" width="5" height="2" />
+            <rect x="4" y="4" width="2" height="2" />
+            <rect x="9" y="4" width="2" height="2" />
+            <rect x="8" y="6" width="2" height="2" />
+            <rect x="7" y="8" width="2" height="2" />
+            <rect x="7" y="12" width="2" height="2" />
+          </g>
+        </svg>
+      </span>
       <span class="mg-status-dot is-unknown" id="medgemmaFabDot" aria-hidden="true"></span>
     </span>
   </button>
@@ -2524,7 +2579,7 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script defer src="asset-versions.js?v=0384714d46"></script>
+  <script defer src="asset-versions.js?v=52246c05e0"></script>
   <script defer src="questions_data.js?v=2c4f554d1a"></script>
   <script defer src="dialog-controls.js?v=e2abac9811"></script>
   <script defer src="recall-groups.js?v=2a5c123c47"></script>
