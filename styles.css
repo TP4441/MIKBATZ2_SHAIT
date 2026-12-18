@@ -10436,43 +10436,7 @@ body.focus-study .q-nav-footer {
   .session-dot { animation: none; }
 }
 
-/* UX ideas: confidence, calibration, palette, summary */
-.confidence-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: 10px 0 4px;
-  font-size: 0.85rem;
-  color: var(--text-muted);
-}
-.confidence-btn {
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text);
-  border-radius: 999px;
-  padding: 6px 12px;
-  min-height: 36px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
-}
-.confidence-btn:hover { background: var(--surface-hover); }
-.confidence-btn.active {
-  background: var(--primary-soft);
-  border-color: var(--primary);
-  color: var(--primary);
-  font-weight: 800;
-  transform: scale(1.04);
-}
-.calibration-card { margin: 14px 0; }
-.calibration-row {
-  display: flex;
-  justify-content: space-between;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--border);
-}
-.calibration-danger { color: var(--danger-ink); font-weight: 700; }
+/* UX ideas: palette, summary */
 .palette-overlay {
   position: fixed;
   inset: 0;
@@ -10533,11 +10497,9 @@ body.focus-study .q-nav-footer {
 .summary-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 @media (max-width: 560px) {
   .summary-grid { grid-template-columns: 1fr 1fr; }
-  .confidence-btn { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .palette-box { animation: none; }
-  .confidence-btn { transition: none; }
 }
 
 /* ============================================================
@@ -10571,7 +10533,7 @@ html { scrollbar-color: var(--border-strong) transparent; }
 }
 .btn-primary:hover { filter: brightness(1.07); transform: translateY(-1px); }
 .btn-primary:active, .btn-secondary:active, .chip:active,
-.confidence-btn:active, .flag-btn:active { transform: scale(0.97); }
+.flag-btn:active { transform: scale(0.97); }
 .btn-secondary { transition: transform 0.12s ease, background-color 0.15s ease; }
 .chip { transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease; }
 .chip.active {
@@ -10672,7 +10634,7 @@ html { scrollbar-color: var(--border-strong) transparent; }
    ============================================================ */
 /* Action buttons & pills: icon and label on the same optical center line */
 .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .btn-success, .icon-btn,
-.chip, .tab-btn, .flag-btn, .confidence-btn,
+.chip, .tab-btn, .flag-btn,
 .identity-pill-static, .online-pill, .sync-pill, .q-badge {
   display: inline-flex;
   align-items: center;
@@ -10703,8 +10665,6 @@ button .ui-ico, .tab-btn .ui-ico { flex-shrink: 0; display: block; }
 .flag-btn { min-height: 32px; min-width: 34px; }
 .q-progress-strip { align-items: center; }
 .session-hud, .session-dots { align-items: center; }
-.confidence-row { align-items: center; }
-.confidence-btn { min-height: 34px; }
 
 /* Options: letter chip aligned to first text line, text block flush */
 .option-btn { align-items: flex-start; justify-content: flex-start; }
@@ -10733,9 +10693,8 @@ button .ui-ico, .tab-btn .ui-ico { flex-shrink: 0; display: block; }
 .notes-toggle-right { display: inline-flex; align-items: center; gap: 8px; }
 .q-feedback, .q-explanation-box { line-height: 1.6; }
 
-/* Analytics / summary / calibration: rows flush, numbers tabular */
+/* Analytics / summary: rows flush, numbers tabular */
 .kpi-card { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 76px; }
-.calibration-row { align-items: center; min-height: 36px; }
 .summary-actions { align-items: center; }
 .summary-actions button { min-height: 40px; }
 .prog-item-head, .prog-subtopic-row { align-items: center; }
@@ -10760,7 +10719,7 @@ table th, table td { vertical-align: middle; }
   .tab-btn { min-height: 40px; }
 }
 @media (pointer: coarse) {
-  .flag-btn, .confidence-btn, .chip { min-height: 40px; }
+  .flag-btn, .chip { min-height: 40px; }
   .btn-primary, .btn-secondary, .btn-ghost { min-height: 44px; }
   .btn-sm { min-height: 40px; }
 }
@@ -10801,9 +10760,6 @@ table th, table td { vertical-align: middle; }
   .q-flags-wrap { display: flex; justify-content: flex-start; }
   .q-flags { flex-wrap: wrap; }
   .flag-btn { min-width: 40px; min-height: 40px; }
-  /* Confidence: three equal choices */
-  .confidence-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .confidence-btn { width: 100%; min-height: 42px; font-size: 0.84rem; }
   /* Nav footer: prev/next on top, secondary actions full row below */
   .q-nav-footer {
     grid-template-columns: 1fr 1fr;

@@ -447,8 +447,6 @@
   let sessionCorrect = 0;
   const sessionResults = []; // last answers this session, for the session HUD dots
   const sessionBySubject = new Map(); // subject -> {answered, correct}
-  let pendingConfidence = null; // "sure" | "unsure" | "guess" for the current question
-  const CONFIDENCE_KEY = "med_exam_cluster2_confidence_v1";
   const FOCUS_MODE_KEY = "med_exam_cluster2_focus_mode_v1";
   let notesExpanded = false; // Always closed by default (strict manual spoiler toggle)
   let lastRenderedQId = null;
@@ -7173,7 +7171,6 @@
       ? `בסשן: ${sessionCorrect}/${sessionAnswered} (${Math.round((sessionCorrect / sessionAnswered) * 100)}%)`
       : "";
     updateSessionHud();
-    renderConfidenceRow(q);
 
     renderProblemBanner(el("qProblemBanner"), q);
 
@@ -7354,7 +7351,6 @@
       if (isCorrect) sessionCorrect += 1;
       sessionResults.push(Boolean(isCorrect));
       recordSessionSubject(q, isCorrect);
-      recordConfidence(q, isCorrect);
       recordDaily(isCorrect);
     }
 
@@ -7507,63 +7503,6 @@
     if (btn) btn.onclick = () => setFocusMode(!focusModeEnabled);
   }
 
-
-  // ---------- Confidence calibration ----------
-  function loadConfidence() {
-    try { return JSON.parse(localStorage.getItem(CONFIDENCE_KEY) || "{}") || {}; } catch { return {}; }
-  }
-  function recordConfidence(q, isCorrect) {
-    if (!pendingConfidence) return;
-    const all = loadConfidence();
-    all[q.id] = { level: pendingConfidence, correct: Boolean(isCorrect), ts: Date.now() };
-    try { localStorage.setItem(CONFIDENCE_KEY, JSON.stringify(all)); } catch {}
-    if (pendingConfidence === "sure" && !isCorrect) {
-      showToast("⚠️ היית בטוח וטעית — אלה השאלות הכי חשובות לחזרה");
-    }
-    pendingConfidence = null;
-  }
-  function renderConfidenceRow(q) {
-    pendingConfidence = null;
-    document.querySelectorAll(".confidence-btn").forEach((b) => {
-      b.classList.remove("active");
-      b.setAttribute("aria-pressed", "false");
-    });
-    const row = el("confidenceRow");
-    const alreadyAnswered = currentMode !== "drill" && Boolean(q && progress.attempts[q.id]);
-    if (row) row.classList.toggle("hidden", currentMode === "flashcard" || alreadyAnswered);
-  }
-  function initConfidenceRow() {
-    document.querySelectorAll(".confidence-btn").forEach((btn) => {
-      btn.onclick = () => {
-        const level = btn.dataset.confidence;
-        pendingConfidence = pendingConfidence === level ? null : level;
-        document.querySelectorAll(".confidence-btn").forEach((b) => {
-          const on = b.dataset.confidence === pendingConfidence;
-          b.classList.toggle("active", on);
-          b.setAttribute("aria-pressed", on ? "true" : "false");
-        });
-      };
-    });
-  }
-  function renderCalibrationCard() {
-    const card = el("calibrationCard");
-    if (!card) return;
-    const all = Object.values(loadConfidence());
-    if (all.length === 0) {
-      card.innerHTML = `<h2>🧭 כיול ביטחון</h2><p class="muted">סמן לפני כל תשובה אם אתה בטוח, מתלבט או מנחש — כאן תראה כמה הביטחון שלך מכויל.</p>`;
-      return;
-    }
-    const levels = [["sure", "💪 בטוח"], ["unsure", "🤔 מתלבט"], ["guess", "🎲 ניחשתי"]];
-    const rows = levels.map(([key, label]) => {
-      const items = all.filter((x) => x.level === key);
-      const ok = items.filter((x) => x.correct).length;
-      const pct = items.length ? Math.round((ok / items.length) * 100) : null;
-      return `<div class="calibration-row"><span>${label}</span><span class="tabular-text">${items.length ? `${ok}/${items.length} (${pct}%)` : "—"}</span></div>`;
-    }).join("");
-    const danger = all.filter((x) => x.level === "sure" && !x.correct).length;
-    card.innerHTML = `<h2>🧭 כיול ביטחון</h2>${rows}` +
-      (danger ? `<p class="calibration-danger">⚠️ ${danger} פעמים היית בטוח וטעית — שווה לחזור עליהן בתיקון טעויות.</p>` : "");
-  }
 
   // ---------- Smart next ----------
   function recordSessionSubject(q, isCorrect) {
@@ -10431,8 +10370,6 @@
       <div class="kpi-card"><div class="kpi-label">⭐ מועדפים לחזרה</div><div class="kpi-value">${starredCount}</div></div>
     `;
 
-    renderCalibrationCard();
-
     // By subject (with expandable sub-topics accordion when classified)
     const subjs = getUniqueSubjects();
     const subjHtml = subjs.map((s) => {
@@ -13094,7 +13031,6 @@
     };
     el("btnFlagStar").onclick = () => toggleFlag("star");
     initFocusMode();
-    initConfidenceRow();
     initSmartNext();
     initCommandPalette();
     initSessionSummary();
