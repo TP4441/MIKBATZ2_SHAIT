@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'" />
+  <title>התקנת תוסף ד״ר חתול (חינם) — מקבץ 2</title>
+  <link rel="icon" href="favicon.ico?v=20261130-cat-cutout" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png?v=20261130-cat-cutout" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/favicon-192x192.png?v=20261130-cat-cutout" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
+  <style>
+    :root {
+      --bg: #FAF9FC;
+      --surface: #FFFFFF;
+      --surface-2: #F4F0FA;
+      --border: #E2D9EE;
+      --border-strong: #C9B9DF;
+      --text: #2C2438;
+      --text-muted: #5F5470;
+      --primary: #6437A5;
+      --primary-hover: #532B8C;
+      --primary-soft: #EEE5F8;
+      --primary-ink: #5A2E9C;
+      --success: #15803D;
+      --success-soft: #DCFCE7;
+      --success-ink: #14532D;
+      --warning: #B45309;
+      --warning-soft: #FEF3C7;
+      --warning-ink: #92400E;
+      --chrome-bar: #EFEBF5;
+      --chrome-pill: #FFFFFF;
+      --shadow: 0 4px 18px rgba(48, 42, 56, 0.08);
+      --radius: 16px;
+      --radius-sm: 10px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #100B1B;
+      --surface: #191229;
+      --surface-2: #231A38;
+      --border: #3B2B5C;
+      --border-strong: #533E7E;
+      --text: #F5F3FF;
+      --text-muted: #B9ACD4;
+      --primary: #7C3AED;
+      --primary-hover: #6D28D9;
+      --primary-soft: rgba(139, 92, 246, 0.22);
+      --primary-ink: #D8C9FF;
+      --success: #22C55E;
+      --success-soft: rgba(34, 197, 94, 0.16);
+      --success-ink: #86EFAC;
+      --warning: #F59E0B;
+      --warning-soft: rgba(245, 158, 11, 0.18);
+      --warning-ink: #FDE68A;
+      --chrome-bar: #2B2044;
+      --chrome-pill: #140E22;
+      --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Heebo", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    .page-header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+    }
+
+    .header-inner {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 800;
+      font-size: 1rem;
+    }
+
+    .brand-link img {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--primary-soft);
+      padding: 3px;
+      object-fit: contain;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      text-decoration: none;
+      font-family: inherit;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-ghost:hover {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      color: var(--primary-ink);
+    }
+
+    .container {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 26px 24px;
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 20px;
+      align-items: center;
+    }
+
+    .hero-mascot {
+      width: 96px;
+      height: 96px;
+      border-radius: 24px;
+      background: var(--primary-soft);
+      border: 1px solid var(--border-strong);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+    }
+
+    .hero-mascot img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      image-rendering: pixelated;
+    }
+
+    .hero h1 {
+      margin: 0 0 6px;
+      font-size: 1.65rem;
+      line-height: 1.25;
+      font-weight: 800;
+    }
+
+    .hero p {
+      margin: 0 0 14px;
+      color: var(--text-muted);
+      font-size: 0.98rem;
+    }
+
+    .hero-cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 22px;
+      border-radius: 12px;
+      background: var(--primary);
+      color: #FFFFFF;
+      text-decoration: none;
+      font-family: inherit;
+      font-size: 0.98rem;
+      font-weight: 700;
+      border: none;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+      transform: translateY(-1px);
+    }
+
+    .pill-meta {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 6px 11px;
+      border-radius: 999px;
+    }
+
+    .status-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 14px 18px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+
+    .status-banner.is-installed {
+      background: var(--success-soft);
+      border-color: rgba(21, 128, 61, 0.35);
+      color: var(--success-ink);
+    }
+
+    .status-banner.is-missing {
+      background: var(--primary-soft);
+      border-color: var(--border-strong);
+      color: var(--primary-ink);
+    }
+
+    .selectors-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .seg-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .seg-label {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .seg-tabs {
+      display: inline-flex;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+
+    .seg-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+
+    .seg-tab.active {
+      background: var(--primary);
+      color: #FFFFFF;
+    }
+
+    .steps-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 20px;
+      display: grid;
+      grid-template-columns: 42px 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    .step-num {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #FFFFFF;
+      font-size: 1.15rem;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .step-content h2 {
+      margin: 0 0 6px;
+      font-size: 1.12rem;
+      font-weight: 800;
+    }
+
+    .step-content p {
+      margin: 0 0 10px;
+      color: var(--text);
+      font-size: 0.94rem;
+    }
+
+    .warning-chip {
+      display: block;
+      padding: 9px 13px;
+      border-radius: 9px;
+      background: var(--warning-soft);
+      color: var(--warning-ink);
+      font-size: 0.85rem;
+      font-weight: 600;
+      line-height: 1.5;
+      margin-bottom: 10px;
+    }
+
+    .nowrap-ltr {
+      white-space: nowrap;
+      unicode-bidi: isolate;
+      direction: ltr;
+      display: inline-block;
+    }
+
+    .copy-box {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px dashed var(--border-strong);
+      margin-bottom: 12px;
+    }
+
+    .copy-box code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--primary-ink);
+      user-select: all;
+      background: var(--surface);
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    .btn-copy {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--primary);
+      background: var(--primary);
+      color: #FFFFFF;
+      font-family: inherit;
+      font-size: 0.86rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-copy:hover {
+      background: var(--primary-hover);
+    }
+
+    .mock-ui {
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      background: var(--chrome-bar);
+      padding: 12px 14px;
+      font-size: 0.84rem;
+      color: var(--text);
+    }
+
+    .mock-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: var(--chrome-pill);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 12px;
+    }
+
+    .mock-address {
+      direction: ltr;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.85rem;
+      color: var(--primary-ink);
+      font-weight: 700;
+    }
+
+    .mock-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 8px;
+      outline: 2px dashed var(--primary);
+      outline-offset: 2px;
+    }
+
+    .switch-pill {
+      width: 38px;
+      height: 22px;
+      border-radius: 999px;
+      background: var(--primary);
+      position: relative;
+      display: inline-block;
+    }
+
+    .switch-pill::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #FFFFFF;
+    }
+
+    .mock-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 2px dashed var(--primary);
+      background: var(--primary-soft);
+      color: var(--primary-ink);
+      font-weight: 800;
+      font-size: 0.84rem;
+    }
+
+    .mock-hint {
+      margin-top: 8px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .info-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+    }
+
+    .info-card h2 {
+      margin: 0 0 12px;
+      font-size: 1.15rem;
+      font-weight: 800;
+    }
+
+    .info-card ol {
+      margin: 0;
+      padding-inline-start: 20px;
+      font-size: 0.93rem;
+      color: var(--text);
+    }
+
+    .info-card li {
+      margin-bottom: 6px;
+    }
+
+    .faq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    details.faq-item {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
+      padding: 10px 14px;
+    }
+
+    details.faq-item summary {
+      font-weight: 700;
+      font-size: 0.93rem;
+      cursor: pointer;
+      list-style-position: inside;
+    }
+
+    details.faq-item p {
+      margin: 8px 0 2px;
+      font-size: 0.89rem;
+      color: var(--text-muted);
+    }
+
+    .footer-note {
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      padding-top: 8px;
+    }
+
+    @media (max-width: 640px) {
+      .hero {
+        grid-template-columns: 1fr;
+        text-align: center;
+      }
+      .hero-mascot {
+        margin: 0 auto;
+      }
+      .hero-cta-row {
+        justify-content: center;
+      }
+      .step-card {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="page-header">
+    <div class="header-inner">
+      <a class="brand-link" href="index.html">
+        <img src="assets/dr-gemma/idle.png" alt="ד״ר חתול" />
+        <span>תוסף ד״ר חתול — מקבץ 2</span>
+      </a>
+      <div class="header-actions">
+        <button type="button" class="btn-ghost" id="themeToggleBtn" aria-label="החלף מצב תצוגה">🌙 מצב כהה</button>
+        <a class="btn-ghost" href="index.html">← חזרה לאתר התרגול</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="hero-mascot">
+        <img id="heroMascotImg" src="assets/dr-gemma/idle.png" alt="ד״ר חתול" />
+      </div>
+      <div>
+        <h1>מתקינים את תוסף ד״ר חתול — בחינם לגמרי! 🐾</h1>
+        <p>
+          כדי לחסוך תשלום לחנות של גוגל, התוסף יורד ישירות מכאן כקובץ <bdi dir="ltr">ZIP</bdi> קטן.
+          ההתקנה חד־פעמית ולוקחת כ־30 שניות — בלי הרשמה, בלי כרטיס אשראי ובלי שרתים חיצוניים.
+        </p>
+        <div class="hero-cta-row">
+          <a class="btn-primary" href="downloads/dr-hatul-extension-v1.0.0.zip" download="dr-hatul-extension-v1.0.0.zip">
+            ⬇️ הורד את התוסף (<bdi dir="ltr">v1.0.0</bdi>, חינם)
+          </a>
+          <span class="pill-meta"><bdi dir="ltr">38 KB</bdi> · <bdi dir="ltr">Chrome / Edge / Brave</bdi> · דסקטופ</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="status-banner is-missing" id="liveStatusBanner" role="status">
+      <span id="liveStatusText">בודק אם התוסף כבר מותקן בדפדפן זה…</span>
+      <button type="button" class="btn-ghost" id="recheckBtn">🔄 בדוק שוב</button>
+    </section>
+
+    <section class="selectors-card" aria-label="בחירת דפדפן ומערכת הפעלה">
+      <div class="seg-group">
+        <span class="seg-label">הדפדפן שלי:</span>
+        <div class="seg-tabs" role="tablist">
+          <button type="button" class="seg-tab active" data-browser="chrome">Google Chrome</button>
+          <button type="button" class="seg-tab" data-browser="edge">Microsoft Edge</button>
+          <button type="button" class="seg-tab" data-browser="brave">Brave</button>
+        </div>
+      </div>
+      <div class="seg-group">
+        <span class="seg-label">מערכת הפעלה:</span>
+        <div class="seg-tabs" role="tablist">
+          <button type="button" class="seg-tab active" data-os="windows">Windows</button>
+          <button type="button" class="seg-tab" data-os="mac">Mac</button>
+        </div>
+      </div>
+    </section>
+
+    <ol class="steps-list">
+      <li class="step-card">
+        <span class="step-num">1</span>
+        <div class="step-content">
+          <h2>מורידים ומחלצים את הקובץ לתיקייה קבועה</h2>
+          <p id="unzipInstructionText">
+            אחרי שלחצתם על <strong>הורד את התוסף</strong> למעלה, פתחו את תיקיית <strong>הורדות</strong> (<bdi dir="ltr">Downloads</bdi>),
+            לחצו <strong>קליק ימני</strong> על הקובץ <span class="nowrap-ltr">dr-hatul-extension-v1.0.0.zip</span> ← <strong>חלץ הכל…</strong> (<bdi dir="ltr">Extract All…</bdi>).
+          </p>
+          <div class="warning-chip">
+            ⚠️ חשוב: בחרו תיקייה קבועה (למשל בתוך <strong>מסמכים</strong>) ו<strong>אל תמחקו אותה</strong> אחרי ההתקנה — הדפדפן קורא ממנה את התוסף.
+          </div>
+          <div class="mock-ui">
+            <div class="mock-bar">
+              <span>📁 <bdi dir="ltr">dr-hatul-extension-v1.0.0.zip</bdi></span>
+              <span class="mock-btn" id="unzipMockBtn">קליק ימני ← חלץ הכל (Extract All)</span>
+            </div>
+            <div class="mock-hint" id="unzipMockHint">
+              בסיום תתקבל תיקייה רגילה (לא ZIP) שבתוכה מופיע הקובץ <bdi dir="ltr">manifest.json</bdi>.
+            </div>
+          </div>
+        </div>
+      </li>
+
+      <li class="step-card">
+        <span class="step-num">2</span>
+        <div class="step-content">
+          <h2>פותחים את עמוד התוספים בדפדפן</h2>
+          <p>
+            מטעמי אבטחה, הדפדפן לא נותן ללחוץ על קישור ישיר לעמוד ההגדרות — אז פשוט לחצו <strong>העתק כתובת</strong>,
+            הדביקו בשורת הכתובת למעלה (<bdi dir="ltr">Ctrl+V</bdi> ב־Windows או <bdi dir="ltr">Cmd+V</bdi> ב־Mac) ולחצו <strong>Enter</strong>.
+          </p>
+          <div class="copy-box">
+            <code id="extPageUrlCode" dir="ltr">chrome://extensions</code>
+            <button type="button" class="btn-copy" id="copyExtUrlBtn">📋 העתק כתובת</button>
+          </div>
+          <div class="mock-ui">
+            <div class="mock-bar">
+              <span class="mock-address">🔒 <span id="extMockAddress">chrome://extensions</span></span>
+              <span>← הדביקו כאן ולחצו Enter</span>
+            </div>
+          </div>
+        </div>
+      </li>
+
+      <li class="step-card">
+        <span class="step-num">3</span>
+        <div class="step-content">
+          <h2>מדליקים את המתג „מצב מפתח”</h2>
+          <p id="devModeInstructionText">
+            בעמוד שנפתח, חפשו בפינה העליונה מתג בשם <strong>מצב מפתח</strong> (<bdi dir="ltr">Developer mode</bdi>) והדליקו אותו.
+          </p>
+          <div class="mock-ui">
+            <div class="mock-bar">
+              <strong>התוספים שלי (<span id="browserNameLabel">Chrome</span>)</strong>
+              <span class="mock-toggle">
+                <span>מצב מפתח (<bdi dir="ltr">Developer mode</bdi>)</span>
+                <span class="switch-pill" aria-hidden="true"></span>
+              </span>
+            </div>
+            <div class="mock-hint" id="devModeLocationHint">
+              ב־Chrome המתג נמצא למעלה בצד שמאל (בממשק עברי) או ימין (בממשק אנגלי).
+            </div>
+          </div>
+        </div>
+      </li>
+
+      <li class="step-card">
+        <span class="step-num">4</span>
+        <div class="step-content">
+          <h2>טוענים את התיקייה שחילצתם</h2>
+          <p>
+            אחרי שהמתג דלוק יופיע כפתור חדש למעלה בשם <strong>טעינת פריט לא ארוז</strong> (<bdi dir="ltr">Load unpacked</bdi>).
+            לחצו עליו ובחרו את <strong>התיקייה שחולצה</strong> בשלב 1 (לא את קובץ ה־ZIP עצמו).
+          </p>
+          <div class="mock-ui">
+            <div class="mock-bar">
+              <span class="mock-btn" id="loadBtnLabel">📂 טעינת פריט לא ארוז (Load unpacked)</span>
+              <span>← בוחרים את התיקייה עם <bdi dir="ltr">manifest.json</bdi></span>
+            </div>
+          </div>
+        </div>
+      </li>
+
+      <li class="step-card">
+        <span class="step-num">5</span>
+        <div class="step-content">
+          <h2>חוזרים לאתר התרגול ומרעננים את הדף 🎉</h2>
+          <p>
+            עוברים חזרה לאתר המבחנים (או לוחצים למטה), מרעננים פעם אחת (<bdi dir="ltr">F5</bdi> / <bdi dir="ltr">Cmd+R</bdi>),
+            פותחים את ד״ר חתול ומתחברים ל־<bdi dir="ltr">NotebookLM</bdi> עם חשבון ה־<bdi dir="ltr">Google</bdi> שלכם.
+          </p>
+          <div class="hero-cta-row">
+            <a class="btn-primary" href="index.html">🐾 חזור לאתר התרגול</a>
+            <a class="btn-ghost" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer">פתח NotebookLM ↗</a>
+          </div>
+        </div>
+      </li>
+    </ol>
+
+    <section class="info-card" id="update">
+      <h2>איך מעדכנים כשיוצאת גרסה חדשה?</h2>
+      <ol>
+        <li>מורידים את קובץ ה־<bdi dir="ltr">ZIP</bdi> החדש מהכפתור בראש העמוד.</li>
+        <li>מחלצים אותו <strong>לתוך אותה תיקייה קיימת</strong> ומאשרים להחליף קבצים.</li>
+        <li>פותחים את <code dir="ltr" id="updateUrlHint">chrome://extensions</code> ולוחצים על סמל הרענון (🔄) בכרטיס של <strong>ד״ר חתול</strong>.</li>
+        <li>חוזרים לאתר התרגול ומרעננים.</li>
+      </ol>
+    </section>
+
+    <section class="info-card">
+      <h2>נתקעתם? שאלות נפוצות</h2>
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary>הדפדפן כותב שגיאה: <bdi dir="ltr">Manifest file is missing or unreadable</bdi></summary>
+          <p>
+            זה קורה בדרך כלל כשבוחרים את קובץ ה־<bdi dir="ltr">ZIP</bdi> במקום התיקייה שחולצה, או כשנכנסים לתיקייה חיצונית נוספת.
+            ודאו שהתיקייה שבחרתם מכילה ישירות את הקובץ <bdi dir="ltr">manifest.json</bdi> ואת התיקייה <bdi dir="ltr">icons</bdi>.
+          </p>
+        </details>
+        <details class="faq-item">
+          <summary>לחצתי על <bdi dir="ltr">chrome://extensions</bdi> כקישור ולא קרה כלום</summary>
+          <p>
+            כרום ו־Edge חוסמים לחיצה אוטומטית על כתובות פנימיות מתוך אתרים. השתמשו בכפתור <strong>📋 העתק כתובת</strong> בשלב 2 והדביקו ידנית בשורת הכתובת למעלה.
+          </p>
+        </details>
+        <details class="faq-item">
+          <summary>כרום מציג הודעה „השבת תוספים במצב מפתח” — זה מסוכן?</summary>
+          <p>
+            לא — זו תזכורת רגילה של כרום לכל תוסף שלא הורד מהחנות בתשלום. פשוט לוחצים על <strong>ביטול / השאר</strong> (לא „השבת”).
+            התוסף של ד״ר חתול פועל מקומית בלבד ואינו שולח מידע לאף שרת חיצוני.
+          </p>
+        </details>
+        <details class="faq-item">
+          <summary>מותר למחוק את התיקייה שחילצתי כדי „לנקות” את המחשב?</summary>
+          <p>
+            את קובץ ה־<bdi dir="ltr">ZIP</bdi> המקורי אפשר למחוק, אבל את <strong>התיקייה שחולצה</strong> חייבים להשאיר — אם מוחקים אותה התוסף נעלם וצריך לטעון מחדש.
+          </p>
+        </details>
+        <details class="faq-item">
+          <summary>עדיין מופיע „התוסף לא זוהה” אחרי ההתקנה</summary>
+          <p>
+            רעננו את העמוד (<bdi dir="ltr">F5</bdi> או <bdi dir="ltr">Ctrl+R</bdi> / <bdi dir="ltr">Cmd+R</bdi>) — התוסף מזוהה בזמן טעינת הדף.
+            ודאו גם שהמתג בכרטיס של <strong>ד״ר חתול</strong> בעמוד התוספים דלוק.
+          </p>
+        </details>
+        <details class="faq-item">
+          <summary>האם התוסף בטוח? למה הוא מבקש גישה ל־<bdi dir="ltr">NotebookLM</bdi>?</summary>
+          <p>
+            התוסף רץ רק על אתר התרגול, על <bdi dir="ltr">notebooklm.google.com</bdi> ועל <bdi dir="ltr">Ollama</bdi> מקומי במחשב שלך (<bdi dir="ltr">127.0.0.1:11434</bdi>).
+            הוא לא קורא אתרים אחרים, לא אוסף סטטיסטיקה ולא שולח סיסמאות או מחברות לאף גורם חיצוני.
+          </p>
+        </details>
+      </div>
+    </section>
+
+    <p class="footer-note">
+      תוסף ד״ר חתול הוא כלי עזר קהילתי לא־רשמי ואינו קשור ל־Google או ל־NotebookLM. · <a href="extension/PRIVACY.md" style="color: inherit;">מדיניות פרטיות</a>
+    </p>
+  </main>
+
+  <script src="install-extension.js"></script>
+</body>
+</html>

@@ -470,3 +470,233 @@ test("buildNotebookLmPrompt enforces concise to-the-point instructions on initia
   assert.match(followUp, /\[תשובה קצרה ותכלסית בבולטים, ללא הקדמות או חזרות\]/);
   assert.match(followUp, /ולמה לא ג\?/);
 });
+
+test("getAllowedProviders & sanitizeProvider enforce public vs admin provider policy", () => {
+  const { getAllowedProviders, sanitizeProvider } = require("../medgemma-chat.js");
+
+  assert.deepEqual(getAllowedProviders({ allowCloudProviders: false }), ["notebooklm", "ollama"]);
+  assert.deepEqual(getAllowedProviders({ allowCloudProviders: true }), [
+    "hybrid",
+    "gemini",
+    "ollama",
+    "notebooklm",
+  ]);
+
+  assert.equal(sanitizeProvider("hybrid", { allowCloudProviders: false }), "notebooklm");
+  assert.equal(sanitizeProvider("gemini", { allowCloudProviders: false }), "notebooklm");
+  assert.equal(sanitizeProvider("ollama", { allowCloudProviders: false }), "ollama");
+  assert.equal(sanitizeProvider("notebooklm", { allowCloudProviders: false }), "notebooklm");
+  assert.equal(sanitizeProvider("unknown", { allowCloudProviders: false }), "notebooklm");
+
+  assert.equal(sanitizeProvider("hybrid", { allowCloudProviders: true }), "hybrid");
+  assert.equal(sanitizeProvider("gemini", { allowCloudProviders: true }), "gemini");
+});
+
+test("localStorage NLM map (mikbatz2_nlm_map_v1) saves, loads, and normalizes isolated from server", () => {
+  const {
+    STORAGE_NLM_MAP_KEY,
+    loadLocalNlmMap,
+    saveLocalNlmMap,
+    hasAnyNlmMapping,
+  } = require("../medgemma-chat.js");
+
+  assert.equal(STORAGE_NLM_MAP_KEY, "mikbatz2_nlm_map_v1");
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+
+  const empty = loadLocalNlmMap(mockStorage);
+  assert.equal(hasAnyNlmMapping(empty), false);
+  assert.equal(empty.subjects.hematology.id, "");
+
+  saveLocalNlmMap(
+    {
+      defaultNotebookId: "nb-default",
+      subjects: {
+        hematology: { id: "nb-heme", label: "המטולוגיה" },
+        gastro: "nb-gi",
+      },
+    },
+    mockStorage
+  );
+
+  assert.ok(store.has("mikbatz2_nlm_map_v1"));
+  const loaded = loadLocalNlmMap(mockStorage);
+  assert.equal(loaded.defaultNotebookId, "nb-default");
+  assert.equal(loaded.subjects.hematology.id, "nb-heme");
+  assert.equal(loaded.subjects.gastro.id, "nb-gi");
+  assert.equal(loaded.subjects.infectious.id, "");
+  assert.equal(hasAnyNlmMapping(loaded), true);
+});
+
+test("isChromiumDesktopBrowser distinguishes Chromium browsers from Firefox/Safari", () => {
+  const { isChromiumDesktopBrowser } = require("../medgemma-chat.js");
+  assert.equal(
+    isChromiumDesktopBrowser("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"),
+    true
+  );
+  assert.equal(
+    isChromiumDesktopBrowser("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"),
+    true
+  );
+  assert.equal(
+    isChromiumDesktopBrowser("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15"),
+    false
+  );
+  assert.equal(
+    isChromiumDesktopBrowser("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0"),
+    false
+  );
+});
+
+test("createExtensionTransport handles PING, NLM_STATUS, NLM_ASK, and NLM_AUTH errors via postMessage", async () => {
+  const { createExtensionTransport } = require("../medgemma-chat.js");
+  const listeners = new Set();
+  const mockWin = {
+    location: { origin: "https://tp4441.github.io" },
+    addEventListener(type, fn) {
+      if (type === "message") listeners.add(fn);
+    },
+    removeEventListener(type, fn) {
+      if (type === "message") listeners.delete(fn);
+    },
+    postMessage(msg) {
+      if (msg?.source !== "dr-hatul-site") return;
+      queueMicrotask(() => {
+        let reply;
+        if (msg.action === "PING") {
+          reply = { ok: true, data: { version: "1.0.0", capabilities: ["notebooklm", "ollama"] } };
+        } else if (msg.action === "NLM_STATUS") {
+          reply = {
+            ok: true,
+            data: { authenticated: true, notebooks: [{ id: "nb1", title: "המטולוגיה", sourcesCount: 12 }] },
+          };
+        } else if (msg.action === "NLM_ASK" && msg.payload.notebookId === "nb-auth-fail") {
+          reply = { ok: false, errorCode: "NLM_AUTH", error: "יש להתחבר מחדש" };
+        } else if (msg.action === "NLM_ASK") {
+          reply = { ok: true, data: { ok: true, answer: "תשובה קצרה מהמחברת", conversationId: "c123", citations: [] } };
+        }
+        for (const fn of [...listeners]) {
+          fn({
+            source: mockWin,
+            origin: "https://tp4441.github.io",
+            data: { source: "dr-hatul-extension", type: "RESPONSE", requestId: msg.requestId, ...reply },
+          });
+        }
+      });
+    },
+  };
+  const mockDoc = { documentElement: { dataset: { drHatulBridge: "1" } } };
+  const transport = createExtensionTransport({ win: mockWin, doc: mockDoc });
+
+  assert.equal(transport.isFlagPresent(), true);
+  const ping = await transport.ping(500);
+  assert.equal(ping.ok, true);
+  assert.equal(ping.version, "1.0.0");
+
+  const status = await transport.request("NLM_STATUS");
+  assert.equal(status.authenticated, true);
+  assert.equal(status.notebooks.length, 1);
+
+  const ans = await transport.request("NLM_ASK", { notebookId: "nb1", prompt: "שאלה" });
+  assert.equal(ans.answer, "תשובה קצרה מהמחברת");
+  assert.equal(ans.conversationId, "c123");
+
+  await assert.rejects(
+    () => transport.request("NLM_ASK", { notebookId: "nb-auth-fail", prompt: "שאלה" }),
+    (err) => err.errorCode === "NLM_AUTH"
+  );
+});
+
+test("extension/content.js origin allowlist rejects unauthorized origins", () => {
+  const vm = require("node:vm");
+  const contentCode = fs.readFileSync(path.join(__dirname, "..", "extension", "content.js"), "utf8");
+  const posted = [];
+  let messageHandler = null;
+  const mockChrome = {
+    runtime: {
+      lastError: null,
+      sendMessage: (_msg, cb) => cb({ ok: true, data: { version: "1.0.0" } }),
+      connect: () => ({
+        onMessage: { addListener: () => {} },
+        onDisconnect: { addListener: () => {} },
+        postMessage: () => {},
+        disconnect: () => {},
+      }),
+    },
+  };
+  const sandbox = {
+    URL,
+    Set,
+    Map,
+    chrome: mockChrome,
+    document: { documentElement: { dataset: {} } },
+    window: {
+      addEventListener: (type, fn) => {
+        if (type === "message") messageHandler = fn;
+      },
+      postMessage: (data, origin) => posted.push({ data, origin }),
+    },
+    module: { exports: {} },
+  };
+  vm.runInNewContext(contentCode, sandbox);
+  assert.equal(sandbox.document.documentElement.dataset.drHatulBridge, "1");
+
+  const { isAllowedOrigin } = sandbox.module.exports;
+  assert.equal(isAllowedOrigin("https://tp4441.github.io"), true);
+  assert.equal(isAllowedOrigin("http://127.0.0.1:8765"), true);
+  assert.equal(isAllowedOrigin("http://localhost:3000"), true);
+  assert.equal(isAllowedOrigin("https://evil.example.com"), false);
+  assert.equal(isAllowedOrigin("https://tp4441.github.io.evil.com"), false);
+  assert.equal(isAllowedOrigin("null"), false);
+
+  // Simulate unauthorized postMessage -> ignored completely
+  messageHandler({
+    source: sandbox.window,
+    origin: "https://evil.example.com",
+    data: { source: "dr-hatul-site", requestId: "bad1", action: "PING" },
+  });
+  assert.equal(posted.length, 0);
+
+  // Simulate authorized postMessage -> replied
+  messageHandler({
+    source: sandbox.window,
+    origin: "https://tp4441.github.io",
+    data: { source: "dr-hatul-site", requestId: "ok1", action: "PING" },
+  });
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].data.requestId, "ok1");
+});
+
+test("free ZIP distribution, extension URL detection, and semver update check", () => {
+  const mod = require("../medgemma-chat.js");
+  assert.equal(mod.DR_HATUL_EXPECTED_EXT_VERSION, "1.0.0");
+  assert.equal(mod.DR_HATUL_EXTENSION_URL, "downloads/dr-hatul-extension-v1.0.0.zip");
+  assert.equal(mod.DR_HATUL_INSTALL_GUIDE_URL, "install-extension.html");
+
+  const rootDir = path.resolve(__dirname, "..");
+  const distZip = path.join(rootDir, "dist", "dr-hatul-extension-v1.0.0.zip");
+  const siteZip = path.join(rootDir, mod.DR_HATUL_EXTENSION_URL);
+  const guideHtml = path.join(rootDir, mod.DR_HATUL_INSTALL_GUIDE_URL);
+  assert.ok(fs.existsSync(siteZip), "Missing public download ZIP in downloads/");
+  assert.ok(fs.existsSync(guideHtml), "Missing install-extension.html");
+  assert.equal(fs.statSync(siteZip).size, fs.statSync(distZip).size);
+
+  assert.equal(mod.getExtensionsPageUrl("Mozilla/5.0 Chrome/130.0.0.0"), "chrome://extensions");
+  assert.equal(mod.getExtensionsPageUrl("Mozilla/5.0 Chrome/130.0.0.0 Edg/130.0.0.0"), "edge://extensions");
+  assert.equal(mod.getExtensionsPageUrl("Mozilla/5.0 Chrome/130.0.0.0 OPR/114.0.0.0"), "opera://extensions");
+  assert.equal(mod.getExtensionsPageUrl("Mozilla/5.0 Brave/1.70 Chrome/130.0.0.0"), "brave://extensions");
+
+  assert.equal(mod.compareSemver("1.0.0", "1.0.0"), 0);
+  assert.equal(mod.compareSemver("0.9.9", "1.0.0"), -1);
+  assert.equal(mod.compareSemver("1.0.0", "1.0.1"), -1);
+  assert.equal(mod.compareSemver("1.2.0", "1.1.9"), 1);
+
+  assert.equal(mod.isExtensionOutdated("0.9.5", "1.0.0"), true);
+  assert.equal(mod.isExtensionOutdated("1.0.0", "1.0.0"), false);
+  assert.equal(mod.isExtensionOutdated("1.1.0", "1.0.0"), false);
+  assert.equal(mod.isExtensionOutdated("", "1.0.0"), false);
+  assert.equal(mod.isExtensionOutdated("dev", "1.0.0"), false);
+});

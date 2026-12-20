@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "minimum_chrome_version": "110",
+  "name": "ד״ר חתול — גשר ל-NotebookLM ו-Ollama",
+  "short_name": "ד״ר חתול",
+  "version": "1.0.0",
+  "description": "מחבר את ד״ר חתול באתר התרגול (מקבץ 2) לחשבון NotebookLM האישי שלך או ל-Ollama מקומי — ללא סקריפטים וללא שרתים חיצוניים.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "ד״ר חתול — סטטוס חיבור",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "background": {
+    "service_worker": "service_worker.js"
+  },
+  "host_permissions": [
+    "https://notebooklm.google.com/*",
+    "http://127.0.0.1:11434/*",
+    "http://localhost:11434/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://tp4441.github.io/*",
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "permissions": []
+}

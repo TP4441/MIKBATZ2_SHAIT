@@ -7,7 +7,7 @@
 // - Cross-origin requests (Cloudflare Worker API, R2 note images, fonts):
 //   network only. API responses are NEVER cached, so sync, notes and
 //   presence can never serve stale data.
-const VERSION = "2026-12-20-streak-animation";
+const VERSION = "2026-12-20-dr-hatul-free-zip";
 const SHELL_CACHE = `mikbatz2-shell-${VERSION}`;
 const RUNTIME_CACHE = `mikbatz2-runtime-${VERSION}`;
 
@@ -16,7 +16,7 @@ const PRECACHE_URLS = [
   "./",
   "index.html",
   "manifest.webmanifest",
-  "styles.css?v=a5fe21f654",
+  "styles.css?v=3448ada7d1",
   "questions_data.js?v=2c4f554d1a",
   "dialog-controls.js?v=e2abac9811",
   "recall-groups.js?v=2a5c123c47",
@@ -24,16 +24,23 @@ const PRECACHE_URLS = [
   "custom-questions.js?v=6bd61cf249",
   "lazy-loader.js?v=a9b434906b",
   "shared-constants.js?v=d3958dcc47",
-  "app.js?v=398b909a1c",
+  "app.js?v=dfcd63b8d7",
   "qr.js?v=2202e513e4",
   "drawboard.js?v=1aac81beb4",
   "export.js?v=a023212465",
   "medgemma-skills.js?v=dac7880835",
-  "medgemma-chat.js?v=556c6e0a91",
+  "medgemma-chat.js?v=1bbbe59dcb",
   "quotes-ticker.js?v=526cf8065a",
   "favicon.ico?v=20261130-cat-cutout",
   "assets/favicon-192x192.png?v=20261130-cat-cutout",
-  "assets/apple-touch-icon.png?v=20261125"
+  "assets/apple-touch-icon.png?v=20261125",
+  "assets/dr-gemma/idle.png",
+  "assets/dr-gemma/thinking.png",
+  "assets/dr-gemma/talking.png",
+  "assets/dr-gemma/happy.png",
+  "assets/dr-gemma/sleeping.png",
+  "assets/dr-gemma/sad.png",
+  "assets/dr-gemma/confused.png"
 ];
 
 self.addEventListener("install", (event) => {

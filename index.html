@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=a5fe21f654" />
+  <link rel="stylesheet" href="styles.css?v=3448ada7d1" />
 </head>
 <body>
   <header class="topbar">
@@ -1485,6 +1485,7 @@
         <li><kbd>S</kbd> או <kbd>F</kbd> <span>סימון/ביטול מועדפים ⭐</span></li>
         <li><kbd>M</kbd> <span>הפעלת/כיבוי מרקר צהוב בשאלה 🖍️</span></li>
         <li><kbd>D</kbd> <span>פתיחה/סגירה של לוח הציור לצד השאלה 🎨</span></li>
+        <li><kbd>A</kbd> <span>פתיחה/סגירה של ד״ר חתול (דסקטופ בלבד) 🐱</span></li>
         <li><kbd>N</kbd> <span>פתיחה/סגירה ידנית של מגירת ההערות 💬</span></li>
         <li><kbd>R</kbd> <span>ערבוב סדר השאלות 🔀</span></li>
         <li><kbd>H</kbd> <span>הסתרת/הצגת הסרגל העליון</span></li>
@@ -2355,8 +2356,8 @@
 
   <button type="button" class="marker-floating-pill hidden" id="markerFloatingPill" aria-label="סמן טקסט במרקר צהוב">🖍️ סמן במרקר</button>
 
-  <!-- MedGemma 2 AI Tutor (Admin-only) -->
-  <button type="button" class="medgemma-fab hidden" id="medgemmaFab" data-mood="idle" title="ד&quot;ר חתול — עוזר AI מקומי (A)" aria-label="פתח צ'אט ד&quot;ר חתול">
+  <!-- Dr. Hatul AI Tutor — Desktop Only -->
+  <button type="button" class="medgemma-fab hidden" id="medgemmaFab" data-mood="idle" title="ד&quot;ר חתול — עוזר AI (A)" aria-label="פתח צ'אט ד&quot;ר חתול">
     <span class="mg-mini-bubble hidden" id="medgemmaMiniBubble" aria-live="polite"></span>
     <span class="mg-cat-stage" aria-hidden="true">
       <img class="mg-cat-sprite" id="medgemmaCatSprite" src="assets/dr-gemma/idle.png" alt="" width="84" height="84" decoding="async" />
@@ -2449,20 +2450,22 @@
       <label class="mg-setting-row">
         <span>מנוע AI פעיל:</span>
         <select id="medgemmaProviderSelect">
-          <option value="hybrid">היברידי חכם (MedGemma + Gemini)</option>
-          <option value="gemini">Gemini Free בלבד</option>
-          <option value="ollama">Ollama מקומי בלבד</option>
-          <option value="notebooklm">NotebookLM (לפי נושא)</option>
+          <option value="notebooklm">NotebookLM (המחברות שלי)</option>
+          <option value="ollama">מודל מקומי (Ollama)</option>
+          <option value="hybrid" data-mg-admin-only="true" hidden>היברידי חכם (MedGemma + Gemini)</option>
+          <option value="gemini" data-mg-admin-only="true" hidden>Gemini Free בלבד</option>
         </select>
       </label>
       <div class="mg-nlm-settings hidden" id="medgemmaNlmSettingsBlock">
         <div class="mg-nlm-header">
           <span class="mg-nlm-status" id="medgemmaNlmStatusText">טוען מחברות NotebookLM...</span>
           <div class="mg-nlm-header-actions">
-            <button type="button" class="mg-btn-secondary" id="medgemmaNlmLoginBtn">🔑 התחבר מחדש</button>
+            <a class="mg-btn-secondary mg-btn-compact mg-btn-link" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer">פתח NotebookLM ↗</a>
+            <button type="button" class="mg-btn-secondary hidden" id="medgemmaNlmLoginBtn">🔑 התחבר מחדש</button>
             <button type="button" class="mg-btn-secondary" id="medgemmaNlmRefreshBtn">🔄 רענן מחברות</button>
           </div>
         </div>
+        <div class="mg-nlm-transport-note" id="medgemmaNlmTransportLabel">ערוץ חיבור: בודק זמינות...</div>
         <div class="mg-nlm-map-grid">
           <label class="mg-nlm-map-row">
             <span>המטולוגיה</span>
@@ -2492,8 +2495,11 @@
         <div class="mg-settings-actions">
           <button type="button" class="mg-btn-primary" id="medgemmaNlmSaveBtn">💾 שמור מיפוי מחברות</button>
         </div>
+        <p class="mg-nlm-privacy-note">
+          החיבור משתמש בחשבון <bdi dir="ltr">NotebookLM</bdi> האישי שלך בדפדפן זה בלבד — האתר אינו מקבל גישה לחשבון או להיסטוריה שלך. מדובר בחיבור לא-רשמי שעלול לדרוש עדכון אם <bdi dir="ltr">Google</bdi> משנה את <bdi dir="ltr">NotebookLM</bdi>.
+        </p>
       </div>
-      <div class="mg-setting-row">
+      <div class="mg-setting-row hidden" data-mg-admin-only="true">
         <label for="medgemmaGeminiKeyInput">
           <span>מפתח Gemini API חינמי (נשמר מקומית בדפדפן):</span>
           <span class="note-privacy-hint">המפתח נשמר בדפדפן זה בלבד ונשלח ל־Google בעת שימוש. לא להזין במכשיר משותף.</span>
@@ -2504,21 +2510,23 @@
         </div>
         <a class="mg-setting-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">הפקת מפתח חינמי ב-Google AI Studio ↗</a>
       </div>
-      <label class="mg-setting-row">
-        <span>כתובת Ollama ישירה:</span>
-        <input type="text" id="medgemmaDirectUrlInput" dir="ltr" value="http://127.0.0.1:11434" />
-      </label>
-      <label class="mg-setting-row">
-        <span>מודל פעיל:</span>
-        <select id="medgemmaModelSelect" dir="ltr">
-          <option value="medgemma2-mikbatz2">medgemma2-mikbatz2</option>
-        </select>
-      </label>
-      <div class="mg-settings-actions">
-        <button type="button" class="mg-btn-primary" id="medgemmaStartServerBtn">⚡ הדלק וחבר</button>
-        <button type="button" class="mg-btn-secondary" id="medgemmaCheckConnBtn">🔄 בדוק חיבור</button>
-        <button type="button" class="mg-btn-secondary" id="medgemmaUnloadBtn" title="מפנה את המודל מה-GPU/RAM (שומר את Ollama פתוח)">💤 פרוק מודל מהזיכרון</button>
-        <button type="button" class="mg-btn-danger hidden" id="medgemmaStopServerBtn" title="מכבה לגמרי את שרת Ollama המקומי">⏻ כבה Ollama</button>
+      <div class="mg-ollama-settings hidden" id="medgemmaOllamaSettingsBlock">
+        <label class="mg-setting-row">
+          <span>כתובת Ollama ישירה:</span>
+          <input type="text" id="medgemmaDirectUrlInput" dir="ltr" value="http://127.0.0.1:11434" />
+        </label>
+        <label class="mg-setting-row">
+          <span>מודל פעיל:</span>
+          <select id="medgemmaModelSelect" dir="ltr">
+            <option value="medgemma2-mikbatz2">medgemma2-mikbatz2</option>
+          </select>
+        </label>
+        <div class="mg-settings-actions">
+          <button type="button" class="mg-btn-primary" id="medgemmaStartServerBtn">⚡ הדלק וחבר</button>
+          <button type="button" class="mg-btn-secondary" id="medgemmaCheckConnBtn">🔄 בדוק חיבור</button>
+          <button type="button" class="mg-btn-secondary" id="medgemmaUnloadBtn" title="מפנה את המודל מה-GPU/RAM (שומר את Ollama פתוח)">💤 פרוק מודל מהזיכרון</button>
+          <button type="button" class="mg-btn-danger hidden" id="medgemmaStopServerBtn" title="מכבה לגמרי את שרת Ollama המקומי">⏻ כבה Ollama</button>
+        </div>
       </div>
     </div>
 
@@ -2579,7 +2587,7 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script defer src="asset-versions.js?v=3ed43548c7"></script>
+  <script defer src="asset-versions.js?v=2c272b74c7"></script>
   <script defer src="questions_data.js?v=2c4f554d1a"></script>
   <script defer src="dialog-controls.js?v=e2abac9811"></script>
   <script defer src="recall-groups.js?v=2a5c123c47"></script>
@@ -2587,6 +2595,6 @@
   <script defer src="custom-questions.js?v=6bd61cf249"></script>
   <script defer src="lazy-loader.js?v=a9b434906b"></script>
   <script defer src="shared-constants.js?v=d3958dcc47"></script>
-  <script defer src="app.js?v=398b909a1c"></script>
+  <script defer src="app.js?v=dfcd63b8d7"></script>
 </body>
 </html>

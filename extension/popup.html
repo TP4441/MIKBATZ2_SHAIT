@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <title>ד״ר חתול — סטטוס חיבור</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 14px;
+      width: 280px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Heebo", sans-serif;
+      background: #F9F7F2;
+      color: #162235;
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 12px;
+    }
+    .head img { width: 28px; height: 28px; border-radius: 7px; }
+    .title { font-weight: 800; font-size: 15px; }
+    .sub { font-size: 11.5px; color: #526072; }
+    .card {
+      background: #FFFFFF;
+      border: 1px solid #DFDBD0;
+      border-radius: 10px;
+      padding: 10px 11px;
+      margin-bottom: 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-weight: 700;
+      background: #E8E4DA;
+      color: #495466;
+    }
+    .badge.ok { background: rgba(22, 163, 74, 0.14); color: #15803d; }
+    .badge.off { background: rgba(220, 38, 38, 0.11); color: #b91c1c; }
+    .meta { font-size: 11.5px; color: #526072; line-height: 1.4; }
+    .actions { display: flex; gap: 6px; }
+    a.btn, button.btn {
+      flex: 1;
+      text-align: center;
+      text-decoration: none;
+      padding: 6px 8px;
+      border-radius: 7px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid #163A5F;
+      background: #163A5F;
+      color: #FFFFFF;
+    }
+    a.btn.secondary {
+      background: #FFFFFF;
+      color: #163A5F;
+      border-color: #C7C1B2;
+    }
+    .privacy {
+      margin: 8px 0 0;
+      font-size: 10.5px;
+      line-height: 1.45;
+      color: #647080;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <img src="icons/icon48.png" alt="" />
+    <div>
+      <div class="title">ד״ר חתול</div>
+      <div class="sub">גשר מקומי ל-NotebookLM ו-Ollama</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <span>📓 NotebookLM</span>
+      <span class="badge" id="nlmBadge">בודק...</span>
+    </div>
+    <div class="meta" id="nlmMeta">בודק התחברות לחשבון שלך בדפדפן...</div>
+    <div class="actions">
+      <a class="btn secondary" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer">פתח NotebookLM ↗</a>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <span>💻 Ollama מקומי</span>
+      <span class="badge" id="ollamaBadge">בודק...</span>
+    </div>
+    <div class="meta" id="ollamaMeta">בודק <bdi dir="ltr">127.0.0.1:11434</bdi>...</div>
+  </div>
+
+  <div class="actions">
+    <a class="btn" href="https://tp4441.github.io/MIKBATZ2_SHAIT/" target="_blank" rel="noopener noreferrer">פתח את אתר מקבץ 2 ↗</a>
+  </div>
+
+  <p class="privacy">אפס שרתים חיצוניים, אפס אנליטיקס. המידע נשאר בדפדפן ובמחשב שלך בלבד.</p>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -6404,9 +6404,30 @@
     return btn;
   }
 
-  // MedGemma 2 AI Tutor Bridge ("ד"ר חתול") — Admin-only
+  // MedGemma 2 / Dr. Hatul AI Tutor Bridge — Desktop only (excludes mobile & touch tablets)
+  const MEDGEMMA_DESKTOP_MQ = "(min-width: 1024px) and (hover: hover) and (pointer: fine)";
+
+  function isMedGemmaDesktopSupported() {
+    if (typeof window === "undefined" || !window.matchMedia) return false;
+    return window.matchMedia(MEDGEMMA_DESKTOP_MQ).matches;
+  }
+
+  function isLocalOriginForBridge() {
+    if (typeof location === "undefined") return false;
+    return location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  }
+
+  function getMedGemmaPermissions() {
+    const fullAdmin = isFullAdmin();
+    return {
+      allowCloudProviders: fullAdmin,
+      canPublishCommunityNote: fullAdmin,
+      allowLocalBridgeAutoProbe: fullAdmin && isLocalOriginForBridge(),
+    };
+  }
+
   function isMedGemmaAvailable() {
-    if (!isFullAdmin()) return false;
+    if (!isMedGemmaDesktopSupported()) return false;
     if (currentMode === "exam" && simState.active) return false;
     return true;
   }
@@ -6421,6 +6442,7 @@
       }
       return;
     }
+    aiApi.setPermissions?.(getMedGemmaPermissions());
     aiApi.setAvailable(isMedGemmaAvailable());
   }
 
@@ -6467,6 +6489,7 @@
       if (!medGemmaReady && api) {
         medGemmaReady = true;
         api.init({
+          ...getMedGemmaPermissions(),
           onSaveToNote: async (aiText, qId) => {
         const cleanedText = window.MikbatzMedGemmaChat?.stripNotebookCitations
           ? window.MikbatzMedGemmaChat.stripNotebookCitations(aiText)
@@ -6514,6 +6537,15 @@
       void ensureMedGemmaChat().then((api) => api?.toggle());
     };
     fab.addEventListener("click", lazyOpen);
+    if (typeof window !== "undefined" && window.matchMedia) {
+      const mq = window.matchMedia(MEDGEMMA_DESKTOP_MQ);
+      const onMqChange = () => syncMedGemmaAvailability();
+      if (typeof mq.addEventListener === "function") {
+        mq.addEventListener("change", onMqChange);
+      } else if (typeof mq.addListener === "function") {
+        mq.addListener(onMqChange);
+      }
+    }
   }
 
   let practiceContinuousView = loadPracticeContinuousPref();

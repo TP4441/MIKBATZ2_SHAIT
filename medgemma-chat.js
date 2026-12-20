@@ -2,20 +2,35 @@
   "use strict";
 
   // ============================================================
-  // Mikbatz 2 — Dr. Gemma (MedGemma 2) Local AI Tutor
-  // Admin-gated, static-hosting compatible, zero-dependency IIFE.
+  // Mikbatz 2 — Dr. Hatul AI Tutor (Desktop Only)
+  // Public NotebookLM/Ollama via MV3 Extension; Admin keeps Gemini/Hybrid/Bridge.
+  // Static-hosting compatible, zero-dependency IIFE.
   // ============================================================
 
   const STORAGE_HISTORY_KEY = "mikbatz2_medgemma_history_v1";
   const STORAGE_SETTINGS_KEY = "mikbatz2_medgemma_settings_v1";
+  const STORAGE_NLM_MAP_KEY = "mikbatz2_nlm_map_v1";
+  const DR_HATUL_EXPECTED_EXT_VERSION = "1.0.0";
+  const DR_HATUL_EXTENSION_URL = `downloads/dr-hatul-extension-v${DR_HATUL_EXPECTED_EXT_VERSION}.zip`;
+  const DR_HATUL_INSTALL_GUIDE_URL = "install-extension.html";
+  const NOTEBOOKLM_HOME_URL = "https://notebooklm.google.com/";
   const DEFAULT_DIRECT_URL = "http://127.0.0.1:11434";
   const DEFAULT_BRIDGE_URL = "http://127.0.0.1:8765";
   const OLLAMA_CORS_COMMAND = '$env:OLLAMA_ORIGINS="*"; ollama serve';
   const DEFAULT_MODEL = "medgemma2-mikbatz2";
   const FALLBACK_MODEL = "medgemma2";
   const DEFAULT_MODE = "fast"; // "fast" (קל) | "deep" (בינוני) | "pivot" (קשה) | "en" (אנגלית)
-  const DEFAULT_PROVIDER = "ollama"; // "hybrid" | "gemini" | "ollama" | "notebooklm"
+  const DEFAULT_PROVIDER = "notebooklm"; // Public default: "notebooklm" | "ollama"; Admin adds "hybrid" | "gemini"
   const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+  const EXT_SITE_SOURCE = "dr-hatul-site";
+  const EXT_REPLY_SOURCE = "dr-hatul-extension";
+  const NLM_SUBJECT_LABELS = {
+    hematology: "המטולוגיה",
+    infectious: "זיהומיות",
+    hepatology: "כבד",
+    gastro: "עיכול",
+    pathology: "פתולוגיה",
+  };
   const OLLAMA_NUM_CTX = 4096;
   const KEEP_ALIVE = "15m";
   const MAX_HISTORY_QUESTIONS = 40;
@@ -351,10 +366,330 @@
     return "idle";
   }
 
+  function getAllowedProviders({ allowCloudProviders = false } = {}) {
+    return allowCloudProviders
+      ? ["hybrid", "gemini", "ollama", "notebooklm"]
+      : ["notebooklm", "ollama"];
+  }
+
+  function sanitizeProvider(provider, { allowCloudProviders = false } = {}) {
+    const allowed = getAllowedProviders({ allowCloudProviders });
+    const clean = String(provider || "").trim();
+    return allowed.includes(clean) ? clean : "notebooklm";
+  }
+
+  function createEmptyNlmMap() {
+    return {
+      defaultNotebookId: "",
+      subjects: {
+        hematology: { id: "", label: NLM_SUBJECT_LABELS.hematology },
+        infectious: { id: "", label: NLM_SUBJECT_LABELS.infectious },
+        hepatology: { id: "", label: NLM_SUBJECT_LABELS.hepatology },
+        gastro: { id: "", label: NLM_SUBJECT_LABELS.gastro },
+        pathology: { id: "", label: NLM_SUBJECT_LABELS.pathology },
+      },
+    };
+  }
+
+  function normalizeNlmMap(raw) {
+    const base = createEmptyNlmMap();
+    if (!raw || typeof raw !== "object") return base;
+    if (typeof raw.defaultNotebookId === "string") {
+      base.defaultNotebookId = raw.defaultNotebookId.trim();
+    }
+    if (raw.subjects && typeof raw.subjects === "object") {
+      Object.keys(NLM_SUBJECT_LABELS).forEach((key) => {
+        const entry = raw.subjects[key];
+        const id =
+          typeof entry === "string"
+            ? entry.trim()
+            : entry && typeof entry.id === "string"
+              ? entry.id.trim()
+              : "";
+        base.subjects[key] = { id, label: NLM_SUBJECT_LABELS[key] };
+      });
+    }
+    return base;
+  }
+
+  function hasAnyNlmMapping(map) {
+    const norm = normalizeNlmMap(map);
+    if (norm.defaultNotebookId) return true;
+    return Object.values(norm.subjects).some((s) => Boolean(s?.id));
+  }
+
+  function loadLocalNlmMap(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+    try {
+      const raw = storage?.getItem?.(STORAGE_NLM_MAP_KEY);
+      if (!raw) return createEmptyNlmMap();
+      return normalizeNlmMap(JSON.parse(raw));
+    } catch {
+      return createEmptyNlmMap();
+    }
+  }
+
+  function saveLocalNlmMap(map, storage = typeof localStorage !== "undefined" ? localStorage : null) {
+    const normalized = normalizeNlmMap(map);
+    try {
+      storage?.setItem?.(STORAGE_NLM_MAP_KEY, JSON.stringify(normalized));
+    } catch {}
+    return normalized;
+  }
+
+  function isChromiumDesktopBrowser(
+    ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : ""
+  ) {
+    const s = String(ua || "");
+    if (!s) return true;
+    const isFirefox = /Firefox\/|FxiOS/i.test(s);
+    const isSafariOnly = /Safari\//i.test(s) && !/(Chrome|Chromium|Edg|OPR|Brave|Arc)\//i.test(s);
+    if (isFirefox || isSafariOnly) return false;
+    return /(Chrome|Chromium|Edg|OPR|Brave|Arc)\//i.test(s);
+  }
+
+  function getExtensionsPageUrl(
+    ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : ""
+  ) {
+    const s = String(ua || "");
+    if (/Edg\//i.test(s)) return "edge://extensions";
+    if (/OPR\//i.test(s)) return "opera://extensions";
+    if (/Brave\//i.test(s)) return "brave://extensions";
+    return "chrome://extensions";
+  }
+
+  function parseSemverTuple(raw) {
+    const match = String(raw || "").trim().match(/^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?/i);
+    if (!match) return null;
+    return [Number(match[1] || 0), Number(match[2] || 0), Number(match[3] || 0)];
+  }
+
+  function compareSemver(a, b) {
+    const pa = parseSemverTuple(a);
+    const pb = parseSemverTuple(b);
+    if (!pa || !pb) return 0;
+    for (let i = 0; i < 3; i += 1) {
+      if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
+    }
+    return 0;
+  }
+
+  function isExtensionOutdated(installedVersion, expectedVersion = DR_HATUL_EXPECTED_EXT_VERSION) {
+    if (!installedVersion || !expectedVersion) return false;
+    if (!parseSemverTuple(installedVersion) || !parseSemverTuple(expectedVersion)) return false;
+    return compareSemver(installedVersion, expectedVersion) < 0;
+  }
+
+  async function copyTextWithFeedback(text, btn, defaultLabel) {
+    let ok = false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {}
+    if (!ok && typeof document !== "undefined") {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        ta.style.pointerEvents = "none";
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {}
+    }
+    if (btn) {
+      btn.textContent = ok ? "✓ הועתק!" : "סמן והעתק";
+      setTimeout(() => {
+        btn.textContent = defaultLabel;
+      }, 2000);
+    }
+    return ok;
+  }
+
+  function createExtensionTransport({ win = typeof window !== "undefined" ? window : null, doc = typeof document !== "undefined" ? document : null } = {}) {
+    let reqSeq = 0;
+
+    function isFlagPresent() {
+      return Boolean(doc?.documentElement?.dataset?.drHatulBridge === "1");
+    }
+
+    function request(action, payload = {}, { timeoutMs = 15000, signal = null } = {}) {
+      if (!win || typeof win.postMessage !== "function" || typeof win.addEventListener !== "function") {
+        return Promise.reject(new Error("Extension bridge unavailable"));
+      }
+      if (signal?.aborted) {
+        const abortErr = new Error("Aborted");
+        abortErr.name = "AbortError";
+        return Promise.reject(abortErr);
+      }
+
+      const requestId = `dh_${Date.now()}_${++reqSeq}`;
+      const targetOrigin =
+        win.location?.origin && win.location.origin !== "null" ? win.location.origin : "*";
+
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const cleanup = () => {
+          clearTimeout(timer);
+          win.removeEventListener("message", onMessage);
+          if (signal) signal.removeEventListener("abort", onAbort);
+        };
+        const fail = (err) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(err);
+        };
+        const succeed = (val) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(val);
+        };
+        const onAbort = () => {
+          const abortErr = new Error("Aborted");
+          abortErr.name = "AbortError";
+          fail(abortErr);
+        };
+        const onMessage = (event) => {
+          if (event?.source !== win) return;
+          if (targetOrigin !== "*" && event?.origin && event.origin !== targetOrigin) return;
+          const msg = event?.data;
+          if (!msg || msg.source !== EXT_REPLY_SOURCE || msg.requestId !== requestId) return;
+          if (msg.type && msg.type !== "RESPONSE") return;
+          if (msg.ok === false) {
+            const err = new Error(msg.error || "Extension error");
+            err.errorCode = msg.errorCode || "";
+            err.rawError = msg.rawError || "";
+            fail(err);
+            return;
+          }
+          succeed(msg.data ?? msg);
+        };
+        const timer = setTimeout(() => {
+          const err = new Error("התוסף לא הגיב בזמן");
+          err.errorCode = "EXT_TIMEOUT";
+          fail(err);
+        }, timeoutMs);
+
+        win.addEventListener("message", onMessage);
+        if (signal) signal.addEventListener("abort", onAbort, { once: true });
+        win.postMessage({ source: EXT_SITE_SOURCE, requestId, action, payload }, targetOrigin);
+      });
+    }
+
+    async function ping(timeoutMs = 700) {
+      if (!win) return { ok: false };
+      try {
+        const res = await request("PING", {}, { timeoutMs });
+        return { ok: true, version: res?.version || "", capabilities: res?.capabilities || [] };
+      } catch {
+        return { ok: false };
+      }
+    }
+
+    function streamOllama(payload, handlers = {}, signal = null) {
+      if (!win || typeof win.postMessage !== "function" || typeof win.addEventListener !== "function") {
+        return Promise.reject(new Error("Extension bridge unavailable"));
+      }
+      if (signal?.aborted) {
+        const abortErr = new Error("Aborted");
+        abortErr.name = "AbortError";
+        return Promise.reject(abortErr);
+      }
+
+      const onToken = typeof handlers === "function" ? handlers : handlers?.onToken || (() => {});
+      const onThinking = typeof handlers === "object" && handlers?.onThinking ? handlers.onThinking : () => {};
+      const onMeta = typeof handlers === "object" && handlers?.onMeta ? handlers.onMeta : () => {};
+
+      const requestId = `dh_stream_${Date.now()}_${++reqSeq}`;
+      const targetOrigin =
+        win.location?.origin && win.location.origin !== "null" ? win.location.origin : "*";
+
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const cleanup = () => {
+          win.removeEventListener("message", onMessage);
+          if (signal) signal.removeEventListener("abort", onAbort);
+        };
+        const onAbort = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          win.postMessage(
+            { source: EXT_SITE_SOURCE, requestId, action: "OLLAMA_ABORT", payload: {} },
+            targetOrigin
+          );
+          const abortErr = new Error("Aborted");
+          abortErr.name = "AbortError";
+          reject(abortErr);
+        };
+        const onMessage = (event) => {
+          if (event?.source !== win) return;
+          if (targetOrigin !== "*" && event?.origin && event.origin !== targetOrigin) return;
+          const msg = event?.data;
+          if (!msg || msg.source !== EXT_REPLY_SOURCE || msg.requestId !== requestId) return;
+          if (msg.type === "OLLAMA_CHAT_CHUNK") {
+            const parsed = msg.chunk || {};
+            const thinkChunk = parsed?.message?.thinking || "";
+            if (thinkChunk) onThinking(thinkChunk);
+            const token = parsed?.message?.content || "";
+            if (token) onToken(token);
+            if (parsed?.done) {
+              onMeta({
+                evalCount: Number(parsed.eval_count) || 0,
+                evalDurationNs: Number(parsed.eval_duration) || 0,
+                promptEvalDurationNs: Number(parsed.prompt_eval_duration) || 0,
+                totalDurationNs: Number(parsed.total_duration) || 0,
+              });
+            }
+            return;
+          }
+          if (msg.type === "OLLAMA_CHAT_DONE") {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve();
+            return;
+          }
+          if (msg.type === "OLLAMA_CHAT_ERROR") {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            const err = new Error(msg.error || "שגיאת Ollama בתוסף");
+            err.errorCode = msg.errorCode || "";
+            reject(err);
+          }
+        };
+        win.addEventListener("message", onMessage);
+        if (signal) signal.addEventListener("abort", onAbort, { once: true });
+        win.postMessage({ source: EXT_SITE_SOURCE, requestId, action: "OLLAMA_CHAT", payload }, targetOrigin);
+      });
+    }
+
+    return { isFlagPresent, ping, request, streamOllama };
+  }
+
   // ---------------- Runtime State (Browser Only) ----------------
 
+  const extTransport = createExtensionTransport();
+
   let initialized = false;
-  let available = false; // Gated by isFullAdmin() && !inTimedSimulation
+  let available = false; // Desktop-only (excl. tablets) && !inTimedSimulation
+  let permissions = {
+    allowCloudProviders: false,
+    canPublishCommunityNote: false,
+    allowLocalBridgeAutoProbe: false,
+  };
+  let extensionState = {
+    checked: false,
+    installed: false,
+    version: "",
+  };
   let drawerOpen = false;
   let activeTab = "question"; // "question" | "general"
   let currentCtx = {
@@ -385,7 +720,7 @@
   let historyMap = {};
   let connectionState = {
     status: "unknown", // "unknown" | "checking" | "connected" | "offline"
-    via: "direct", // "proxy" | "direct"
+    via: "direct", // "extension" | "proxy" | "direct"
     proxyOrigin: "",
     bridgeAvailable: false,
     models: [],
@@ -418,19 +753,11 @@
   let nlmState = {
     loading: false,
     loaded: false,
+    transport: "none", // "none" | "extension" | "bridge"
     installed: false,
     authenticated: false,
     notebooks: [],
-    map: {
-      defaultNotebookId: "",
-      subjects: {
-        hematology: { id: "", label: "המטולוגיה" },
-        infectious: { id: "", label: "זיהומיות" },
-        hepatology: { id: "", label: "כבד" },
-        gastro: { id: "", label: "עיכול" },
-        pathology: { id: "", label: "פתולוגיה" },
-      },
-    },
+    map: createEmptyNlmMap(),
     error: "",
     manualNotebookByThread: {},
     conversationIdsByThread: {},
@@ -453,11 +780,13 @@
         }
         if (parsed?.provider && ["hybrid", "gemini", "ollama", "notebooklm"].includes(parsed.provider)) {
           settings.provider = parsed.provider;
-        } else if (settings.geminiApiKey) {
+        } else if (permissions.allowCloudProviders && settings.geminiApiKey) {
           settings.provider = "hybrid";
         }
       }
     } catch {}
+    settings.provider = sanitizeProvider(settings.provider, permissions);
+    nlmState.map = loadLocalNlmMap();
   }
 
   function saveSettings() {
@@ -792,10 +1121,29 @@
     connectionState.loadedModels = [...connectionState.loadedModels, clean];
   }
 
+  async function detectExtensionBridge(force = false) {
+    if (extensionState.checked && !force && !extTransport.isFlagPresent()) {
+      return extensionState.installed;
+    }
+    if (extensionState.installed && !force) return true;
+    const pingRes = await extTransport.ping(extTransport.isFlagPresent() ? 1000 : 350);
+    extensionState.checked = true;
+    extensionState.installed = Boolean(pingRes?.ok);
+    extensionState.version = pingRes?.version || "";
+    return extensionState.installed;
+  }
+
   function warmupActiveModel() {
     if (connectionState.status !== "connected") return;
     const modelName = settings.model || DEFAULT_MODEL;
     if (isActiveModelLoaded(modelName)) return;
+    if (connectionState.via === "extension") {
+      extTransport
+        .request("OLLAMA_WARMUP", { model: modelName, keep_alive: KEEP_ALIVE }, { timeoutMs: 25000 })
+        .then(() => markModelLoaded(modelName))
+        .catch(() => {});
+      return;
+    }
     const endpoint = getChatEndpoint();
     fetch(endpoint, {
       method: "POST",
@@ -813,11 +1161,44 @@
       .catch(() => {});
   }
 
-  async function checkConnection() {
+  async function checkConnection({ userInitiated = false } = {}) {
     connectionState.status = "checking";
     renderStatusUI();
 
-    // Priority 1: Same-origin server.py proxy (when served from localhost/127.0.0.1)
+    // Priority 1: Chrome/Edge MV3 extension (zero PNA popup, zero OLLAMA_ORIGINS needed)
+    const hasExt = await detectExtensionBridge(userInitiated);
+    if (hasExt) {
+      try {
+        const extRes = await extTransport.request("OLLAMA_STATUS", {}, { timeoutMs: 4000 });
+        if (extRes?.ok) {
+          applyConnectedState(
+            Array.isArray(extRes.models) ? extRes.models : [],
+            "extension",
+            "",
+            false,
+            Array.isArray(extRes.loadedModels) ? extRes.loadedModels : []
+          );
+          return true;
+        }
+      } catch {}
+    }
+
+    // Prevent Local Network Access (PNA) prompts on passive load for non-admin users.
+    const allowLocalProbes = Boolean(userInitiated || permissions.allowLocalBridgeAutoProbe);
+    if (!allowLocalProbes) {
+      connectionState.status = "offline";
+      connectionState.via = hasExt ? "extension" : "direct";
+      connectionState.proxyOrigin = "";
+      connectionState.bridgeAvailable = false;
+      connectionState.models = [];
+      connectionState.loadedModels = [];
+      connectionState.error = "";
+      renderStatusUI();
+      renderMessages();
+      return false;
+    }
+
+    // Priority 2: Same-origin server.py proxy (when served from localhost/127.0.0.1)
     if (isLocalHostOrigin()) {
       const bridge = await probeBridgeStatus(3000);
       if (bridge.ok) {
@@ -837,7 +1218,7 @@
       }
     }
 
-    // Priority 2: Local bridge helper when browsing from remote site (e.g. GitHub Pages) with loopback Ollama
+    // Priority 3: Local bridge helper when admin/user initiates probe on remote site
     if (!isLocalHostOrigin() && isLoopbackUrl(settings.directUrl)) {
       const bridge = await probeBridgeStatus(3500);
       if (bridge.ok) {
@@ -857,7 +1238,7 @@
       }
     }
 
-    // Priority 3: Direct Ollama CORS connection (custom URL or Ollama running directly without bridge)
+    // Priority 4: Direct Ollama CORS connection (user-initiated or admin localhost)
     const direct = await probeDirectStatus(2500);
     if (direct.ok) {
       const bridge = canUseLocalBridge() ? await probeBridgeStatus(2500) : { reachable: false };
@@ -982,6 +1363,15 @@
 
   async function unloadModel() {
     const activeModel = settings.model || DEFAULT_MODEL;
+    if (connectionState.via === "extension") {
+      try {
+        await extTransport.request("OLLAMA_UNLOAD", { model: activeModel }, { timeoutMs: 10000 });
+        connectionState.loadedModels = [];
+        return true;
+      } catch {
+        return false;
+      }
+    }
     if (isLocalHostOrigin() || connectionState.bridgeAvailable) {
       try {
         const res = await fetch(`${getBridgeBaseUrl()}/api/ai/unload`, {
@@ -1080,6 +1470,9 @@
   }
 
   async function streamChatRequest(payload, handlers, signal) {
+    if (connectionState.via === "extension") {
+      return extTransport.streamOllama(payload, handlers, signal);
+    }
     const endpoint = getChatEndpoint();
 
     const onToken = typeof handlers === "function" ? handlers : handlers?.onToken || (() => {});
@@ -1472,14 +1865,42 @@
       if (nlmState.loading) {
         statusEl.textContent = "⏳ טוען מחברות NotebookLM...";
       } else if (!nlmState.loaded) {
-        statusEl.textContent = "ממתין לבדיקת חיבור לגשר המקומי";
-      } else if (!nlmState.installed) {
-        statusEl.textContent = "⚠️ notebooklm-py לא מותקן בשרת";
+        statusEl.textContent = "ממתין לבדיקת חיבור לתוסף ד״ר חתול";
+      } else if (nlmState.transport === "none" && !nlmState.installed) {
+        statusEl.textContent = extensionState.installed
+          ? "⚠️ לא נמצא חיבור פעיל ל-NotebookLM"
+          : "ℹ️ נדרש תוסף Chrome/Edge (ד״ר חתול)";
       } else if (!nlmState.authenticated) {
-        statusEl.textContent = "⚠️ נדרשת התחברות (notebooklm login)";
+        statusEl.textContent =
+          nlmState.transport === "bridge"
+            ? "⚠️ נדרשת התחברות (notebooklm login)"
+            : "⚠️ יש להתחבר ל-NotebookLM בלשונית Google";
       } else {
         statusEl.textContent = `✓ מחובר (${nlmState.notebooks.length} מחברות)`;
       }
+    }
+
+    const transportEl = el("medgemmaNlmTransportLabel");
+    if (transportEl) {
+      if (nlmState.transport === "extension") {
+        const outdated = isExtensionOutdated(extensionState.version, DR_HATUL_EXPECTED_EXT_VERSION);
+        transportEl.textContent = outdated
+          ? `ערוץ חיבור: תוסף דפדפן (v${extensionState.version}) · זמין עדכון v${DR_HATUL_EXPECTED_EXT_VERSION}`
+          : `ערוץ חיבור: תוסף דפדפן${extensionState.version ? ` (v${extensionState.version})` : ""} · מיפוי אישי נשמר בדפדפן`;
+      } else if (nlmState.transport === "bridge") {
+        transportEl.textContent = "ערוץ חיבור: גשר מנהל מקומי (server.py)";
+      } else if (extensionState.installed) {
+        transportEl.textContent = "ערוץ חיבור: תוסף דפדפן מותקן";
+      } else if (!isChromiumDesktopBrowser()) {
+        transportEl.textContent = "ערוץ חיבור: החיבור ל-NotebookLM זמין כרגע ב-Chrome/Edge בדסקטופ";
+      } else {
+        transportEl.textContent = "ערוץ חיבור: התוסף טרם הותקן בדפדפן זה";
+      }
+    }
+
+    const loginBtn = el("medgemmaNlmLoginBtn");
+    if (loginBtn) {
+      loginBtn.classList.toggle("hidden", nlmState.transport !== "bridge");
     }
 
     const subjects = nlmState.map?.subjects || {};
@@ -1494,33 +1915,63 @@
     );
   }
 
-  async function loadNlmStatus(force = false) {
+  async function loadNlmStatus(force = false, { allowBridgeFallback = false } = {}) {
     if (nlmState.loading) return nlmState;
     if (nlmState.loaded && !force) return nlmState;
 
     nlmState.loading = true;
+    nlmState.map = loadLocalNlmMap();
     renderNlmSettingsUI();
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
-      const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/status`, {
-        method: "GET",
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      const data = await res.json();
-      nlmState.installed = Boolean(data?.installed);
-      nlmState.authenticated = Boolean(data?.authenticated);
-      nlmState.notebooks = Array.isArray(data?.notebooks) ? data.notebooks : [];
-      if (data?.map && typeof data.map === "object") {
-        nlmState.map = data.map;
+      // Priority 1: Chrome/Edge MV3 Extension (zero PNA popup, personal session)
+      const hasExt = await detectExtensionBridge(force);
+      if (hasExt) {
+        const data = await extTransport.request("NLM_STATUS", {}, { timeoutMs: 12000 });
+        nlmState.transport = "extension";
+        nlmState.installed = true;
+        nlmState.authenticated = Boolean(data?.authenticated);
+        nlmState.notebooks = Array.isArray(data?.notebooks) ? data.notebooks : [];
+        nlmState.map = loadLocalNlmMap();
+        nlmState.error = data?.error || "";
+        nlmState.loaded = true;
+        return nlmState;
       }
-      nlmState.error = data?.error || "";
+
+      // Priority 2: Admin / localhost server.py bridge (never auto-probed for public users!)
+      if (permissions.allowLocalBridgeAutoProbe || allowBridgeFallback) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/status`, {
+          method: "GET",
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        const data = await res.json();
+        nlmState.transport = "bridge";
+        nlmState.installed = Boolean(data?.installed);
+        nlmState.authenticated = Boolean(data?.authenticated);
+        nlmState.notebooks = Array.isArray(data?.notebooks) ? data.notebooks : [];
+        if (permissions.allowCloudProviders && data?.map && typeof data.map === "object") {
+          nlmState.map = normalizeNlmMap(data.map);
+        } else {
+          nlmState.map = loadLocalNlmMap();
+        }
+        nlmState.error = data?.error || "";
+        nlmState.loaded = true;
+        return nlmState;
+      }
+
+      // Public user without extension: stay silent (no localhost fetch, no PNA popup)
+      nlmState.transport = "none";
+      nlmState.installed = false;
+      nlmState.authenticated = false;
+      nlmState.notebooks = [];
+      nlmState.error = "";
       nlmState.loaded = true;
     } catch (err) {
       nlmState.loaded = true;
       nlmState.authenticated = false;
-      nlmState.error = err?.message || "הגשר המקומי (server.py) לא זמין";
+      nlmState.error = err?.message || "לא הצלחתי לבדוק את החיבור ל-NotebookLM";
     } finally {
       nlmState.loading = false;
       renderNlmSettingsUI();
@@ -1616,7 +2067,7 @@
 
   async function saveNlmMapFromUI() {
     const btn = el("medgemmaNlmSaveBtn");
-    const payload = {
+    const payload = normalizeNlmMap({
       defaultNotebookId: el("mgNlmMap_default")?.value || "",
       subjects: {
         hematology: { id: el("mgNlmMap_hematology")?.value || "", label: "המטולוגיה" },
@@ -1625,26 +2076,31 @@
         gastro: { id: el("mgNlmMap_gastro")?.value || "", label: "עיכול" },
         pathology: { id: el("mgNlmMap_pathology")?.value || "", label: "פתולוגיה" },
       },
-    };
+    });
     if (btn) {
       btn.disabled = true;
       btn.textContent = "⏳ שומר...";
     }
     try {
-      const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/map`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (data?.ok && data?.map) {
-        nlmState.map = data.map;
-      } else {
-        nlmState.map = payload;
+      // Always persist personal mapping in localStorage (mikbatz2_nlm_map_v1)
+      nlmState.map = saveLocalNlmMap(payload);
+
+      // Only full admin connected to server.py bridge also syncs notebook_map.json
+      if (permissions.allowCloudProviders && nlmState.transport === "bridge") {
+        const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/map`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (data?.ok && data?.map) {
+          nlmState.map = saveLocalNlmMap(data.map);
+        }
       }
       if (btn) btn.textContent = "✓ המיפוי נשמר";
       renderContextBar();
       renderStatusUI();
+      if (drawerOpen) renderMessages();
     } catch {
       if (btn) btn.textContent = "⚠️ שגיאה בשמירה";
     } finally {
@@ -1675,6 +2131,24 @@
   }
 
   async function askNotebookLm({ notebookId, subjectId, prompt, conversationId }, signal) {
+    if (!notebookId) {
+      const err = new Error("לא נבחרה מחברת לנושא זה — פתח מיפוי מחברות בהגדרות.");
+      err.errorCode = "NLM_NO_NOTEBOOK";
+      throw err;
+    }
+    if (nlmState.transport === "extension" || extensionState.installed) {
+      const data = await extTransport.request(
+        "NLM_ASK",
+        { notebookId, subjectId, prompt, conversationId },
+        { timeoutMs: 90000, signal }
+      );
+      return data;
+    }
+    if (!permissions.allowLocalBridgeAutoProbe && nlmState.transport !== "bridge") {
+      const err = new Error("יש להתקין את תוסף ד״ר חתול כדי להתחבר ל-NotebookLM.");
+      err.errorCode = "NLM_NO_EXTENSION";
+      throw err;
+    }
     const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/ask`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1692,6 +2166,13 @@
   }
 
   async function resetNotebookLmConversation({ notebookId, subjectId, conversationId = "" }) {
+    if (nlmState.transport === "extension" || extensionState.installed) {
+      return extTransport.request(
+        "NLM_RESET",
+        { notebookId, subjectId, conversationId },
+        { timeoutMs: 15000 }
+      );
+    }
     const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/reset`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1702,6 +2183,55 @@
       throw new Error(data?.error || `שגיאת שרת (${res.status})`);
     }
     return data;
+  }
+
+  function renderPermissionsUI() {
+    const allowed = getAllowedProviders(permissions);
+    const provSel = el("medgemmaProviderSelect");
+    if (provSel) {
+      Array.from(provSel.options || []).forEach((opt) => {
+        const isAdminOnly = opt.dataset.mgAdminOnly === "true";
+        const permitted = allowed.includes(opt.value);
+        opt.hidden = !permitted || (isAdminOnly && !permissions.allowCloudProviders);
+        opt.disabled = opt.hidden;
+      });
+      settings.provider = sanitizeProvider(settings.provider, permissions);
+      provSel.value = settings.provider;
+    }
+    if (typeof document !== "undefined") {
+      document.querySelectorAll("[data-mg-admin-only='true']").forEach((node) => {
+        if (node.tagName === "OPTION") return;
+        node.classList.toggle("hidden", !permissions.allowCloudProviders);
+      });
+    }
+    renderProviderSpecificUI();
+  }
+
+  function renderProviderSpecificUI() {
+    const prov = settings.provider || DEFAULT_PROVIDER;
+    const isNlm = prov === "notebooklm";
+    const showOllamaSettings = prov === "ollama" || (prov === "hybrid" && permissions.allowCloudProviders);
+    el("medgemmaOllamaSettingsBlock")?.classList.toggle("hidden", !showOllamaSettings);
+    el("medgemmaNlmSettingsBlock")?.classList.toggle("hidden", !isNlm);
+    el("mgModeSelect")?.classList.toggle("hidden", isNlm);
+  }
+
+  function setPermissions(next = {}) {
+    permissions = {
+      allowCloudProviders: Boolean(next.allowCloudProviders),
+      canPublishCommunityNote: Boolean(next.canPublishCommunityNote),
+      allowLocalBridgeAutoProbe: Boolean(next.allowLocalBridgeAutoProbe),
+    };
+    const nextProvider = sanitizeProvider(settings.provider, permissions);
+    const providerChanged = nextProvider !== settings.provider;
+    settings.provider = nextProvider;
+    if (providerChanged) saveSettings();
+    if (initialized) {
+      renderPermissionsUI();
+      renderStatusUI();
+      renderContextBar();
+      if (drawerOpen) renderMessages();
+    }
   }
 
   function renderStatusUI() {
@@ -1720,7 +2250,8 @@
 
     const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
     const provider = settings.provider || DEFAULT_PROVIDER;
-    const canStopServer = isLocalHostOrigin() || connectionState.bridgeAvailable;
+    const canStopServer =
+      connectionState.via !== "extension" && (isLocalHostOrigin() || connectionState.bridgeAvailable);
 
     let badgeState = st;
     let badgeText = st;
@@ -1777,7 +2308,13 @@
       const titles = {
         unknown: "חיבור Ollama טרם נבדק",
         checking: isStartingOllama ? "מדליק ומחבר את Ollama..." : "בודק חיבור ל-Ollama...",
-        connected: `מחובר (${connectionState.via === "proxy" ? "גשר מקומי" : "ישיר"})`,
+        connected: `מחובר (${
+          connectionState.via === "extension"
+            ? "תוסף דפדפן"
+            : connectionState.via === "proxy"
+              ? "גשר מקומי"
+              : "ישיר"
+        })`,
         offline: "Ollama לא מחובר",
       };
       badgeText = labels[st] || st;
@@ -1825,6 +2362,7 @@
       });
     }
     renderMascotUI();
+    renderProviderSpecificUI();
     renderNlmSettingsUI();
   }
 
@@ -2026,6 +2564,231 @@
     return parts.join(" · ");
   }
 
+  function buildExtUpdateBannerHtml() {
+    if (!extensionState.installed) return "";
+    if (!isExtensionOutdated(extensionState.version, DR_HATUL_EXPECTED_EXT_VERSION)) return "";
+    return `<div class="mg-update-banner" role="status">
+      <span>יצאה גרסה חדשה לתוסף (<bdi dir="ltr">v${escapeHtml(DR_HATUL_EXPECTED_EXT_VERSION)}</bdi>, מותקן <bdi dir="ltr">v${escapeHtml(extensionState.version)}</bdi>).</span>
+      <div class="mg-step-actions">
+        <a class="mg-btn-primary mg-btn-compact mg-btn-link" href="${DR_HATUL_EXTENSION_URL}" download="dr-hatul-extension-v${DR_HATUL_EXPECTED_EXT_VERSION}.zip">⬇️ הורד עדכון (חינם)</a>
+        <a class="mg-btn-secondary mg-btn-compact mg-btn-link" href="${DR_HATUL_INSTALL_GUIDE_URL}#update" target="_blank" rel="noopener noreferrer">איך מעדכנים?</a>
+      </div>
+    </div>`;
+  }
+
+  function renderOnboardingCard(list, mode = settings.provider || DEFAULT_PROVIDER) {
+    if (!list) return;
+    const activeTabMode = mode === "ollama" ? "ollama" : "notebooklm";
+    const isChromium = isChromiumDesktopBrowser();
+    const extUrl = getExtensionsPageUrl();
+    const extInstalled = Boolean(extensionState.installed || nlmState.transport === "extension");
+    const isBridgeAdmin = nlmState.transport === "bridge" || permissions.allowLocalBridgeAutoProbe;
+    const nlmConnected = Boolean(nlmState.authenticated);
+    const hasMap = hasAnyNlmMapping(nlmState.map);
+    const ollamaConnected = connectionState.status === "connected";
+    const updateBannerHtml = buildExtUpdateBannerHtml();
+
+    const switcherHtml = `
+      <div class="mg-onboarding-switcher" role="tablist" aria-label="בחירת חיבור">
+        <button type="button" class="mg-onboarding-tab${activeTabMode === "notebooklm" ? " active" : ""}" id="mgOnboardTabNlm" role="tab" aria-selected="${activeTabMode === "notebooklm"}">📓 NotebookLM (מומלץ)</button>
+        <button type="button" class="mg-onboarding-tab${activeTabMode === "ollama" ? " active" : ""}" id="mgOnboardTabOllama" role="tab" aria-selected="${activeTabMode === "ollama"}">💻 מודל מקומי (Ollama)</button>
+      </div>
+    `;
+
+    let bodyHtml = "";
+    if (activeTabMode === "notebooklm") {
+      const browserNotice =
+        !isChromium && !extInstalled && !isBridgeAdmin
+          ? `<div class="mg-browser-notice">
+               החיבור ל-<bdi dir="ltr">NotebookLM</bdi> זמין כרגע בדפדפני <bdi dir="ltr">Chrome / Edge / Brave / Arc</bdi> בדסקטופ.
+               בדפדפן זה אפשר עדיין לעבוד מול <bdi dir="ltr">Ollama</bdi> מקומי בלשונית השנייה.
+             </div>`
+          : "";
+      const step1Done = extInstalled || isBridgeAdmin;
+      const step1Badge = step1Done ? "✓" : "1";
+      const step1Status = step1Done
+        ? `<span class="mg-step-status">${nlmState.transport === "bridge" ? "✓ גשר מנהל" : "✓ מותקן"}</span>`
+        : "";
+      const step1Actions = step1Done
+        ? ""
+        : `<div class="mg-step-actions">
+             <a class="mg-btn-primary mg-btn-compact mg-btn-link" href="${DR_HATUL_EXTENSION_URL}" download="dr-hatul-extension-v${DR_HATUL_EXPECTED_EXT_VERSION}.zip">⬇️ הורד תוסף (חינם)</a>
+             <a class="mg-btn-secondary mg-btn-compact mg-btn-link" href="${DR_HATUL_INSTALL_GUIDE_URL}" target="_blank" rel="noopener noreferrer">📖 מדריך מפורט</a>
+             <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgRetryNlmBtn">🔄 בדוק שוב</button>
+           </div>
+           <ol class="mg-mini-install-steps">
+             <li><strong>חילוץ:</strong> קליק ימני על קובץ ה־ZIP ← <strong>חלץ הכל</strong> (לא למחוק את התיקייה!).</li>
+             <li>
+               <strong>פתיחת עמוד התוספים:</strong> הדביקו בשורת הכתובת למעלה:
+               <span class="mg-inline-copy">
+                 <code dir="ltr">${escapeHtml(extUrl)}</code>
+                 <button type="button" class="mg-copy-chip" id="mgCopyExtUrlBtn">📋 העתק</button>
+               </span>
+             </li>
+             <li><strong>מצב מפתח:</strong> הפעילו את המתג <strong>מצב מפתח</strong> (<bdi dir="ltr">Developer mode</bdi>) בפינה העליונה.</li>
+             <li><strong>טעינה:</strong> לחצו <strong>טעינת פריט לא ארוז</strong> (<bdi dir="ltr">Load unpacked</bdi>) ← בחרו את התיקייה שחולצה ← רעננו את הדף.</li>
+           </ol>`;
+
+      const step2Done = nlmConnected;
+      const step2Actions =
+        nlmState.transport === "bridge"
+          ? `<div class="mg-step-actions">
+               <button type="button" class="mg-btn-primary mg-btn-compact" id="mgLoginNlmBtn">🔑 פתח חלון התחברות</button>
+               <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgRetryNlmBtn2">🔄 בדוק חיבור</button>
+             </div>`
+          : `<div class="mg-step-actions">
+               <a class="mg-btn-${step1Done && !step2Done ? "primary" : "secondary"} mg-btn-compact mg-btn-link" href="${NOTEBOOKLM_HOME_URL}" target="_blank" rel="noopener noreferrer">פתח NotebookLM להתחברות ↗</a>
+               <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgRetryNlmBtn2">🔄 בדוק חיבור</button>
+             </div>`;
+
+      bodyHtml = `
+        ${browserNotice}
+        ${updateBannerHtml}
+        <ol class="mg-onboarding-steps">
+          <li class="mg-onboarding-step${step1Done ? " is-done" : ""}">
+            <span class="mg-step-badge">${step1Badge}</span>
+            <div class="mg-step-body">
+              <div class="mg-step-title"><span>התקנת תוסף ד״ר חתול (חינם, כ־30 שניות)</span>${step1Status}</div>
+              <p class="mg-step-desc">ללא הרשמה וללא עלות — התקנה חד־פעמית ישירות בדפדפן.</p>
+              ${step1Actions}
+            </div>
+          </li>
+          <li class="mg-onboarding-step${step2Done ? " is-done" : ""}">
+            <span class="mg-step-badge">${step2Done ? "✓" : "2"}</span>
+            <div class="mg-step-body">
+              <div class="mg-step-title"><span>התחברות ל־<bdi dir="ltr">NotebookLM</bdi></span>${step2Done ? `<span class="mg-step-status">✓ מחובר (${nlmState.notebooks.length})</span>` : ""}</div>
+              <p class="mg-step-desc">משתמש בהתחברות ה־<bdi dir="ltr">Google</bdi> הקיימת שלך בדפדפן זה.</p>
+              ${step2Actions}
+            </div>
+          </li>
+          <li class="mg-onboarding-step${hasMap ? " is-done" : ""}">
+            <span class="mg-step-badge">${hasMap ? "✓" : "3"}</span>
+            <div class="mg-step-body">
+              <div class="mg-step-title"><span>מיפוי מחברות לפי נושא</span>${hasMap ? `<span class="mg-step-status">✓ נשמר</span>` : ""}</div>
+              <p class="mg-step-desc">בחירת מחברת לכל מקצוע. נשמר מקומית בדפדפן שלך בלבד.</p>
+              <div class="mg-step-actions">
+                <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgOpenNlmSettingsBtn">⚙️ פתח מיפוי מחברות</button>
+              </div>
+            </div>
+          </li>
+        </ol>
+        ${nlmState.error ? `<p class="mg-offline-error">${escapeHtml(nlmState.error)}</p>` : ""}
+        <p class="mg-onboarding-privacy">
+          החיבור משתמש בחשבון <bdi dir="ltr">NotebookLM</bdi> האישי שלך בדפדפן זה בלבד — האתר אינו מקבל גישה לחשבון או להיסטוריה שלך. מדובר בחיבור לא-רשמי שעלול לדרוש עדכון אם <bdi dir="ltr">Google</bdi> משנה את <bdi dir="ltr">NotebookLM</bdi>.
+        </p>
+      `;
+    } else {
+      const hasBridge = Boolean(
+        connectionState.bridgeAvailable ||
+          (permissions.allowLocalBridgeAutoProbe && isLocalHostOrigin())
+      );
+      const startLabel = isStartingOllama ? "⏳ מדליק ומחבר..." : "⚡ הדלק וחבר";
+      const showManualCmd = !extInstalled && !hasBridge;
+      bodyHtml = `
+        <ol class="mg-onboarding-steps">
+          <li class="mg-onboarding-step${extInstalled || ollamaConnected ? " is-done" : ""}">
+            <span class="mg-step-badge">${extInstalled || ollamaConnected ? "✓" : "1"}</span>
+            <div class="mg-step-body">
+              <div class="mg-step-title">
+                <span>${extInstalled ? "זיהוי אוטומטי דרך התוסף" : "הרצת Ollama במחשב"}</span>
+                ${extInstalled ? `<span class="mg-step-status">✓ תוסף מותקן</span>` : ""}
+              </div>
+              <p class="mg-step-desc">
+                ${
+                  extInstalled
+                    ? 'התוסף מתחבר ישירות ל־<bdi dir="ltr">127.0.0.1:11434</bdi> ללא צורך בהגדרת <bdi dir="ltr">OLLAMA_ORIGINS</bdi>.'
+                    : "ודא ש־Ollama פעיל ברקע עם המודל שלך (למשל <bdi dir=\"ltr\">medgemma2-mikbatz2</bdi>)."
+                }
+              </p>
+              ${
+                showManualCmd
+                  ? `<div class="mg-offline-helper">
+                       <code dir="ltr">${escapeHtml(OLLAMA_CORS_COMMAND)}</code>
+                       <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgCopyOllamaCmdBtn">📋 העתק פקודה</button>
+                     </div>`
+                  : ""
+              }
+            </div>
+          </li>
+          <li class="mg-onboarding-step${ollamaConnected ? " is-done" : ""}">
+            <span class="mg-step-badge">${ollamaConnected ? "✓" : "2"}</span>
+            <div class="mg-step-body">
+              <div class="mg-step-title"><span>בדיקת חיבור</span>${ollamaConnected ? `<span class="mg-step-status">✓ מחובר</span>` : ""}</div>
+              <div class="mg-step-actions">
+                ${
+                  hasBridge
+                    ? `<button type="button" class="mg-btn-primary mg-btn-compact" id="mgStartOllamaBtn" ${isStartingOllama ? "disabled" : ""}>${startLabel}</button>`
+                    : ""
+                }
+                <button type="button" class="mg-btn-${hasBridge ? "secondary" : "primary"} mg-btn-compact" id="mgRetryConnBtn" ${isStartingOllama ? "disabled" : ""}>🔄 בדוק חיבור</button>
+              </div>
+            </div>
+          </li>
+        </ol>
+        ${connectionState.error ? `<p class="mg-offline-error">${escapeHtml(connectionState.error)}</p>` : ""}
+      `;
+    }
+
+    list.innerHTML = `
+      <div class="mg-onboarding-card">
+        <div class="mg-onboarding-head">
+          <div class="mg-onboarding-title">חיבור ד״ר חתול 🐾</div>
+          <p class="mg-onboarding-sub">בחר איך לחבר את העוזר — הכל רץ ישירות מהדפדפן או מהמחשב שלך.</p>
+        </div>
+        ${switcherHtml}
+        ${bodyHtml}
+      </div>
+    `;
+
+    el("mgOnboardTabNlm")?.addEventListener("click", () => {
+      if (settings.provider !== "notebooklm") {
+        settings.provider = "notebooklm";
+        saveSettings();
+        renderPermissionsUI();
+        renderStatusUI();
+        renderContextBar();
+        if (!nlmState.loaded) loadNlmStatus();
+        else renderMessages();
+      }
+    });
+    el("mgOnboardTabOllama")?.addEventListener("click", () => {
+      if (settings.provider !== "ollama") {
+        settings.provider = "ollama";
+        saveSettings();
+        renderPermissionsUI();
+        renderStatusUI();
+        renderContextBar();
+        renderMessages();
+      }
+    });
+
+    const loginNlmBtn = el("mgLoginNlmBtn");
+    if (loginNlmBtn) loginNlmBtn.onclick = () => startNotebookLmLogin(loginNlmBtn);
+    const retryNlm = el("mgRetryNlmBtn");
+    if (retryNlm) retryNlm.onclick = () => loadNlmStatus(true, { allowBridgeFallback: permissions.allowLocalBridgeAutoProbe });
+    const retryNlm2 = el("mgRetryNlmBtn2");
+    if (retryNlm2) retryNlm2.onclick = () => loadNlmStatus(true, { allowBridgeFallback: permissions.allowLocalBridgeAutoProbe });
+    const openNlmSettings = el("mgOpenNlmSettingsBtn");
+    if (openNlmSettings) {
+      openNlmSettings.onclick = () => {
+        el("medgemmaSettingsPanel")?.classList.remove("hidden");
+        renderNlmSettingsUI();
+      };
+    }
+    const startBtn = el("mgStartOllamaBtn");
+    if (startBtn) startBtn.onclick = () => startOllama();
+    const retryBtn = el("mgRetryConnBtn");
+    if (retryBtn) retryBtn.onclick = () => checkConnection({ userInitiated: true });
+    const copyExtUrlBtn = el("mgCopyExtUrlBtn");
+    if (copyExtUrlBtn) {
+      copyExtUrlBtn.onclick = () => copyTextWithFeedback(getExtensionsPageUrl(), copyExtUrlBtn, "📋 העתק");
+    }
+    const copyCmdBtn = el("mgCopyOllamaCmdBtn");
+    if (copyCmdBtn) {
+      copyCmdBtn.onclick = () => copyTextWithFeedback(OLLAMA_CORS_COMMAND, copyCmdBtn, "📋 העתק פקודה");
+    }
+  }
+
   function renderMessages() {
     const list = el("medgemmaMessages");
     if (!list) return;
@@ -2034,35 +2797,12 @@
       loadNlmStatus();
     }
     if (settings.provider === "notebooklm" && nlmState.loaded && !nlmState.authenticated) {
-      list.innerHTML = `
-        <div class="mg-offline-card">
-          <div class="mg-offline-title">חיבור NotebookLM לא פעיל כרגע 📓</div>
-          <p class="mg-offline-desc">
-            יש להפעיל את הגשר המקומי (<bdi dir="ltr">server.py</bdi>) ולוודא התחברות חד-פעמית עם <code dir="ltr">notebooklm login</code>.
-          </p>
-          ${nlmState.error ? `<p class="mg-offline-error">${escapeHtml(nlmState.error)}</p>` : ""}
-          <div class="mg-offline-actions">
-            <button type="button" class="mg-btn-primary" id="mgLoginNlmBtn">🔑 פתח חלון התחברות</button>
-            <button type="button" class="mg-btn-secondary" id="mgRetryNlmBtn">🔄 בדוק חיבור שוב</button>
-            <button type="button" class="mg-btn-secondary" id="mgOpenNlmSettingsBtn">⚙️ הגדרות מיפוי</button>
-          </div>
-        </div>
-      `;
-      const loginNlmBtn = el("mgLoginNlmBtn");
-      if (loginNlmBtn) loginNlmBtn.onclick = () => startNotebookLmLogin(loginNlmBtn);
-      const retryNlm = el("mgRetryNlmBtn");
-      if (retryNlm) retryNlm.onclick = () => loadNlmStatus(true);
-      const openNlmSettings = el("mgOpenNlmSettingsBtn");
-      if (openNlmSettings) {
-        openNlmSettings.onclick = () => {
-          el("medgemmaSettingsPanel")?.classList.remove("hidden");
-        };
-      }
+      renderOnboardingCard(list, "notebooklm");
       return;
     }
 
     const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
-    if (settings.provider === "gemini" && !hasGeminiKey) {
+    if (permissions.allowCloudProviders && settings.provider === "gemini" && !hasGeminiKey) {
       list.innerHTML = `
         <div class="mg-offline-card">
           <div class="mg-offline-title">נדרש מפתח Gemini API חינמי ✨</div>
@@ -2085,6 +2825,20 @@
     }
 
     if (
+      settings.provider === "ollama" &&
+      (connectionState.status === "unknown" ||
+        shouldShowOfflineCard({
+          status: connectionState.status,
+          isStartingOllama,
+          provider: settings.provider,
+          hasGeminiKey,
+        }))
+    ) {
+      renderOnboardingCard(list, "ollama");
+      return;
+    }
+
+    if (
       shouldShowOfflineCard({
         status: connectionState.status,
         isStartingOllama,
@@ -2092,60 +2846,13 @@
         hasGeminiKey,
       })
     ) {
-      const startLabel = isStartingOllama ? "⏳ מדליק ומחבר..." : "⚡ הדלק וחבר";
-      const errHtml = connectionState.error
-        ? `<p class="mg-offline-error">${escapeHtml(connectionState.error)}</p>`
-        : "";
-      const showRemoteHelper =
-        !isLocalHostOrigin() && !connectionState.bridgeAvailable && !isStartingOllama;
-      const remoteHelperHtml = showRemoteHelper
-        ? `<div class="mg-offline-helper">
-             <span>הפעלה מהירה ב-PowerShell:</span>
-             <code dir="ltr">${escapeHtml(OLLAMA_CORS_COMMAND)}</code>
-             <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgCopyOllamaCmdBtn">📋 העתק פקודה</button>
-           </div>`
-        : "";
-      const offlineDesc = isLocalHostOrigin()
-        ? "אפשר להדליק ולחבר את Ollama ישירות בלחיצה אחת:"
-        : connectionState.bridgeAvailable
-          ? "גשר ההפעלה המקומי מוכן ברקע — לחץ על \"הדלק וחבר\" כדי להדליק את Ollama והמודל."
-          : "לחץ על \"הדלק וחבר\" אם שרת התרגול או Ollama רצים ברקע, עם המודל <code>medgemma2-mikbatz2</code>.";
-      list.innerHTML = `
-        <div class="mg-offline-card">
-          <div class="mg-offline-title">ד"ר חתול המקומי לא מחובר כרגע 🐱</div>
-          <p class="mg-offline-desc">
-            האתר ממשיך לעבוד כרגיל. ${offlineDesc}
-          </p>
-          ${errHtml}
-          <div class="mg-offline-actions">
-            <button type="button" class="mg-btn-primary" id="mgStartOllamaBtn" ${isStartingOllama ? "disabled" : ""}>${startLabel}</button>
-            <button type="button" class="mg-btn-secondary" id="mgRetryConnBtn" ${isStartingOllama ? "disabled" : ""}>🔄 בדוק חיבור שוב</button>
-          </div>
-          ${remoteHelperHtml}
-        </div>
-      `;
-      const startBtn = el("mgStartOllamaBtn");
-      if (startBtn) startBtn.onclick = () => startOllama();
-      const retryBtn = el("mgRetryConnBtn");
-      if (retryBtn) retryBtn.onclick = () => checkConnection();
-      const copyCmdBtn = el("mgCopyOllamaCmdBtn");
-      if (copyCmdBtn) {
-        copyCmdBtn.onclick = async () => {
-          try {
-            await navigator.clipboard?.writeText(OLLAMA_CORS_COMMAND);
-            copyCmdBtn.textContent = "✓ הועתק";
-            setTimeout(() => {
-              copyCmdBtn.textContent = "📋 העתק פקודה";
-            }, 1800);
-          } catch {}
-        };
-      }
+      renderOnboardingCard(list, "ollama");
       return;
     }
 
     const threadKey = getActiveThreadKey();
     const msgs = getThreadMessages(threadKey);
-    list.innerHTML = "";
+    list.innerHTML = buildExtUpdateBannerHtml();
 
     if (msgs.length === 0) {
       const empty = document.createElement("div");
@@ -2222,12 +2929,22 @@
         if (m.isNlmAuthError && !m.streaming) {
           const authActions = document.createElement("div");
           authActions.className = "mg-msg-actions";
-          const reAuthBtn = document.createElement("button");
-          reAuthBtn.type = "button";
-          reAuthBtn.className = "mg-save-note-btn";
-          reAuthBtn.textContent = "🔑 פתח חלון התחברות ל-NotebookLM";
-          reAuthBtn.onclick = () => startNotebookLmLogin(reAuthBtn);
-          authActions.appendChild(reAuthBtn);
+          if (nlmState.transport === "bridge") {
+            const reAuthBtn = document.createElement("button");
+            reAuthBtn.type = "button";
+            reAuthBtn.className = "mg-save-note-btn";
+            reAuthBtn.textContent = "🔑 פתח חלון התחברות ל-NotebookLM";
+            reAuthBtn.onclick = () => startNotebookLmLogin(reAuthBtn);
+            authActions.appendChild(reAuthBtn);
+          } else {
+            const openNlmLink = document.createElement("a");
+            openNlmLink.className = "mg-save-note-btn mg-btn-link";
+            openNlmLink.href = NOTEBOOKLM_HOME_URL;
+            openNlmLink.target = "_blank";
+            openNlmLink.rel = "noopener noreferrer";
+            openNlmLink.textContent = "🔑 פתח NotebookLM להתחברות ↗";
+            authActions.appendChild(openNlmLink);
+          }
           bubble.appendChild(authActions);
         }
 
@@ -2272,7 +2989,7 @@
           };
           limitActions.appendChild(resetNlmBtn);
 
-          if (settings.geminiApiKey && settings.geminiApiKey.trim()) {
+          if (permissions.allowCloudProviders && settings.geminiApiKey && settings.geminiApiKey.trim()) {
             const gemFallbackBtn = document.createElement("button");
             gemFallbackBtn.type = "button";
             gemFallbackBtn.className = "mg-save-note-btn";
@@ -2299,42 +3016,64 @@
           bubble.appendChild(limitActions);
         }
 
-        if (m.content && !m.isNlmLimitError && !m.isNlmAuthError && currentCtx.question?.id && !m.streaming) {
+        if (m.content && !m.isNlmLimitError && !m.isNlmAuthError && !m.streaming) {
           const actions = document.createElement("div");
           actions.className = "mg-msg-actions";
-          const saveBtn = document.createElement("button");
-          saveBtn.type = "button";
-          saveBtn.className = "mg-save-note-btn";
-          const qNumLabel = currentCtx.question.num ? `שאלה ${currentCtx.question.num}` : "השאלה הנוכחית";
-          const defaultLabel =
-            activeTab === "general" && currentCtx.question.num
-              ? `🐱 פרסם כהערת קהילה (${qNumLabel})`
-              : "🐱 פרסם כהערת קהילה";
-          saveBtn.textContent = defaultLabel;
-          saveBtn.title =
-            activeTab === "general"
-              ? `פרסם כהערת קהילה של ד"ר חתול ל${currentCtx.question.exam ? `${currentCtx.question.exam} · ` : ""}${qNumLabel}`
-              : 'פרסם כהערת קהילה של ד"ר חתול לשאלה זו';
-          saveBtn.onclick = async () => {
-            if (typeof callbacks.onSaveToNote !== "function") return;
+
+          const copyBtn = document.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.className = "mg-save-note-btn mg-copy-btn";
+          copyBtn.textContent = "📋 העתק תשובה";
+          copyBtn.title = "העתק תשובה נקייה ללא מספרי ציטוט";
+          copyBtn.onclick = async () => {
             const cleanedText = stripNotebookCitations(m.content);
             if (!cleanedText) return;
-            saveBtn.disabled = true;
-            saveBtn.textContent = "⏳ מפרסם...";
             try {
-              const saved = await callbacks.onSaveToNote(cleanedText, currentCtx.question.id);
-              if (saved !== false) {
-                saveBtn.textContent = "✓ פורסם לקהילה";
-                setTransientMood("happy", 2000);
-                return;
-              }
-            } catch {
-              // Handled by callback toast
-            }
-            saveBtn.disabled = false;
-            saveBtn.textContent = defaultLabel;
+              await navigator.clipboard?.writeText(cleanedText);
+              copyBtn.textContent = "✓ הועתק";
+              setTimeout(() => {
+                copyBtn.textContent = "📋 העתק תשובה";
+              }, 1800);
+            } catch {}
           };
-          actions.appendChild(saveBtn);
+          actions.appendChild(copyBtn);
+
+          if (permissions.canPublishCommunityNote && currentCtx.question?.id) {
+            const saveBtn = document.createElement("button");
+            saveBtn.type = "button";
+            saveBtn.className = "mg-save-note-btn";
+            const qNumLabel = currentCtx.question.num ? `שאלה ${currentCtx.question.num}` : "השאלה הנוכחית";
+            const defaultLabel =
+              activeTab === "general" && currentCtx.question.num
+                ? `🐱 פרסם כהערת קהילה (${qNumLabel})`
+                : "🐱 פרסם כהערת קהילה";
+            saveBtn.textContent = defaultLabel;
+            saveBtn.title =
+              activeTab === "general"
+                ? `פרסם כהערת קהילה של ד"ר חתול ל${currentCtx.question.exam ? `${currentCtx.question.exam} · ` : ""}${qNumLabel}`
+                : 'פרסם כהערת קהילה של ד"ר חתול לשאלה זו';
+            saveBtn.onclick = async () => {
+              if (typeof callbacks.onSaveToNote !== "function") return;
+              const cleanedText = stripNotebookCitations(m.content);
+              if (!cleanedText) return;
+              saveBtn.disabled = true;
+              saveBtn.textContent = "⏳ מפרסם...";
+              try {
+                const saved = await callbacks.onSaveToNote(cleanedText, currentCtx.question.id);
+                if (saved !== false) {
+                  saveBtn.textContent = "✓ פורסם לקהילה";
+                  setTransientMood("happy", 2000);
+                  return;
+                }
+              } catch {
+                // Handled by callback toast
+              }
+              saveBtn.disabled = false;
+              saveBtn.textContent = defaultLabel;
+            };
+            actions.appendChild(saveBtn);
+          }
+
           bubble.appendChild(actions);
         }
       } else {
@@ -2382,37 +3121,13 @@
       content: m.content,
     }));
 
-    const provider = options.providerOverride || settings.provider || DEFAULT_PROVIDER;
+    const requestedProvider = options.providerOverride || settings.provider || DEFAULT_PROVIDER;
+    const provider = sanitizeProvider(requestedProvider, permissions);
     if (provider === "notebooklm" && !nlmState.loaded && !nlmState.loading) {
-      loadNlmStatus();
+      await loadNlmStatus();
     }
     if (provider === "notebooklm" && nlmState.loaded && !nlmState.authenticated) {
-      const list = el("medgemmaMessages");
-      if (!list) return;
-      list.innerHTML = `
-        <div class="mg-offline-card">
-          <div class="mg-offline-title">חיבור NotebookLM לא פעיל כרגע 📓</div>
-          <p class="mg-offline-desc">
-            יש להפעיל את הגשר המקומי (<bdi dir="ltr">server.py</bdi>) ולוודא התחברות חד-פעמית עם <code dir="ltr">notebooklm login</code>.
-          </p>
-          ${nlmState.error ? `<p class="mg-offline-error">${escapeHtml(nlmState.error)}</p>` : ""}
-          <div class="mg-offline-actions">
-            <button type="button" class="mg-btn-primary" id="mgLoginNlmBtn">🔑 פתח חלון התחברות</button>
-            <button type="button" class="mg-btn-secondary" id="mgRetryNlmBtn">🔄 בדוק חיבור שוב</button>
-            <button type="button" class="mg-btn-secondary" id="mgOpenNlmSettingsBtn">⚙️ הגדרות מיפוי</button>
-          </div>
-        </div>
-      `;
-      const loginNlmBtn = el("mgLoginNlmBtn");
-      if (loginNlmBtn) loginNlmBtn.onclick = () => startNotebookLmLogin(loginNlmBtn);
-      const retryNlm = el("mgRetryNlmBtn");
-      if (retryNlm) retryNlm.onclick = () => loadNlmStatus(true);
-      const openNlmSettings = el("mgOpenNlmSettingsBtn");
-      if (openNlmSettings) {
-        openNlmSettings.onclick = () => {
-          el("medgemmaSettingsPanel")?.classList.remove("hidden");
-        };
-      }
+      renderOnboardingCard(el("medgemmaMessages"), "notebooklm");
       return;
     }
 
@@ -2426,13 +3141,13 @@
     }
 
     if (provider === "ollama" && connectionState.status !== "connected") {
-      const ok = await checkConnection();
+      const ok = await checkConnection({ userInitiated: true });
       if (!ok) return;
     } else if (provider === "hybrid" && connectionState.status === "unknown") {
-      const ok = await checkConnection();
+      const ok = await checkConnection({ userInitiated: true });
       if (!ok && !hasGeminiKey) return;
     } else if (provider === "hybrid" && !hasGeminiKey && connectionState.status !== "connected") {
-      const ok = await checkConnection();
+      const ok = await checkConnection({ userInitiated: true });
       if (!ok) return;
     }
 
@@ -2508,9 +3223,14 @@
     ];
 
     const isNlmProvider = provider === "notebooklm";
-    const useGemini = !isNlmProvider && hasGeminiKey && (provider === "gemini" || provider === "hybrid");
+    const useGemini =
+      !isNlmProvider &&
+      permissions.allowCloudProviders &&
+      hasGeminiKey &&
+      (provider === "gemini" || provider === "hybrid");
     const useHybridImage =
       !isNlmProvider &&
+      permissions.allowCloudProviders &&
       provider === "hybrid" &&
       hasGeminiKey &&
       connectionState.status === "connected" &&
@@ -2966,11 +3686,19 @@
       document.body.classList.add("medgemma-open");
     }
     renderModeBar();
+    renderProviderSpecificUI();
     renderContextBar();
     renderQuickPrompts();
     renderMessages();
-    if (connectionState.status === "unknown") {
-      checkConnection().then((ok) => {
+    if (settings.provider === "notebooklm") {
+      if (!nlmState.loaded && !nlmState.loading) {
+        loadNlmStatus();
+      } else {
+        renderMascotUI();
+      }
+    } else if (connectionState.status === "unknown") {
+      // Passive check only: checks extension (zero PNA); only probes 127.0.0.1 for admin localhost.
+      checkConnection({ userInitiated: false }).then((ok) => {
         if (ok) warmupActiveModel();
       });
     } else if (!isStreaming && connectionState.status === "connected") {
@@ -3067,6 +3795,11 @@
       onSaveToNote: opts.onSaveToNote || null,
       onStateChange: opts.onStateChange || null,
     };
+    permissions = {
+      allowCloudProviders: Boolean(opts.allowCloudProviders),
+      canPublishCommunityNote: Boolean(opts.canPublishCommunityNote),
+      allowLocalBridgeAutoProbe: Boolean(opts.allowLocalBridgeAutoProbe),
+    };
 
     loadSettings();
     loadHistory();
@@ -3116,7 +3849,7 @@
     el("medgemmaDirectUrlInput")?.addEventListener("change", (e) => {
       settings.directUrl = String(e.target.value || DEFAULT_DIRECT_URL).replace(/\/+$/, "");
       saveSettings();
-      checkConnection();
+      checkConnection({ userInitiated: true });
     });
 
     el("medgemmaModelSelect")?.addEventListener("change", (e) => {
@@ -3125,17 +3858,17 @@
     });
 
     el("medgemmaProviderSelect")?.addEventListener("change", (e) => {
-      const val = String(e.target.value || DEFAULT_PROVIDER);
-      if (["hybrid", "gemini", "ollama", "notebooklm"].includes(val)) {
-        settings.provider = val;
-        saveSettings();
-        if (val === "notebooklm" && !nlmState.loaded) {
-          loadNlmStatus();
-        }
-        renderStatusUI();
-        renderContextBar();
-        renderMessages();
+      const val = sanitizeProvider(String(e.target.value || DEFAULT_PROVIDER), permissions);
+      settings.provider = val;
+      e.target.value = val;
+      saveSettings();
+      if (val === "notebooklm" && !nlmState.loaded) {
+        loadNlmStatus();
       }
+      renderPermissionsUI();
+      renderStatusUI();
+      renderContextBar();
+      renderMessages();
     });
 
     el("medgemmaNlmLoginBtn")?.addEventListener("click", (e) => {
@@ -3144,7 +3877,7 @@
 
     el("medgemmaNlmRefreshBtn")?.addEventListener("click", () => {
       touchActivity({ render: false });
-      loadNlmStatus(true);
+      loadNlmStatus(true, { allowBridgeFallback: permissions.allowLocalBridgeAutoProbe });
     });
 
     el("medgemmaNlmSaveBtn")?.addEventListener("click", () => {
@@ -3161,7 +3894,7 @@
       const nextKey = String(e.target.value || "").trim();
       const hadKey = Boolean(settings.geminiApiKey);
       settings.geminiApiKey = nextKey;
-      if (!hadKey && nextKey && settings.provider === "ollama") {
+      if (!hadKey && nextKey && permissions.allowCloudProviders && settings.provider === "ollama") {
         settings.provider = "hybrid";
         const provSel = el("medgemmaProviderSelect");
         if (provSel) provSel.value = "hybrid";
@@ -3195,7 +3928,7 @@
     });
 
     el("medgemmaStartServerBtn")?.addEventListener("click", () => startOllama());
-    el("medgemmaCheckConnBtn")?.addEventListener("click", () => checkConnection());
+    el("medgemmaCheckConnBtn")?.addEventListener("click", () => checkConnection({ userInitiated: true }));
     el("medgemmaUnloadBtn")?.addEventListener("click", async () => {
       const btn = el("medgemmaUnloadBtn");
       if (btn) {
@@ -3290,6 +4023,7 @@
     const geminiKeyInput = el("medgemmaGeminiKeyInput");
     if (geminiKeyInput) geminiKeyInput.value = settings.geminiApiKey || "";
 
+    renderPermissionsUI();
     syncAvailabilityUI();
     renderStatusUI();
     renderModeBar();
@@ -3303,6 +4037,7 @@
     isOpen: () => drawerOpen,
     isAvailable: () => available,
     setAvailable,
+    setPermissions,
     setMode,
     getMode: () => settings.mode,
     setQuestionContext,
@@ -3312,7 +4047,24 @@
     setTransientMood,
     MASCOT_SPRITES,
     resolveMascotMood,
+    // Constants
+    STORAGE_NLM_MAP_KEY,
+    DR_HATUL_EXPECTED_EXT_VERSION,
+    DR_HATUL_EXTENSION_URL,
+    DR_HATUL_INSTALL_GUIDE_URL,
     // Pure helpers
+    getAllowedProviders,
+    sanitizeProvider,
+    createEmptyNlmMap,
+    normalizeNlmMap,
+    hasAnyNlmMapping,
+    loadLocalNlmMap,
+    saveLocalNlmMap,
+    isChromiumDesktopBrowser,
+    getExtensionsPageUrl,
+    compareSemver,
+    isExtensionOutdated,
+    createExtensionTransport,
     escapeHtml,
     wrapEnglishBdi,
     stripAssistantPreamble,
