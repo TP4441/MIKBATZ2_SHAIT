@@ -3,7 +3,7 @@
   "minimum_chrome_version": "110",
   "name": "ד״ר חתול — גשר ל-NotebookLM ו-Ollama",
   "short_name": "ד״ר חתול",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "מחבר את ד״ר חתול באתר התרגול (מקבץ 2) לחשבון NotebookLM האישי שלך או ל-Ollama מקומי — ללא סקריפטים וללא שרתים חיצוניים.",
   "icons": {
     "16": "icons/icon16.png",
@@ -23,6 +23,7 @@
     "service_worker": "service_worker.js"
   },
   "host_permissions": [
+    "https://notebook.google.com/*",
     "https://notebooklm.google.com/*",
     "http://127.0.0.1:11434/*",
     "http://localhost:11434/*"

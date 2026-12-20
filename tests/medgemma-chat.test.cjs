@@ -672,12 +672,12 @@ test("extension/content.js origin allowlist rejects unauthorized origins", () =>
 
 test("free ZIP distribution, extension URL detection, and semver update check", () => {
   const mod = require("../medgemma-chat.js");
-  assert.equal(mod.DR_HATUL_EXPECTED_EXT_VERSION, "1.0.0");
-  assert.equal(mod.DR_HATUL_EXTENSION_URL, "downloads/dr-hatul-extension-v1.0.0.zip");
+  assert.equal(mod.DR_HATUL_EXPECTED_EXT_VERSION, "1.0.1");
+  assert.equal(mod.DR_HATUL_EXTENSION_URL, "downloads/dr-hatul-extension-v1.0.1.zip");
   assert.equal(mod.DR_HATUL_INSTALL_GUIDE_URL, "install-extension.html");
 
   const rootDir = path.resolve(__dirname, "..");
-  const distZip = path.join(rootDir, "dist", "dr-hatul-extension-v1.0.0.zip");
+  const distZip = path.join(rootDir, "dist", "dr-hatul-extension-v1.0.1.zip");
   const siteZip = path.join(rootDir, mod.DR_HATUL_EXTENSION_URL);
   const guideHtml = path.join(rootDir, mod.DR_HATUL_INSTALL_GUIDE_URL);
   assert.ok(fs.existsSync(siteZip), "Missing public download ZIP in downloads/");

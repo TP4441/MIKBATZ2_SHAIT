@@ -1,8 +1,8 @@
 (() => {
   "use strict";
 
-  const EXT_VERSION = "1.0.0";
-  const NLM_BASE_URL = "https://notebooklm.google.com";
+  const EXT_VERSION = "1.0.1";
+  const NLM_BASE_URL = "https://notebook.google.com";
   const NLM_BATCH_URL = `${NLM_BASE_URL}/_/LabsTailwindUi/data/batchexecute`;
   const NLM_QUERY_URL = `${NLM_BASE_URL}/_/LabsTailwindUi/data/google.internal.labs.tailwind.orchestration.v1.LabsTailwindOrchestrationService/GenerateFreeFormStreamed`;
   const DEFAULT_BL = "boq_labs-tailwind-frontend_20260801.00_p0";
@@ -57,7 +57,7 @@
     return m ? m[0] : "";
   }
 
-  function makeAuthError(msg = "יש להתחבר לחשבון Google ב-notebooklm.google.com בלשונית זו.") {
+  function makeAuthError(msg = "יש להתחבר לחשבון Google ב-notebook.google.com בלשונית זו.") {
     const err = new Error(msg);
     err.errorCode = "NLM_AUTH";
     return err;
@@ -73,6 +73,14 @@
       credentials: "include",
       redirect: "follow",
       cache: "no-store",
+    }).catch((err) => {
+      cachedTokens = null;
+      const wrapped = new Error(
+        "נכשל החיבור ל-notebook.google.com (חסימת CORS/הפניה או הרשאת אתר בתוסף). ודא שהתוסף מעודכן, ש-Site access מאופשר ל-notebook.google.com ושאתה מחובר באותו פרופיל דפדפן."
+      );
+      wrapped.errorCode = "NLM_NETWORK";
+      wrapped.cause = err;
+      throw wrapped;
     });
 
     if (res.url && res.url.includes("accounts.google.com")) {

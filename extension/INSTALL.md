@@ -3,7 +3,7 @@
 המדריך מיועד למשתמשי מחשב (**Chrome / Edge / Brave / Arc**). קיים גם מדריך אינטראקטיבי ויזואלי באתר עצמו: `install-extension.html`.
 
 ## שלבי התקנה
-1. הורד את הקובץ `dr-hatul-extension-v1.0.0.zip` (מתוך האתר ב-`downloads/dr-hatul-extension-v1.0.0.zip` או מתיקיית `dist/`).
+1. הורד את הקובץ `dr-hatul-extension-v1.0.1.zip` (מתוך האתר ב-`downloads/dr-hatul-extension-v1.0.1.zip` או מתיקיית `dist/`).
 2. **חלץ הכל** לתיקייה קבועה במחשב (למשל ב„מסמכים”). **אל תמחק את התיקייה** אחרי ההתקנה — הדפדפן קורא ממנה את התוסף.
 3. פתח לשונית חדשה והדבק את הכתובת:
    - **Chrome:** `chrome://extensions`

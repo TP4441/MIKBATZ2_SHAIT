@@ -20,7 +20,10 @@
       if (nlmMeta) nlmMeta.textContent = `נמצאו ${count} מחברות בחשבון שלך.`;
     } else {
       setBadge(nlmBadge, "off", "לא מחובר");
-      if (nlmMeta) nlmMeta.textContent = "התחבר ל-Google בלשונית NotebookLM כדי להשתמש במחברות שלך.";
+      if (nlmMeta) {
+        nlmMeta.textContent =
+          data?.error || "התחבר ל-Google בלשונית NotebookLM כדי להשתמש במחברות שלך.";
+      }
     }
   });
 

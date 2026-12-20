@@ -93,7 +93,7 @@
     if (activeOs === "mac") {
       if (unzipText) {
         unzipText.innerHTML =
-          'אחרי שלחצתם על <strong>הורד את התוסף</strong> למעלה, פתחו את תיקיית <bdi dir="ltr">Downloads</bdi> ב־Finder ולחצו <strong>לחיצה כפולה</strong> על הקובץ <span class="nowrap-ltr">dr-hatul-extension-v1.0.0.zip</span>. העבירו את התיקייה שנוצרה לתיקיית <bdi dir="ltr">Documents</bdi>.';
+          'אחרי שלחצתם על <strong>הורד את התוסף</strong> למעלה, פתחו את תיקיית <bdi dir="ltr">Downloads</bdi> ב־Finder ולחצו <strong>לחיצה כפולה</strong> על הקובץ <span class="nowrap-ltr">dr-hatul-extension-v1.0.1.zip</span>. העבירו את התיקייה שנוצרה לתיקיית <bdi dir="ltr">Documents</bdi>.';
       }
       if (unzipMockBtn) unzipMockBtn.textContent = "לחיצה כפולה לפתיחה ב-Finder";
       if (unzipMockHint) {
@@ -103,7 +103,7 @@
     } else {
       if (unzipText) {
         unzipText.innerHTML =
-          'אחרי שלחצתם על <strong>הורד את התוסף</strong> למעלה, פתחו את תיקיית <strong>הורדות</strong> (<bdi dir="ltr">Downloads</bdi>), לחצו <strong>קליק ימני</strong> על הקובץ <span class="nowrap-ltr">dr-hatul-extension-v1.0.0.zip</span> ← <strong>חלץ הכל…</strong> (<bdi dir="ltr">Extract All…</bdi>).';
+          'אחרי שלחצתם על <strong>הורד את התוסף</strong> למעלה, פתחו את תיקיית <strong>הורדות</strong> (<bdi dir="ltr">Downloads</bdi>), לחצו <strong>קליק ימני</strong> על הקובץ <span class="nowrap-ltr">dr-hatul-extension-v1.0.1.zip</span> ← <strong>חלץ הכל…</strong> (<bdi dir="ltr">Extract All…</bdi>).';
       }
       if (unzipMockBtn) unzipMockBtn.textContent = "קליק ימני ← חלץ הכל (Extract All)";
       if (unzipMockHint) {

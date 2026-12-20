@@ -10,10 +10,10 @@
   const STORAGE_HISTORY_KEY = "mikbatz2_medgemma_history_v1";
   const STORAGE_SETTINGS_KEY = "mikbatz2_medgemma_settings_v1";
   const STORAGE_NLM_MAP_KEY = "mikbatz2_nlm_map_v1";
-  const DR_HATUL_EXPECTED_EXT_VERSION = "1.0.0";
+  const DR_HATUL_EXPECTED_EXT_VERSION = "1.0.1";
   const DR_HATUL_EXTENSION_URL = `downloads/dr-hatul-extension-v${DR_HATUL_EXPECTED_EXT_VERSION}.zip`;
   const DR_HATUL_INSTALL_GUIDE_URL = "install-extension.html";
-  const NOTEBOOKLM_HOME_URL = "https://notebooklm.google.com/";
+  const NOTEBOOKLM_HOME_URL = "https://notebook.google.com/";
   const DEFAULT_DIRECT_URL = "http://127.0.0.1:11434";
   const DEFAULT_BRIDGE_URL = "http://127.0.0.1:8765";
   const OLLAMA_CORS_COMMAND = '$env:OLLAMA_ORIGINS="*"; ollama serve';
@@ -1926,7 +1926,7 @@
       // Priority 1: Chrome/Edge MV3 Extension (zero PNA popup, personal session)
       const hasExt = await detectExtensionBridge(force);
       if (hasExt) {
-        const data = await extTransport.request("NLM_STATUS", {}, { timeoutMs: 12000 });
+        const data = await extTransport.request("NLM_STATUS", { force }, { timeoutMs: 12000 });
         nlmState.transport = "extension";
         nlmState.installed = true;
         nlmState.authenticated = Boolean(data?.authenticated);

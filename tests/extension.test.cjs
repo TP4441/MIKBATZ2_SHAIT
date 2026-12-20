@@ -105,14 +105,24 @@ test("parseStreamingChatResponse classifies terminal-only stream as NLM_RATE_LIM
 test("handleAction handles PING, NLM_STATUS auth vs connected, NLM_ASK, and OLLAMA_STATUS with mocked fetch", async () => {
   const ping = await sw.handleAction("PING");
   assert.equal(ping.ok, true);
-  assert.equal(ping.data.version, "1.0.0");
+  assert.equal(ping.data.version, "1.0.1");
   assert.deepEqual(ping.data.capabilities, ["notebooklm", "ollama"]);
 
   const origFetch = global.fetch;
   try {
+    // 0) Network / CORS redirect error -> NLM_STATUS returns clear Hebrew NLM_NETWORK message
+    global.fetch = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    const netErr = await sw.handleAction("NLM_STATUS", { force: true });
+    assert.equal(netErr.ok, true);
+    assert.equal(netErr.data.authenticated, false);
+    assert.equal(netErr.data.errorCode, "NLM_NETWORK");
+    assert.match(netErr.data.error, /notebook\.google\.com/);
+
     // 1) Signed-out Google redirect -> NLM_STATUS returns authenticated: false, NLM_AUTH
     global.fetch = async (url) => {
-      if (String(url).startsWith("https://notebooklm.google.com/")) {
+      if (String(url).startsWith("https://notebook.google.com/")) {
         return { ok: true, status: 200, url: "https://accounts.google.com/ServiceLogin", text: async () => "" };
       }
       throw new Error("unexpected fetch");
@@ -125,7 +135,7 @@ test("handleAction handles PING, NLM_STATUS auth vs connected, NLM_ASK, and OLLA
     // 2) Authenticated NotebookLM + Ollama running
     global.fetch = async (url) => {
       const u = String(url);
-      if (u === "https://notebooklm.google.com/") {
+      if (u === "https://notebook.google.com/") {
         return {
           ok: true,
           status: 200,
