@@ -7463,11 +7463,17 @@
     const streakEl = el("sessionStreak");
     if (streakEl) {
       streakEl.classList.toggle("hidden", streak < 1);
-      streakEl.classList.remove("streak-tier-1", "streak-tier-2", "streak-tier-3", "streak-pop");
+      streakEl.classList.remove("streak-tier-1", "streak-tier-2", "streak-tier-3", "streak-tier-4", "streak-tier-5", "streak-pop");
       if (streak >= 1) {
-        const tier = streak >= 5 ? "streak-tier-3" : streak >= 3 ? "streak-tier-2" : "streak-tier-1";
+        const tier = streak >= 12 ? "streak-tier-5"
+          : streak >= 8 ? "streak-tier-4"
+          : streak >= 5 ? "streak-tier-3"
+          : streak >= 3 ? "streak-tier-2"
+          : "streak-tier-1";
+        const power = Math.min(1, (streak - 1) / 14);
         streakEl.classList.add(tier);
-        const icon = streak >= 5 ? "⚡🔥" : "🔥";
+        streakEl.style.setProperty("--streak-power", power.toFixed(3));
+        const icon = streak >= 12 ? "👑🔥" : streak >= 5 ? "⚡🔥" : "🔥";
         const text = streak >= 3 ? `${icon} ${streak} ברצף!` : `${icon} רצף ${streak}`;
         if (streakEl.textContent !== text) {
           streakEl.textContent = text;
@@ -7477,6 +7483,7 @@
         streakEl.title = `רצף תשובות נכונות בסשן · שיא בסשן: ${bestStreak}`;
         streakEl.setAttribute("aria-label", `רצף של ${streak} תשובות נכונות`);
       } else {
+        streakEl.style.removeProperty("--streak-power");
         streakEl.textContent = "";
       }
     }
