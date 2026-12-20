@@ -628,7 +628,11 @@
   }
 
   if (typeof chrome !== "undefined" && chrome?.runtime?.onMessage) {
-    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (chrome.runtime.id && sender?.id && sender.id !== chrome.runtime.id) {
+      sendResponse({ ok: false, error: "Unauthorized sender", errorCode: "EXT_FORBIDDEN" });
+      return false;
+    }
     const { action, payload } = message || {};
     if (!action) {
       sendResponse({ ok: false, error: "Missing action" });
@@ -649,6 +653,12 @@
 
   if (typeof chrome !== "undefined" && chrome?.runtime?.onConnect) {
     chrome.runtime.onConnect.addListener((port) => {
+    if (chrome.runtime.id && port?.sender?.id && port.sender.id !== chrome.runtime.id) {
+      try {
+        port.disconnect();
+      } catch {}
+      return;
+    }
     if (port.name !== "dr-hatul-ollama-stream") return;
     let activeController = null;
 

@@ -26,7 +26,7 @@ const NOTE_IMAGE_META_CACHE_MAX = 500; // Max cached note_images metadata rows
 const VALID_USER_ROLES = new Set(["user", "supervisor"]);
 
 // Bump on every Worker deploy (YYYY.MM.DD.N).
-const WORKER_VERSION = "2026.12.17.1";
+const WORKER_VERSION = "2026.12.18.1";
 const WORKER_SCHEMA_VERSION = 11;
 const MAX_NOTE_IMAGES_PER_NOTE = 3;
 const MAX_NOTE_IMAGE_BYTES = 350 * 1024;
@@ -71,7 +71,6 @@ let telemetryState = {
   d1RowsWritten: 0,
   endpoints: {},
   lastFlushAt: 0,
-  flushing: null,
 };
 
 let githubMetricsCache = { fetchedAt: 0, data: null };
@@ -79,36 +78,29 @@ let githubVersionsCache = { fetchedAt: 0, data: null };
 let cfAnalyticsCache = { fetchedAt: 0, data: null };
 
 // In-memory per-isolate caches (safe across isolates: community cache is keyed by authoritative D1 community_version)
+// Never share pending Promises across requests (Cloudflare handle_cross_request_promise_resolution).
 let communityCache = { version: 0, data: null };
-let communityCacheInFlight = { version: 0, promise: null };
 let communityInvalidationEpoch = 0;
 
 let leaderboardCache = { entries: null, fetchedAt: 0 };
-let leaderboardInFlight = null;
 let leaderboardInvalidationEpoch = 0;
 
 let onlineUsersCache = { users: null, fetchedAt: 0 };
-let onlineUsersInFlight = null;
 let onlineUsersInvalidationEpoch = 0;
 
 let syncMetaCache = { data: null, fetchedAt: 0 };
-let syncMetaInFlight = null;
 let syncMetaInvalidationEpoch = 0;
 
 let takenNamesCache = { map: null, fetchedAt: 0 };
-let takenNamesInFlight = null;
 let takenNamesInvalidationEpoch = 0;
 
 let customIdentitiesCache = { list: null, fetchedAt: 0 };
-let customIdentitiesInFlight = null;
 let customIdentitiesInvalidationEpoch = 0;
 
 let blockedUsersCache = { map: null, fetchedAt: 0 };
-let blockedUsersInFlight = null;
 let blockedUsersInvalidationEpoch = 0;
 
 let r2QuotaCache = { data: null, fetchedAt: 0 };
-let r2QuotaInFlight = null;
 let r2QuotaInvalidationEpoch = 0;
 
 const noteImageMetaCache = new Map();
@@ -117,55 +109,46 @@ let r2PendingClassBState = {
   monthUtc: "",
   count: 0,
   lastFlushAt: 0,
-  flushing: null,
 };
 
 function invalidateCommunityCache() {
   communityInvalidationEpoch += 1;
   communityCache = { version: 0, data: null };
-  communityCacheInFlight = { version: 0, promise: null };
 }
 
 function invalidateLeaderboardCache() {
   leaderboardInvalidationEpoch += 1;
   leaderboardCache = { entries: null, fetchedAt: 0 };
-  leaderboardInFlight = null;
 }
 
 function invalidateOnlineUsersCache() {
   onlineUsersInvalidationEpoch += 1;
   onlineUsersCache = { users: null, fetchedAt: 0 };
-  onlineUsersInFlight = null;
 }
 
 function invalidateSyncMetaCache() {
   syncMetaInvalidationEpoch += 1;
   syncMetaCache = { data: null, fetchedAt: 0 };
-  syncMetaInFlight = null;
 }
 
 function invalidateTakenNamesCache() {
   takenNamesInvalidationEpoch += 1;
   takenNamesCache = { map: null, fetchedAt: 0 };
-  takenNamesInFlight = null;
 }
 
 function invalidateCustomIdentitiesCache() {
   customIdentitiesInvalidationEpoch += 1;
   customIdentitiesCache = { list: null, fetchedAt: 0 };
-  customIdentitiesInFlight = null;
 }
 
 function invalidateBlockedUsersCache() {
   blockedUsersInvalidationEpoch += 1;
   blockedUsersCache = { map: null, fetchedAt: 0 };
-  blockedUsersInFlight = null;
 }
 
 function invalidateR2QuotaCache() {
   r2QuotaInvalidationEpoch += 1;
   r2QuotaCache = { data: null, fetchedAt: 0 };
-  r2QuotaInFlight = null;
 }
 
 function setCachedNoteImageMeta(imageId, meta) {
@@ -515,25 +498,12 @@ async function getCachedCustomIdentitiesList(db, now = Date.now()) {
   ) {
     return customIdentitiesCache.list;
   }
-  if (customIdentitiesInFlight) {
-    return customIdentitiesInFlight;
-  }
-
   const epochBefore = customIdentitiesInvalidationEpoch;
-  const fetchPromise = getCustomIdentitiesList(db).then((list) => {
-    if (epochBefore === customIdentitiesInvalidationEpoch) {
-      customIdentitiesCache = { list, fetchedAt: Date.now() };
-    }
-    return list;
-  });
-
-  customIdentitiesInFlight = fetchPromise;
-  fetchPromise.finally(() => {
-    if (customIdentitiesInFlight === fetchPromise) {
-      customIdentitiesInFlight = null;
-    }
-  });
-  return fetchPromise;
+  const list = await getCustomIdentitiesList(db);
+  if (epochBefore === customIdentitiesInvalidationEpoch) {
+    customIdentitiesCache = { list, fetchedAt: Date.now() };
+  }
+  return list;
 }
 
 async function getCachedTakenNamesMap(db, now = Date.now()) {
@@ -543,25 +513,13 @@ async function getCachedTakenNamesMap(db, now = Date.now()) {
   ) {
     return takenNamesCache.map;
   }
-  if (takenNamesInFlight) {
-    return takenNamesInFlight;
-  }
 
   const epochBefore = takenNamesInvalidationEpoch;
-  const fetchPromise = getTakenNamesMap(db).then((map) => {
-    if (epochBefore === takenNamesInvalidationEpoch) {
-      takenNamesCache = { map, fetchedAt: Date.now() };
-    }
-    return map;
-  });
-
-  takenNamesInFlight = fetchPromise;
-  fetchPromise.finally(() => {
-    if (takenNamesInFlight === fetchPromise) {
-      takenNamesInFlight = null;
-    }
-  });
-  return fetchPromise;
+  const map = await getTakenNamesMap(db);
+  if (epochBefore === takenNamesInvalidationEpoch) {
+    takenNamesCache = { map, fetchedAt: Date.now() };
+  }
+  return map;
 }
 
 async function getCachedOnlineUsersList(db, now = Date.now()) {
@@ -572,25 +530,13 @@ async function getCachedOnlineUsersList(db, now = Date.now()) {
   ) {
     return onlineUsersCache.users.filter((u) => u.lastSeenAt >= cutoff);
   }
-  if (onlineUsersInFlight) {
-    return onlineUsersInFlight;
-  }
 
   const epochBefore = onlineUsersInvalidationEpoch;
-  const fetchPromise = getOnlineUsersList(db, now).then((users) => {
-    if (epochBefore === onlineUsersInvalidationEpoch) {
-      onlineUsersCache = { users, fetchedAt: Date.now() };
-    }
-    return users;
-  });
-
-  onlineUsersInFlight = fetchPromise;
-  fetchPromise.finally(() => {
-    if (onlineUsersInFlight === fetchPromise) {
-      onlineUsersInFlight = null;
-    }
-  });
-  return fetchPromise;
+  const users = await getOnlineUsersList(db, now);
+  if (epochBefore === onlineUsersInvalidationEpoch) {
+    onlineUsersCache = { users, fetchedAt: Date.now() };
+  }
+  return users;
 }
 
 function normalizeSyncCode(raw) {
@@ -1175,11 +1121,7 @@ async function verifyAgainstExistingIdentity(db, existing, userId, secretHash, t
   }
 
   if (!existing.client_secret_hash) {
-    await db
-      .prepare("UPDATE identities SET client_secret_hash = ?, last_seen_at = ? WHERE user_id = ?")
-      .bind(secretHash, now, userId)
-      .run();
-    return { ok: true, secretHash, identity: existing };
+    return { ok: false, status: 403, error: "Forbidden: unclaimed identity cannot be accessed" };
   }
 
   return { ok: false, status: 403, error: "Forbidden: clientSecret mismatch" };
@@ -1192,42 +1134,28 @@ async function getCachedBlockedUsersMap(db, now = Date.now()) {
   ) {
     return blockedUsersCache.map;
   }
-  if (blockedUsersInFlight) {
-    return blockedUsersInFlight;
-  }
-
   const epochBefore = blockedUsersInvalidationEpoch;
-  const fetchPromise = (async () => {
-    const map = new Map();
-    try {
-      const { results } = await db
-        .prepare("SELECT user_id, reason, blocked_at FROM blocked_users")
-        .all();
-      for (const row of results || []) {
-        if (row.user_id) {
-          map.set(row.user_id, {
-            blocked: true,
-            blockedAt: Number(row.blocked_at) || 0,
-            reason: String(row.reason || "").trim(),
-          });
-        }
+  const map = new Map();
+  try {
+    const { results } = await db
+      .prepare("SELECT user_id, reason, blocked_at FROM blocked_users")
+      .all();
+    for (const row of results || []) {
+      if (row.user_id) {
+        map.set(row.user_id, {
+          blocked: true,
+          blockedAt: Number(row.blocked_at) || 0,
+          reason: String(row.reason || "").trim(),
+        });
       }
-    } catch {
-      // Table might not exist yet before migration
     }
-    if (epochBefore === blockedUsersInvalidationEpoch) {
-      blockedUsersCache = { map, fetchedAt: Date.now() };
-    }
-    return map;
-  })();
-
-  blockedUsersInFlight = fetchPromise;
-  fetchPromise.finally(() => {
-    if (blockedUsersInFlight === fetchPromise) {
-      blockedUsersInFlight = null;
-    }
-  });
-  return fetchPromise;
+  } catch {
+    // Table might not exist yet before migration
+  }
+  if (epochBefore === blockedUsersInvalidationEpoch) {
+    blockedUsersCache = { map, fetchedAt: Date.now() };
+  }
+  return map;
 }
 
 async function getBlockedStatus(db, userId, existingIdentity = null) {
@@ -1427,41 +1355,18 @@ async function getCachedSyncMetaState(db, now = Date.now()) {
       rawAnnouncement,
     };
   }
-  if (syncMetaInFlight) {
-    const res = await syncMetaInFlight;
-    const rawAnnouncement = res.rawAnnouncement || null;
-    const activeAnnouncement =
-      rawAnnouncement && (!rawAnnouncement.expiresAt || rawAnnouncement.expiresAt > now)
-        ? rawAnnouncement
-        : null;
-    return {
-      communityVersion: res.communityVersion,
-      announcement: activeAnnouncement,
-      rawAnnouncement,
+  const epochBefore = syncMetaInvalidationEpoch;
+  const data = await getSyncMetaState(db, now);
+  if (epochBefore === syncMetaInvalidationEpoch) {
+    syncMetaCache = {
+      data: {
+        communityVersion: data.communityVersion,
+        rawAnnouncement: data.rawAnnouncement,
+      },
+      fetchedAt: Date.now(),
     };
   }
-
-  const epochBefore = syncMetaInvalidationEpoch;
-  const fetchPromise = getSyncMetaState(db, now).then((data) => {
-    if (epochBefore === syncMetaInvalidationEpoch) {
-      syncMetaCache = {
-        data: {
-          communityVersion: data.communityVersion,
-          rawAnnouncement: data.rawAnnouncement,
-        },
-        fetchedAt: Date.now(),
-      };
-    }
-    return data;
-  });
-
-  syncMetaInFlight = fetchPromise;
-  fetchPromise.finally(() => {
-    if (syncMetaInFlight === fetchPromise) {
-      syncMetaInFlight = null;
-    }
-  });
-  return fetchPromise;
+  return data;
 }
 
 async function getCommunityVersion(db) {
@@ -1641,26 +1546,11 @@ async function getCachedR2QuotaStatus(db, now = Date.now(), additionalBytes = 0)
   ) {
     return buildR2QuotaStatus(r2QuotaCache.data, additionalBytes);
   }
-  if (r2QuotaInFlight) {
-    const base = await r2QuotaInFlight;
-    return buildR2QuotaStatus(base, additionalBytes);
-  }
-
   const epochBefore = r2QuotaInvalidationEpoch;
-  const fetchPromise = fetchR2QuotaBase(db, now).then((base) => {
-    if (epochBefore === r2QuotaInvalidationEpoch) {
-      r2QuotaCache = { data: base, fetchedAt: Date.now() };
-    }
-    return base;
-  });
-
-  r2QuotaInFlight = fetchPromise;
-  fetchPromise.finally(() => {
-    if (r2QuotaInFlight === fetchPromise) {
-      r2QuotaInFlight = null;
-    }
-  });
-  const base = await fetchPromise;
+  const base = await fetchR2QuotaBase(db, now);
+  if (epochBefore === r2QuotaInvalidationEpoch) {
+    r2QuotaCache = { data: base, fetchedAt: Date.now() };
+  }
   return buildR2QuotaStatus(base, additionalBytes);
 }
 
@@ -1673,40 +1563,25 @@ async function flushR2PendingClassB(db, force = false, now = Date.now()) {
   ) {
     return;
   }
-  if (r2PendingClassBState.flushing) {
-    if (force) await r2PendingClassBState.flushing.catch(() => {});
-    return;
-  }
 
   const monthUtc = r2PendingClassBState.monthUtc || getUtcMonthKey(now);
   const deltaB = r2PendingClassBState.count;
   r2PendingClassBState.count = 0;
   r2PendingClassBState.lastFlushAt = now;
 
-  const doFlush = (async () => {
-    await db
-      .prepare(
-        `INSERT INTO r2_monthly_usage (month_utc, class_a_ops, class_b_ops, updated_at)
-         VALUES (?, 0, ?, ?)
-         ON CONFLICT(month_utc) DO UPDATE SET
-           class_b_ops = r2_monthly_usage.class_b_ops + excluded.class_b_ops,
-           updated_at = excluded.updated_at`
-      )
-      .bind(monthUtc, deltaB, now)
-      .run()
-      .catch(() => {
-        r2PendingClassBState.count += deltaB;
-      });
-  })();
-
-  r2PendingClassBState.flushing = doFlush;
-  try {
-    await doFlush;
-  } finally {
-    if (r2PendingClassBState.flushing === doFlush) {
-      r2PendingClassBState.flushing = null;
-    }
-  }
+  await db
+    .prepare(
+      `INSERT INTO r2_monthly_usage (month_utc, class_a_ops, class_b_ops, updated_at)
+       VALUES (?, 0, ?, ?)
+       ON CONFLICT(month_utc) DO UPDATE SET
+         class_b_ops = r2_monthly_usage.class_b_ops + excluded.class_b_ops,
+         updated_at = excluded.updated_at`
+    )
+    .bind(monthUtc, deltaB, now)
+    .run()
+    .catch(() => {
+      r2PendingClassBState.count += deltaB;
+    });
 }
 
 async function queueR2ClassBOp(db, ctx, now = Date.now()) {
@@ -1953,27 +1828,12 @@ async function getCachedCommunityData(db, version) {
   if (safeVersion > 0 && communityCache.version === safeVersion && communityCache.data) {
     return communityCache.data;
   }
-  if (safeVersion > 0 && communityCacheInFlight.version === safeVersion && communityCacheInFlight.promise) {
-    return communityCacheInFlight.promise;
-  }
-
   const epochBefore = communityInvalidationEpoch;
-  const fetchPromise = fetchCommunityData(db).then((data) => {
-    if (safeVersion > 0 && epochBefore === communityInvalidationEpoch && safeVersion >= communityCache.version) {
-      communityCache = { version: safeVersion, data };
-    }
-    return data;
-  });
-
-  if (safeVersion > 0) {
-    communityCacheInFlight = { version: safeVersion, promise: fetchPromise };
-    fetchPromise.finally(() => {
-      if (communityCacheInFlight.promise === fetchPromise) {
-        communityCacheInFlight = { version: 0, promise: null };
-      }
-    });
+  const data = await fetchCommunityData(db);
+  if (safeVersion > 0 && epochBefore === communityInvalidationEpoch && safeVersion >= communityCache.version) {
+    communityCache = { version: safeVersion, data };
   }
-  return fetchPromise;
+  return data;
 }
 
 async function handleBootstrap(env) {
@@ -2173,9 +2033,7 @@ function noteRowCountsForLeaderboard(row) {
 }
 
 function adjustLeaderboardNotesInCache(userId, delta, profile = null, now = Date.now()) {
-  if (leaderboardInFlight) {
-    leaderboardInvalidationEpoch += 1;
-  }
+  leaderboardInvalidationEpoch += 1;
   if (!leaderboardCache.entries || !userId || !delta) return;
   const idx = leaderboardCache.entries.findIndex((e) => e.userId === userId);
   if (idx >= 0) {
@@ -2283,25 +2141,12 @@ async function getCachedLeaderboardBaseEntries(db, now = Date.now()) {
   ) {
     return leaderboardCache.entries;
   }
-  if (leaderboardInFlight) {
-    return leaderboardInFlight;
-  }
-
   const epochBefore = leaderboardInvalidationEpoch;
-  const fetchPromise = fetchLeaderboardBaseEntries(db).then((entries) => {
-    if (epochBefore === leaderboardInvalidationEpoch) {
-      leaderboardCache = { entries, fetchedAt: Date.now() };
-    }
-    return entries;
-  });
-
-  leaderboardInFlight = fetchPromise;
-  fetchPromise.finally(() => {
-    if (leaderboardInFlight === fetchPromise) {
-      leaderboardInFlight = null;
-    }
-  });
-  return fetchPromise;
+  const entries = await fetchLeaderboardBaseEntries(db);
+  if (epochBefore === leaderboardInvalidationEpoch) {
+    leaderboardCache = { entries, fetchedAt: Date.now() };
+  }
+  return entries;
 }
 
 async function handleLeaderboard(env, sortBy = "answers") {
@@ -2378,6 +2223,9 @@ async function handleIdentityPing(request, env) {
   }
 
   let matchedDeviceSecret = false;
+  if (existing && !existing.client_secret_hash) {
+    return errorResponse("Forbidden: unclaimed identity cannot be accessed", 403);
+  }
   if (existing && existing.client_secret_hash && existing.client_secret_hash !== secretHash) {
     const devRow = await env.DB
       .prepare("SELECT secret_hash FROM user_device_secrets WHERE secret_hash = ? AND user_id = ?")
@@ -2505,6 +2353,9 @@ async function handleIdentityChangeName(request, env) {
   }
 
   let matchedDeviceSecret = false;
+  if (existing && !existing.client_secret_hash) {
+    return errorResponse("Forbidden: unclaimed identity cannot be accessed", 403);
+  }
   if (existing && existing.client_secret_hash && existing.client_secret_hash !== secretHash) {
     const devRow = await env.DB
       .prepare("SELECT secret_hash FROM user_device_secrets WHERE secret_hash = ? AND user_id = ?")
@@ -2638,8 +2489,8 @@ async function handleUploadNoteImage(request, env, ctx) {
   }
 
   const url = new URL(request.url);
-  const userId = String(request.headers.get("X-User-Id") || url.searchParams.get("userId") || "").trim();
-  const clientSecret = String(request.headers.get("X-Client-Secret") || url.searchParams.get("clientSecret") || "");
+  const userId = String(request.headers.get("X-User-Id") || "").trim();
+  const clientSecret = String(request.headers.get("X-Client-Secret") || "");
   const qId = String(request.headers.get("X-Question-Id") || url.searchParams.get("qId") || "").trim().slice(0, 120);
   const widthRaw = Number.parseInt(request.headers.get("X-Image-Width") || url.searchParams.get("w") || "0", 10);
   const heightRaw = Number.parseInt(request.headers.get("X-Image-Height") || url.searchParams.get("h") || "0", 10);
@@ -5539,7 +5390,9 @@ async function handleSubmitCustomQuestions(request, env) {
 
   if (allImageIds.length > 0) {
     const imgStmts = Array.from(new Set(allImageIds)).map((imgId) =>
-      env.DB.prepare("UPDATE note_images SET attached = 1 WHERE image_id = ?").bind(imgId)
+      isPrivileged
+        ? env.DB.prepare("UPDATE note_images SET attached = 1 WHERE image_id = ?").bind(imgId)
+        : env.DB.prepare("UPDATE note_images SET attached = 1 WHERE image_id = ? AND user_id = ?").bind(imgId, submitter.userId)
     );
     for (let idx = 0; idx < imgStmts.length; idx += 30) {
       await env.DB.batch(imgStmts.slice(idx, idx + 30)).catch(() => {});
@@ -5910,11 +5763,6 @@ async function flushTelemetry(rawDb, force = false) {
     return;
   }
 
-  if (telemetryState.flushing) {
-    if (force) await telemetryState.flushing.catch(() => {});
-    return;
-  }
-
   const dayUtc = telemetryState.dayUtc || getUtcDayKey(now);
   const deltaReq = telemetryState.requestsTotal;
   const delta4xx = telemetryState.errors4xx;
@@ -5932,41 +5780,34 @@ async function flushTelemetry(rawDb, force = false) {
   telemetryState.endpoints = {};
   telemetryState.lastFlushAt = now;
 
-  const doFlush = (async () => {
-    try {
-      const existing = await rawDb
-        .prepare("SELECT endpoints_json FROM telemetry_daily WHERE day_utc = ?")
-        .bind(dayUtc)
-        .first();
-      const mergedEndpoints = parseJsonSafe(existing?.endpoints_json, {});
-      for (const [k, v] of Object.entries(deltaEndpoints)) {
-        mergedEndpoints[k] = (Number(mergedEndpoints[k]) || 0) + (Number(v) || 0);
-      }
-      await rawDb
-        .prepare(
-          `INSERT INTO telemetry_daily
-             (day_utc, requests_total, errors_4xx, errors_5xx, d1_rows_read, d1_rows_written, endpoints_json, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(day_utc) DO UPDATE SET
-             requests_total = requests_total + excluded.requests_total,
-             errors_4xx = errors_4xx + excluded.errors_4xx,
-             errors_5xx = errors_5xx + excluded.errors_5xx,
-             d1_rows_read = d1_rows_read + excluded.d1_rows_read,
-             d1_rows_written = d1_rows_written + excluded.d1_rows_written,
-             endpoints_json = excluded.endpoints_json,
-             updated_at = excluded.updated_at`
-        )
-        .bind(dayUtc, deltaReq, delta4xx, delta5xx, deltaRead, deltaWrite, JSON.stringify(mergedEndpoints), now)
-        .run();
-    } catch {
-      // Never fail user requests due to telemetry persistence
+  try {
+    const existing = await rawDb
+      .prepare("SELECT endpoints_json FROM telemetry_daily WHERE day_utc = ?")
+      .bind(dayUtc)
+      .first();
+    const mergedEndpoints = parseJsonSafe(existing?.endpoints_json, {});
+    for (const [k, v] of Object.entries(deltaEndpoints)) {
+      mergedEndpoints[k] = (Number(mergedEndpoints[k]) || 0) + (Number(v) || 0);
     }
-  })();
-
-  telemetryState.flushing = doFlush.finally(() => {
-    telemetryState.flushing = null;
-  });
-  await telemetryState.flushing;
+    await rawDb
+      .prepare(
+        `INSERT INTO telemetry_daily
+           (day_utc, requests_total, errors_4xx, errors_5xx, d1_rows_read, d1_rows_written, endpoints_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(day_utc) DO UPDATE SET
+           requests_total = requests_total + excluded.requests_total,
+           errors_4xx = errors_4xx + excluded.errors_4xx,
+           errors_5xx = errors_5xx + excluded.errors_5xx,
+           d1_rows_read = d1_rows_read + excluded.d1_rows_read,
+           d1_rows_written = d1_rows_written + excluded.d1_rows_written,
+           endpoints_json = excluded.endpoints_json,
+           updated_at = excluded.updated_at`
+      )
+      .bind(dayUtc, deltaReq, delta4xx, delta5xx, deltaRead, deltaWrite, JSON.stringify(mergedEndpoints), now)
+      .run();
+  } catch {
+    // Never fail user requests due to telemetry persistence
+  }
 }
 
 async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 5000) {

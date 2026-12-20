@@ -1541,8 +1541,9 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     try {
-      const res = await fetch(`${GEMINI_API_BASE}/gemini-3.5-flash-lite?key=${encodeURIComponent(cleanKey)}`, {
+      const res = await fetch(`${GEMINI_API_BASE}/gemini-3.5-flash-lite`, {
         method: "GET",
+        headers: { "x-goog-api-key": cleanKey },
         cache: "no-store",
         signal: controller.signal,
       });
@@ -1576,10 +1577,13 @@
     const onThinking = typeof handlers === "object" && handlers?.onThinking ? handlers.onThinking : () => {};
     const onMeta = typeof handlers === "object" && handlers?.onMeta ? handlers.onMeta : () => {};
 
-    const url = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(cleanKey)}`;
+    const url = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": cleanKey,
+      },
       body: JSON.stringify(payload),
       signal,
     });
