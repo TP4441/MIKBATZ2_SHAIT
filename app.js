@@ -1616,6 +1616,9 @@
       scheduleCatHistorySync();
       scheduleHomeRefresh();
     }
+    // The dashboard counts approved questions from this list.
+    const adminOpen = !el("adminDashboardModal")?.classList.contains("hidden");
+    if (adminOpen && adminActiveTab === "customQuestions" && canModerate()) renderAdminCustomQuestionsTab();
   }
 
   async function loadStoredCustomQuestions() {
@@ -15376,8 +15379,9 @@
       adminActiveTab = "customQuestions";
     }
     el("adminDashboardModal").classList.remove("hidden");
+    adminCustomQuestionsLoaded = false; // refresh on every open
     switchAdminTab(adminActiveTab);
-    loadAdminCustomQuestions(false);
+    ensureAdminCustomQuestions();
     if (full) {
       loadAdminUsers(false);
       loadAdminFeedback(false);
@@ -15416,7 +15420,7 @@
     if (adminActiveTab === "users" && full) renderAdminUsersTab();
     else if (adminActiveTab === "customQuestions" && canMod) {
       renderAdminCustomQuestionsTab();
-      if (!adminCustomQuestionsLoaded && !adminCustomQuestionsLoading) loadAdminCustomQuestions(false);
+      ensureAdminCustomQuestions();
     }
     else if (adminActiveTab === "overrides" && canMod) renderAdminOverridesTab();
     else if (adminActiveTab === "moderation" && canMod) renderAdminModerationTab();
@@ -19203,6 +19207,8 @@
   let adminCustomQuestionsFilter = "pending";
   let adminCustomQuestionsLoaded = false;
   let adminCustomQuestionsLoading = false;
+  let adminCustomQuestionsHasApproved = false;
+  let adminCustomQuestionsRequest = 0;
   let activeAdminEditCustomQId = null;
   let adminCQDraftOptions = [];
 
@@ -19848,13 +19854,45 @@
   }
 
   // ---- Admin Custom Questions Review Queue ----
+  // The approved questions are the whole community bank, so they are requested
+  // only while a filter that shows them is open.
+  function adminViewNeedsApproved() {
+    return (
+      adminActiveTab === "customQuestions" &&
+      (adminCustomQuestionsFilter === "approved" || adminCustomQuestionsFilter === "all")
+    );
+  }
+
+  function ensureAdminCustomQuestions() {
+    if (adminCustomQuestionsLoading) return; // re-checked when that load ends
+    if (!adminCustomQuestionsLoaded || (adminViewNeedsApproved() && !adminCustomQuestionsHasApproved)) {
+      loadAdminCustomQuestions(false);
+    }
+  }
+
+  function getAdminCustomQuestionCounts() {
+    const pending = Number(adminCustomQuestionsCounts.pending) || 0;
+    const rejected = Number(adminCustomQuestionsCounts.rejected) || 0;
+    const local = (pendingCustomQuestions || customQuestions || []).length;
+    const loaded = adminCustomQuestionsCache.filter((item) => item.status === "approved").length;
+    const approved = adminCustomQuestionsCounts.approved ?? Math.max(local, loaded);
+    return { pending, approved, rejected, all: pending + approved + rejected };
+  }
+
   async function loadAdminCustomQuestions(showFeedback = false) {
     if (!canModerate() || !isCloudApiConfigured()) return;
+    const request = ++adminCustomQuestionsRequest;
+    const withApproved = adminViewNeedsApproved();
     adminCustomQuestionsLoading = true;
+    let ok = false;
     try {
-      const data = await moderatorFetch("/api/admin/custom-questions?status=all");
+      const status = withApproved ? "pending,approved,rejected" : "pending,rejected";
+      const data = await moderatorFetch(`/api/admin/custom-questions?status=${status}&lite=1`);
+      if (request !== adminCustomQuestionsRequest) return; // a newer load took over
+      ok = true;
+      adminCustomQuestionsHasApproved = withApproved;
       adminCustomQuestionsCache = Array.isArray(data.items) ? data.items : [];
-      adminCustomQuestionsCounts = data.counts || { pending: 0, approved: 0, rejected: 0, all: adminCustomQuestionsCache.length };
+      adminCustomQuestionsCounts = data.counts || { pending: 0, approved: null, rejected: 0 };
       adminCustomQuestionsLoaded = true;
       updateAdminCustomQBadges();
       if (adminActiveTab === "customQuestions") renderAdminCustomQuestionsTab();
@@ -19864,7 +19902,11 @@
     } catch (err) {
       if (showFeedback) showToast(`❌ שגיאה בטעינת שאלות: ${err?.message || ""}`);
     } finally {
-      adminCustomQuestionsLoading = false;
+      if (request === adminCustomQuestionsRequest) {
+        adminCustomQuestionsLoading = false;
+        if (ok) ensureAdminCustomQuestions(); // the filter may have changed meanwhile
+        else if (adminActiveTab === "customQuestions") renderAdminCustomQuestionsTab();
+      }
     }
   }
 
@@ -19886,11 +19928,12 @@
     const listEl = el("adminCustomQList");
     if (!listEl) return;
     updateAdminCustomQBadges();
+    const counts = getAdminCustomQuestionCounts();
 
     el("adminCustomQFilterChips")?.querySelectorAll("[data-cq-filter]").forEach((btn) => {
       const key = btn.dataset.cqFilter;
       btn.classList.toggle("active", key === adminCustomQuestionsFilter);
-      const cnt = adminCustomQuestionsCounts[key] ?? 0;
+      const cnt = counts[key] ?? 0;
       if (key === "pending") btn.textContent = `⏳ ממתין לאישור (${cnt})`;
       else if (key === "approved") btn.textContent = `✅ אושרו ופורסמו (${cnt})`;
       else if (key === "rejected") btn.textContent = `❌ נדחו (${cnt})`;
@@ -19908,7 +19951,8 @@
     });
 
     if (filtered.length === 0) {
-      listEl.innerHTML = `<div class="muted admin-empty-box">אין שאלות להצגה בסינון זה.</div>`;
+      const loading = adminCustomQuestionsLoading && (adminViewNeedsApproved() ? !adminCustomQuestionsHasApproved : !adminCustomQuestionsLoaded);
+      listEl.innerHTML = `<div class="muted admin-empty-box">${loading ? "טוען שאלות…" : "אין שאלות להצגה בסינון זה."}</div>`;
       return;
     }
 
@@ -20107,6 +20151,8 @@
     try {
       const editedQId = activeAdminEditCustomQId;
       const existingItem = findCustomQuestionById(editedQId);
+      // The public copy has no review note: an empty field must not erase it.
+      if (!payload.reviewNote && existingItem?.reviewNote === undefined) delete payload.reviewNote;
       noteOwnCustomQuestionChange(
         await moderatorFetch(`/api/admin/custom-questions/${encodeURIComponent(editedQId)}`, {
           method: "PUT",
@@ -20320,6 +20366,7 @@
     el("adminCustomQFilterChips")?.querySelectorAll("[data-cq-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {
         adminCustomQuestionsFilter = btn.dataset.cqFilter || "pending";
+        ensureAdminCustomQuestions();
         renderAdminCustomQuestionsTab();
       });
     });

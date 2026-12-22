@@ -206,6 +206,38 @@ await expectBump("edit", () =>
 }
 console.log("✓ community questions version and partial download");
 
+// --- moderation list: the approved bank is read only when asked for ---------
+{
+  const waitingOne = await submit({ question: question("ממתינה לבדיקה"), ...credentials(bob) }, authHeaders(bob));
+  const refused = await submit({ question: question("תידחה"), ...credentials(bob) }, authHeaders(bob));
+  await ok("PUT", `/api/admin/custom-questions/${refused.id}`, { headers: adminHeaders, body: { status: "rejected" } });
+  const list = (query) => ok("GET", `/api/admin/custom-questions?${query}`, { headers: adminHeaders });
+
+  queries = [];
+  const light = await list("status=pending,rejected&lite=1");
+  const listQueries = queries.filter((sql) => /FROM custom_questions/.test(sql));
+  assert.deepEqual(light.items.map((q) => q.id), [waitingOne.id, refused.id]);
+  assert.deepEqual(light.counts, { pending: 1, approved: null, rejected: 1, all: null });
+  assert.equal(listQueries.length, 3);
+  for (const sql of listQueries) {
+    const args = sql.includes("?") ? ["pending"] : [];
+    const plan = db.sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args).map((row) => row.detail);
+    assert.ok(plan.every((step) => /^SEARCH .*idx_custom_questions_status/.test(step)), plan.join("; "));
+  }
+
+  // An old client still gets every status, in the same order, with full counts.
+  const all = await list("status=all");
+  assert.deepEqual(all.items.map((q) => q.status), ["pending", "approved", "rejected"]);
+  assert.deepEqual(all.counts, { pending: 1, approved: 1, rejected: 1, all: 3 });
+  assert.deepEqual((await list("status=approved")).items.map((q) => q.id), [approved.id]);
+
+  await ok("POST", "/api/admin/custom-questions/bulk-action", {
+    headers: adminHeaders,
+    body: { action: "delete", qIds: [waitingOne.id, refused.id] },
+  });
+}
+console.log("✓ moderation list reads only what it shows");
+
 // --- stage 4: partial community updates -------------------------------------
 const rules = {
   hasNoteContent: (n) => Boolean(n?.text?.trim() || n?.images?.length),

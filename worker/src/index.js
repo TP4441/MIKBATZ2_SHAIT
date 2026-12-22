@@ -28,7 +28,7 @@ const VALID_USER_ROLES = new Set(["user", "supervisor"]);
 // Bump on every Worker deploy (YYYY.MM.DD.N).
 import catLedger from "../../cat-ledger.js";
 
-const WORKER_VERSION = "2026.12.22.4";
+const WORKER_VERSION = "2026.12.22.5";
 const WORKER_SCHEMA_VERSION = 14;
 const DELTA_MAX_CHANGES = 200; // above this a full payload is cheaper and safer
 const CHANGE_LOG_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -5788,22 +5788,31 @@ async function handleDeleteOwnPendingCustomQuestion(request, env, qId) {
 
 async function handleAdminListCustomQuestions(request, env) {
   const url = new URL(request.url);
-  const statusFilter = String(url.searchParams.get("status") || "all").trim();
-  const [countsRes, rowsRes] = await Promise.all([
+  // Accepts one status, a comma-separated list, or "all". Each status is read
+  // through its index, so rows outside the answer are never scanned.
+  const known = ["pending", "approved", "rejected"];
+  const asked = String(url.searchParams.get("status") || "all").split(",").map((s) => s.trim());
+  const picked = known.filter((status) => asked.includes(status));
+  const statuses = picked.length > 0 ? picked : known;
+  // lite=1: skip counting the approved questions (a scan of the whole bank);
+  // the client already holds them and counts them itself.
+  const lite = url.searchParams.get("lite") === "1";
+  const [countsRes, ...rowSets] = await Promise.all([
     env.DB
-      .prepare("SELECT status, COUNT(*) AS cnt FROM custom_questions GROUP BY status")
+      .prepare(
+        lite
+          ? "SELECT status, COUNT(*) AS cnt FROM custom_questions WHERE status IN ('pending', 'rejected') GROUP BY status"
+          : "SELECT status, COUNT(*) AS cnt FROM custom_questions GROUP BY status"
+      )
       .all()
       .catch(() => ({ results: [] })),
-    statusFilter === "pending" || statusFilter === "approved" || statusFilter === "rejected"
-      ? env.DB
-          .prepare("SELECT * FROM custom_questions WHERE status = ? ORDER BY created_at DESC LIMIT 500")
-          .bind(statusFilter)
-          .all()
-          .catch(() => ({ results: [] }))
-      : env.DB
-          .prepare("SELECT * FROM custom_questions ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, created_at DESC LIMIT 500")
-          .all()
-          .catch(() => ({ results: [] })),
+    ...statuses.map((status) =>
+      env.DB
+        .prepare("SELECT * FROM custom_questions WHERE status = ? ORDER BY created_at DESC LIMIT 500")
+        .bind(status)
+        .all()
+        .catch(() => ({ results: [] }))
+    ),
   ]);
 
   const counts = { pending: 0, approved: 0, rejected: 0, all: 0 };
@@ -5814,8 +5823,12 @@ async function handleAdminListCustomQuestions(request, env) {
     }
     counts.all += cnt;
   }
+  if (lite) {
+    counts.approved = null;
+    counts.all = null;
+  }
 
-  const items = (rowsRes.results || []).map((r) => formatCustomQuestionRow(r));
+  const items = rowSets.flatMap((res) => res.results || []).map((r) => formatCustomQuestionRow(r));
   return jsonResponse({ ok: true, counts, items });
 }
 
