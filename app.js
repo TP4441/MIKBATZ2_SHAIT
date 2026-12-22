@@ -603,6 +603,64 @@
   // DOM refs
   const el = (id) => document.getElementById(id);
 
+  // Dr. Cat cosmetics pilot (local only): points engine + shop live in the
+  // lazy "cat" module. Events before it loads are queued in localStorage
+  // and flushed on load, so answering never waits for the shop code.
+  function awardCatPoints(action, refId, meta = {}) {
+    try {
+      if (window.MikbatzCat?.award) return window.MikbatzCat.award(action, refId, meta);
+      const key = "med_exam_cluster2_cat_queue_v1";
+      const queue = JSON.parse(localStorage.getItem(key) || "[]");
+      if (Array.isArray(queue)) {
+        queue.push({ action, refId: String(refId || ""), meta, ts: Date.now() });
+        localStorage.setItem(key, JSON.stringify(queue.slice(-200)));
+      }
+      window.MikbatzLazy?.scheduleIdle("cat");
+    } catch {
+      /* cosmetics must never break studying */
+    }
+    return 0;
+  }
+
+  // Stage B: identity + API base for the cat-area sync (same identity
+  // mechanism as notes/progress; no new account system).
+  window.MikbatzCatContext = () => ({
+    apiBase: isCloudApiConfigured() ? CLOUD_API_BASE : "",
+    userId: userIdentity?.userId || "",
+    clientSecret: userIdentity?.clientSecret || "",
+    name: userIdentity?.name || "",
+    emoji: userIdentity?.emoji || "",
+    category: userIdentity?.category || "",
+    ensureRegistered: () => ensureIdentityRegisteredInCloud(),
+  });
+
+  function initCatShop() {
+    const btn = el("btnCatShop");
+    if (!btn) return;
+    try {
+      const state = JSON.parse(localStorage.getItem("med_exam_cluster2_cat_v1") || "null");
+      const balance = el("catPointsBalance");
+      if (balance && Number.isFinite(state?.points)) balance.textContent = String(state.points);
+      const thresholds = [0, 50, 150, 300, 550, 900, 1400, 2100, 3000, 4200];
+      const lifetime = Number.isFinite(state?.lifetime) ? state.lifetime : 0;
+      let level = 1;
+      thresholds.forEach((at, i) => { if (lifetime >= at) level = i + 1; });
+      if (lifetime >= 4200) level = 10 + Math.floor((lifetime - 4200) / 1500);
+      const levelBadge = el("catLevelBadge");
+      if (levelBadge) levelBadge.textContent = String(level);
+    } catch { /* ignore */ }
+    const openCatShop = () => {
+      void window.MikbatzLazy?.load("cat")
+        .then((api) => api?.openShop())
+        .catch(() => showToast("חנות דוקטור חתול לא נטענה — נסו שוב"));
+    };
+    btn.addEventListener("click", openCatShop);
+    document.addEventListener("cat-level-up", (event) => {
+      showToast(`🎉 עלית לרמה ${event.detail?.level}! פריטים חדשים נפתחו בחנות דוקטור חתול`);
+    });
+    window.MikbatzLazy?.scheduleIdle("cat");
+  }
+
   function defaultProgress() {
     return {
       identity: userIdentity
@@ -2841,6 +2899,7 @@
     lastNoteMutationAt = Date.now();
     leaderboardLastFetchedAt = 0;
     saveCommunityNotesCache();
+    awardCatPoints("note", q.id, { textLength: trimmed.length, isEditing });
     noteSyncState = "saving";
     refreshActiveNotesUI(q.id, false);
 
@@ -7355,6 +7414,7 @@
     const now = Date.now();
     const isCorrect = q.correct.includes(origIdx);
     const firstTime = !progress.attempts[q.id];
+    awardCatPoints(isCorrect ? "answer-correct" : "answer-wrong", q.id);
 
     const attempt = {
       selected: origIdx,
@@ -18372,6 +18432,7 @@
   initSupportDonation();
   initDrawBoardBridge();
   initMedGemmaChatBridge();
+  initCatShop();
   if (progress.studySession) {
     const s = progress.studySession;
     const f = s.filters || {};
@@ -18876,6 +18937,7 @@
       ]);
 
       resetContribSingleForm();
+      awardCatPoints("upload", data.id || data.questionId || stem.slice(0, 80));
       if (data.autoApproved) {
         showToast("✅ השאלה פורסמה מיד בבנק השאלות!");
         await bootstrapCloudState(false);
@@ -18992,6 +19054,9 @@
     }
     try {
       const data = await submitCustomQuestionsToCloud(validItems);
+      for (let i = 0; i < (data.count || validItems.length); i += 1) {
+        awardCatPoints("upload", `bulk:${Date.now()}:${i}`);
+      }
       if (el("contribBulkTextarea")) el("contribBulkTextarea").value = "";
       contribBulkParsedItems = [];
       renderBulkPreviewList();

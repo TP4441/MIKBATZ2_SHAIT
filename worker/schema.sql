@@ -255,5 +255,35 @@ CREATE INDEX IF NOT EXISTS idx_custom_questions_status ON custom_questions(statu
 CREATE INDEX IF NOT EXISTS idx_custom_questions_submitter ON custom_questions(submitted_by_user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_custom_questions_kind_subject ON custom_questions(kind, subject, topic);
 
+CREATE TABLE IF NOT EXISTS cat_profiles (
+  user_id TEXT PRIMARY KEY,
+  cat_id TEXT NOT NULL UNIQUE,
+  equipped_json TEXT NOT NULL DEFAULT '{}',
+  level INTEGER NOT NULL DEFAULT 1,
+  likes_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_cat_profiles_updated ON cat_profiles(updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_cat_profiles_level ON cat_profiles(level DESC, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS cat_likes (
+  liker_user_id TEXT NOT NULL,
+  target_cat_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (liker_user_id, target_cat_id, day)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cat_likes_target ON cat_likes(target_cat_id, day);
+CREATE INDEX IF NOT EXISTS idx_cat_likes_liker_day ON cat_likes(liker_user_id, day);
+
+CREATE TABLE IF NOT EXISTS cat_rate_limit (
+  user_id TEXT PRIMARY KEY,
+  window_start INTEGER NOT NULL,
+  writes INTEGER NOT NULL DEFAULT 0
+);
+
 INSERT OR IGNORE INTO sync_meta (id, community_version, updated_at)
 VALUES (1, 1, 0);

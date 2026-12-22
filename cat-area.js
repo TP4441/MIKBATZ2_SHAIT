@@ -1,0 +1,290 @@
+(() => {
+  "use strict";
+  // Dr. Cat public cat area (stage B). Grid of everyone's opted-in cats,
+  // served by the Worker (/api/cats). Nicknames render as text only.
+  // If the API is unavailable (Worker/migration not deployed yet), the
+  // area shows an unavailable message and the local pilot keeps working.
+  // Loaded lazily together with the "cat" module.
+
+  let deps = null; // { cosmetics, apiContext, shareSvg, toast }
+  let modalEl = null;
+  let lastFocused = null;
+  let sort = "recent";
+  let query = "";
+  let cats = [];
+  let hasMore = false;
+  let requestSeq = 0; // only the latest search/sort request may render
+  let searchTimer = null;
+  const PAGE_SIZE = 60;
+
+  // ---- Shared dialog behavior for the cat windows ----
+  // Only the top window reacts to Escape, Tab stays inside it, and the site's
+  // study shortcuts do not fire behind it.
+  const dialogStack = [];
+  window.MikbatzCatDialogs = {
+    opened(modal, close) {
+      dialogStack.push({ modal, close });
+    },
+    closed(modal) {
+      const index = dialogStack.findIndex((entry) => entry.modal === modal);
+      if (index >= 0) dialogStack.splice(index, 1);
+    },
+  };
+  document.addEventListener("keydown", (event) => {
+    const top = dialogStack[dialogStack.length - 1];
+    if (!top) return;
+    event.stopImmediatePropagation();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      top.close();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const items = Array.from(
+      top.modal.querySelectorAll("button:not(:disabled), input:not(:disabled), summary, a[href]")
+    ).filter((node) => node.getClientRects().length);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (!top.modal.contains(active) || active === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  }, true);
+
+  function timeAgo(ts) {
+    const diff = Date.now() - (Number(ts) || 0);
+    if (!ts || diff < 0) return "";
+    const minutes = Math.floor(diff / 60000);
+    if (minutes < 1) return "עכשיו";
+    if (minutes < 60) return `לפני ${minutes} דק׳`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `לפני ${hours} שע׳`;
+    const days = Math.floor(hours / 24);
+    return days === 1 ? "אתמול" : `לפני ${days} ימים`;
+  }
+
+  async function apiFetch(path, options = {}) {
+    const ctx = deps.apiContext();
+    if (!ctx?.apiBase) throw new Error("no-api");
+    const headers = { ...(options.headers || {}) };
+    if (ctx.userId && ctx.clientSecret) {
+      headers["X-User-Id"] = ctx.userId;
+      headers["X-Client-Secret"] = ctx.clientSecret;
+    }
+    if (options.body) headers["Content-Type"] = "application/json";
+    const res = await fetch(`${ctx.apiBase}${path}`, { ...options, headers, cache: "no-store" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  function buildModal() {
+    modalEl = document.createElement("div");
+    modalEl.className = "palette-overlay hidden cat-area-overlay";
+    modalEl.id = "catAreaModal";
+    modalEl.setAttribute("role", "dialog");
+    modalEl.setAttribute("aria-modal", "true");
+    modalEl.setAttribute("aria-label", "אזור החתולים");
+    modalEl.innerHTML = `
+      <div class="palette-box cat-area-box">
+        <div class="cat-shop-head">
+          <h2>🐱 אזור החתולים</h2>
+          <button type="button" class="icon-btn icon-only cat-area-close" aria-label="סגור את אזור החתולים">✕</button>
+        </div>
+        <p class="muted cat-area-sub">החתולים של כולם — רק מי שבחר להציג את החתול שלו מופיע כאן.</p>
+        <div class="cat-area-controls">
+          <input type="search" class="cat-area-search" placeholder="חיפוש לפי כינוי…" aria-label="חיפוש חתול לפי כינוי" maxlength="40" />
+          <div class="cat-area-sorts" role="group" aria-label="מיון חתולים">
+            <button type="button" class="chip cat-area-sort" data-sort="recent">עודכן לאחרונה</button>
+            <button type="button" class="chip cat-area-sort" data-sort="level">רמה</button>
+            <button type="button" class="chip cat-area-sort" data-sort="random">אקראי</button>
+          </div>
+        </div>
+        <p class="cat-area-message" role="status" aria-live="polite"></p>
+        <div class="cat-area-grid" role="list"></div>
+        <button type="button" class="btn-secondary cat-area-more hidden">טען עוד</button>
+        <div class="cat-area-detail hidden"></div>
+      </div>`;
+    document.body.appendChild(modalEl);
+    modalEl.querySelector(".cat-area-close").addEventListener("click", close);
+    modalEl.addEventListener("click", (event) => {
+      if (event.target === modalEl) close();
+    });
+    modalEl.querySelector(".cat-area-more").addEventListener("click", () => void loadCats({ append: true }));
+    modalEl.querySelectorAll(".cat-area-sort").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sort = btn.dataset.sort;
+        renderSorts();
+        void loadCats();
+      });
+    });
+    modalEl.querySelector(".cat-area-search").addEventListener("input", (event) => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        query = event.target.value.trim();
+        void loadCats();
+      }, 350);
+    });
+  }
+
+  function setMessage(text) {
+    const el = modalEl?.querySelector(".cat-area-message");
+    if (el) el.textContent = text || "";
+  }
+
+  function renderSorts() {
+    modalEl.querySelectorAll(".cat-area-sort").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.sort === sort);
+      btn.setAttribute("aria-pressed", btn.dataset.sort === sort ? "true" : "false");
+    });
+  }
+
+  function renderGrid() {
+    if (!modalEl) return;
+    renderSorts();
+    modalEl.querySelector(".cat-area-more").classList.toggle("hidden", !hasMore);
+    const grid = modalEl.querySelector(".cat-area-grid");
+    grid.innerHTML = "";
+    if (!cats.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted cat-area-empty";
+      empty.textContent = query
+        ? "לא נמצא חתול עם הכינוי הזה."
+        : "עוד אין חתולים באזור — היו הראשונים: הפעילו ״הצג את החתול שלי לכולם״ בחנות.";
+      grid.appendChild(empty);
+      return;
+    }
+    for (const cat of cats) {
+      const card = document.createElement("div");
+      card.className = "cat-area-card" + (cat.isMine ? " is-mine" : "");
+      card.setAttribute("role", "listitem");
+      const preview = document.createElement("button");
+      preview.type = "button";
+      preview.className = "cat-area-preview";
+      preview.setAttribute("aria-label", `החתול של ${cat.nickname}`);
+      preview.innerHTML = deps.cosmetics.renderCatSvg(cat.equipped, { label: `החתול של ${cat.nickname}` });
+      preview.addEventListener("click", () => showDetail(cat));
+      const name = document.createElement("div");
+      name.className = "cat-area-name";
+      name.textContent = cat.nickname + (cat.isMine ? " (אני)" : "");
+      const meta = document.createElement("div");
+      meta.className = "cat-area-meta muted";
+      meta.textContent = `רמה ${cat.level}${cat.updatedAt ? ` · ${timeAgo(cat.updatedAt)}` : ""}`;
+      const likeBtn = document.createElement("button");
+      likeBtn.type = "button";
+      likeBtn.className = "btn-secondary btn-sm cat-area-like" + (cat.likedToday ? " liked" : "");
+      likeBtn.textContent = `❤️ ${cat.likes}`;
+      likeBtn.disabled = Boolean(cat.isMine || cat.likedToday);
+      likeBtn.setAttribute(
+        "aria-label",
+        cat.isMine ? "אי אפשר לתת לב לחתול של עצמך" : cat.likedToday ? "כבר נתת לב היום" : `תן לב לחתול של ${cat.nickname}`
+      );
+      likeBtn.addEventListener("click", () => void likeCat(cat, likeBtn));
+      card.append(preview, name, meta, likeBtn);
+      grid.appendChild(card);
+    }
+  }
+
+  function showDetail(cat) {
+    const detail = modalEl.querySelector(".cat-area-detail");
+    detail.classList.remove("hidden");
+    detail.innerHTML = `
+      <div class="cat-area-detail-stage">${deps.cosmetics.renderCatSvg(cat.equipped, { label: `החתול של ${cat.nickname}` })}</div>
+      <div class="cat-area-detail-info">
+        <strong class="cat-area-detail-name"></strong>
+        <span class="muted cat-area-detail-meta"></span>
+        <div class="cat-area-detail-actions">
+          <button type="button" class="btn-primary btn-sm cat-area-detail-like">❤️ ${Number(cat.likes) || 0}</button>
+          <button type="button" class="btn-secondary btn-sm cat-area-detail-share">📣 שתף</button>
+          <button type="button" class="btn-secondary btn-sm cat-area-detail-back">חזרה לכל החתולים</button>
+        </div>
+      </div>`;
+    detail.querySelector(".cat-area-detail-name").textContent = cat.nickname + (cat.isMine ? " (אני)" : "");
+    detail.querySelector(".cat-area-detail-meta").textContent =
+      `רמה ${cat.level}${cat.updatedAt ? ` · עודכן ${timeAgo(cat.updatedAt)}` : ""}`;
+    const likeBtn = detail.querySelector(".cat-area-detail-like");
+    likeBtn.disabled = Boolean(cat.isMine || cat.likedToday);
+    likeBtn.addEventListener("click", async () => {
+      await likeCat(cat, likeBtn);
+      showDetail(cat);
+    });
+    detail.querySelector(".cat-area-detail-share").addEventListener("click", () => {
+      void deps.shareSvg(
+        deps.cosmetics.renderCatSvg(cat.equipped, { label: `החתול של ${cat.nickname}` }),
+        `הדוקטור חתול של ${cat.nickname}`,
+        `רמה ${cat.level} · ❤️ ${cat.likes} · מקבץ 2`
+      );
+    });
+    detail.querySelector(".cat-area-detail-back").addEventListener("click", () => {
+      detail.classList.add("hidden");
+      detail.innerHTML = "";
+    });
+    detail.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  async function likeCat(cat, btn) {
+    if (cat.isMine || cat.likedToday) return;
+    btn.disabled = true;
+    try {
+      // A like is only accepted from an identity the server already knows.
+      await deps.apiContext()?.ensureRegistered?.();
+      const data = await apiFetch(`/api/cats/${encodeURIComponent(cat.catId)}/like`, { method: "POST" });
+      cat.likes = data.likes;
+      cat.likedToday = true;
+      renderGrid();
+    } catch {
+      btn.disabled = false;
+      setMessage("מתן הלב נכשל — נסו שוב עוד רגע.");
+    }
+  }
+
+  async function loadCats({ append = false } = {}) {
+    const seq = ++requestSeq;
+    setMessage("טוען חתולים…");
+    try {
+      const params = new URLSearchParams({ sort, limit: String(PAGE_SIZE) });
+      if (query) params.set("q", query);
+      if (append) params.set("offset", String(cats.length));
+      const data = await apiFetch(`/api/cats?${params.toString()}`);
+      if (seq !== requestSeq) return;
+      const page = Array.isArray(data.cats) ? data.cats : [];
+      const known = new Set(append ? cats.map((cat) => cat.catId) : []);
+      cats = (append ? cats : []).concat(page.filter((cat) => !known.has(cat.catId)));
+      // Random order reshuffles on every request, so paging it makes no sense.
+      hasMore = Boolean(data.hasMore) && sort !== "random";
+      setMessage("");
+      renderGrid();
+    } catch {
+      if (seq !== requestSeq) return;
+      if (append) {
+        setMessage("טעינת חתולים נוספים נכשלה — נסו שוב.");
+        return;
+      }
+      cats = [];
+      hasMore = false;
+      renderGrid();
+      setMessage("אזור החתולים לא זמין כרגע — החנות והנקודות ממשיכות לעבוד כרגיל במכשיר.");
+    }
+  }
+
+  function open(dependencies) {
+    deps = dependencies;
+    if (!modalEl) buildModal();
+    lastFocused = document.activeElement;
+    modalEl.classList.remove("hidden");
+    window.MikbatzCatDialogs.opened(modalEl, close);
+    modalEl.querySelector(".cat-area-close")?.focus();
+    void loadCats();
+  }
+
+  function close() {
+    if (!modalEl) return;
+    modalEl.classList.add("hidden");
+    window.MikbatzCatDialogs.closed(modalEl);
+    if (lastFocused && typeof lastFocused.focus === "function") lastFocused.focus();
+  }
+
+  window.MikbatzCatArea = { open, close };
+})();

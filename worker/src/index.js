@@ -26,8 +26,8 @@ const NOTE_IMAGE_META_CACHE_MAX = 500; // Max cached note_images metadata rows
 const VALID_USER_ROLES = new Set(["user", "supervisor"]);
 
 // Bump on every Worker deploy (YYYY.MM.DD.N).
-const WORKER_VERSION = "2026.12.18.1";
-const WORKER_SCHEMA_VERSION = 11;
+const WORKER_VERSION = "2026.12.22.1";
+const WORKER_SCHEMA_VERSION = 12;
 const MAX_NOTE_IMAGES_PER_NOTE = 3;
 const MAX_NOTE_IMAGE_BYTES = 350 * 1024;
 const NOTE_IMAGE_UPLOAD_LIMIT_PER_HOUR = 30;
@@ -3795,6 +3795,7 @@ async function handleSyncLink(request, env) {
           env.DB.prepare("DELETE FROM identities WHERE user_id = ?").bind(guestUserId),
           env.DB.prepare("DELETE FROM user_progress WHERE user_id = ?").bind(guestUserId),
           env.DB.prepare("DELETE FROM user_device_secrets WHERE user_id = ?").bind(guestUserId),
+          ...catAccountRemovalStatements(env.DB, guestUserId),
         ]);
         invalidateLeaderboardCache();
         invalidateOnlineUsersCache();
@@ -4348,6 +4349,7 @@ async function handleAdminBlockUser(request, env, userId) {
 
   const res = await env.DB.batch(stmts);
   if (purgeContent) {
+    await env.DB.batch(catAccountRemovalStatements(env.DB, userId));
     const contentChanged = res.slice(existing ? 3 : 1).some((r) => (r?.meta?.changes ?? 0) > 0);
     if (contentChanged) {
       await bumpCommunityVersion(env.DB, now);
@@ -4501,6 +4503,7 @@ async function handleAdminCleanupUnusedUsers(request, env) {
       .run();
     releasedCount = delRes?.meta?.changes ?? 0;
     if (releasedCount > 0) {
+      await env.DB.batch(catOrphanRemovalStatements(env.DB));
       invalidateLeaderboardCache();
       invalidateOnlineUsersCache();
       invalidateTakenNamesCache();
@@ -5668,6 +5671,7 @@ function classifyEndpointBucket(path) {
   if (path.startsWith("/api/problems/")) return "/api/problems/*";
   if (path.startsWith("/api/problem-flags/")) return "/api/problem-flags/*";
   if (path.startsWith("/api/custom-questions")) return "/api/custom-questions/*";
+  if (path === "/api/cats" || path.startsWith("/api/cats/")) return "/api/cats/*";
   if (path.startsWith("/api/admin/")) return "/api/admin/*";
   return "other";
 }
@@ -6347,6 +6351,342 @@ async function handleAdminClearAnnouncement(env) {
   return jsonResponse({ ok: true, cleared: true, serverTime: Date.now() });
 }
 
+// ---- Dr. Cat cosmetics: cat area (stage B) ----
+// Points/ownership stay local; only the equipped outfit + level sync,
+// and only for users who explicitly opted in ("show my cat to everyone").
+// The catalog below mirrors cat-cosmetics.js; the Worker never trusts the
+// client: every item id must exist and belong to its slot.
+const CAT_CATALOG_BY_SLOT = {
+  hat: ["hat-none", "hat-surgical", "hat-santa", "hat-crown", "hat-halo"],
+  glasses: ["glasses-none", "glasses-round", "glasses-sun", "glasses-monocle"],
+  shirt: ["shirt-tee", "shirt-scrubs", "shirt-sweater", "shirt-hoodie"],
+  pants: ["pants-jeans", "pants-scrubs", "pants-shorts", "pants-suit"],
+  coat: ["coat-white", "coat-blue", "coat-black", "coat-gold"],
+  shoes: ["shoes-sneakers", "shoes-crocs", "shoes-boots", "shoes-gold"],
+  item: ["item-none", "item-stethoscope", "item-coffee", "item-hammer", "item-syringe"],
+  bg: ["bg-clinic", "bg-or", "bg-rooftop", "bg-space"],
+  fx: ["fx-none", "fx-sparkles", "fx-hearts"],
+};
+const CAT_DEFAULT_EQUIPPED = {
+  hat: "hat-none", glasses: "glasses-none", shirt: "shirt-tee",
+  pants: "pants-jeans", coat: "coat-white", shoes: "shoes-sneakers",
+  item: "item-none", bg: "bg-clinic", fx: "fx-none",
+};
+// Minimum level per item (items not listed are level 1). Mirrors cat-cosmetics.js.
+const CAT_ITEM_MIN_LEVEL = {
+  "hat-santa": 2, "hat-crown": 5, "hat-halo": 8,
+  "glasses-sun": 3, "glasses-monocle": 5,
+  "shirt-scrubs": 2, "shirt-sweater": 3, "shirt-hoodie": 5,
+  "pants-scrubs": 2, "pants-shorts": 3, "pants-suit": 5,
+  "coat-blue": 2, "coat-black": 5, "coat-gold": 8,
+  "shoes-crocs": 2, "shoes-boots": 3, "shoes-gold": 8,
+  "item-coffee": 2, "item-hammer": 3, "item-syringe": 5,
+  "bg-or": 3, "bg-rooftop": 5, "bg-space": 8,
+  "fx-sparkles": 3, "fx-hearts": 5,
+};
+const CAT_MAX_LIST_OFFSET = 10000;
+const CAT_WRITE_LIMIT_PER_HOUR = 30;
+const CAT_LIKE_LIMIT_PER_DAY = 50;
+
+function validateCatEquipped(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, error: "equipped must be an object" };
+  }
+  const equipped = { ...CAT_DEFAULT_EQUIPPED };
+  for (const [slot, id] of Object.entries(input)) {
+    const allowed = CAT_CATALOG_BY_SLOT[slot];
+    if (!allowed) return { ok: false, error: `Unknown slot: ${slot}` };
+    if (typeof id !== "string" || !allowed.includes(id)) {
+      return { ok: false, error: `Unknown item for slot ${slot}` };
+    }
+    equipped[slot] = id;
+  }
+  return { ok: true, equipped };
+}
+
+// The public nickname is always the registered identity name, never client input.
+function catDisplayName(raw) {
+  const name = String(raw || "")
+    .replace(/[<>\u0000-\u001f\u007f]/g, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .slice(0, 40);
+  return name || "דוקטור חתול";
+}
+
+function validateCatLevel(raw) {
+  const level = Math.floor(Number(raw));
+  if (!Number.isFinite(level) || level < 1 || level > 100) return null;
+  return level;
+}
+
+async function catPublicId(userId) {
+  // Opaque public id so API responses never expose another user's user_id.
+  const hash = await sha256Hex(`mikbatz2-cat:${userId}`);
+  return `cat_${hash.slice(0, 20)}`;
+}
+
+async function checkCatWriteRate(db, userId, now = Date.now()) {
+  const windowMs = 60 * 60 * 1000;
+  const row = await db
+    .prepare("SELECT window_start, writes FROM cat_rate_limit WHERE user_id = ?")
+    .bind(userId)
+    .first();
+  if (!row || now - Number(row.window_start) >= windowMs) {
+    await db
+      .prepare(
+        `INSERT INTO cat_rate_limit (user_id, window_start, writes) VALUES (?, ?, 1)
+         ON CONFLICT(user_id) DO UPDATE SET window_start = excluded.window_start, writes = 1`
+      )
+      .bind(userId, now)
+      .run();
+    return true;
+  }
+  if (Number(row.writes) >= CAT_WRITE_LIMIT_PER_HOUR) return false;
+  await db
+    .prepare("UPDATE cat_rate_limit SET writes = writes + 1 WHERE user_id = ?")
+    .bind(userId)
+    .run();
+  return true;
+}
+
+// Every cat write requires an identity that already exists: this never creates one.
+async function authenticateCatRequest(request, env) {
+  const userId = String(request.headers.get("X-User-Id") || "").trim();
+  const clientSecret = String(request.headers.get("X-Client-Secret") || "");
+  if (!userId || !clientSecret) {
+    return { ok: false, status: 403, error: "Missing identity headers" };
+  }
+  const auth = await verifyExistingClientSecret(env.DB, userId, clientSecret);
+  if (!auth.ok) return auth;
+  return { ok: true, userId, identity: auth.identity || null };
+}
+
+function publicCatRow(row, { isMine = false, likedToday = false } = {}) {
+  let equipped = { ...CAT_DEFAULT_EQUIPPED };
+  try {
+    const parsed = JSON.parse(row.equipped_json || "{}");
+    const validated = validateCatEquipped(parsed);
+    if (validated.ok) equipped = validated.equipped;
+  } catch { /* fall back to defaults */ }
+  return {
+    catId: row.cat_id,
+    nickname: catDisplayName(row.nickname),
+    equipped,
+    level: Number(row.level) || 1,
+    likes: Number(row.likes_count) || 0,
+    updatedAt: Number(row.updated_at) || 0,
+    isMine,
+    likedToday,
+  };
+}
+
+// Removes a user's public cat and the likes it received (opt-out keeps the
+// likes this user gave to others; account removal deletes those as well).
+function catProfileRemovalStatements(db, userId) {
+  return [
+    db
+      .prepare("DELETE FROM cat_likes WHERE target_cat_id IN (SELECT cat_id FROM cat_profiles WHERE user_id = ?)")
+      .bind(userId),
+    db.prepare("DELETE FROM cat_profiles WHERE user_id = ?").bind(userId),
+  ];
+}
+
+function catAccountRemovalStatements(db, userId) {
+  return [
+    db
+      .prepare(
+        `UPDATE cat_profiles SET likes_count =
+           (SELECT COUNT(*) FROM cat_likes WHERE target_cat_id = cat_profiles.cat_id AND liker_user_id != ?)
+         WHERE cat_id IN (SELECT target_cat_id FROM cat_likes WHERE liker_user_id = ?)`
+      )
+      .bind(userId, userId),
+    db.prepare("DELETE FROM cat_likes WHERE liker_user_id = ?").bind(userId),
+    ...catProfileRemovalStatements(db, userId),
+    db.prepare("DELETE FROM cat_rate_limit WHERE user_id = ?").bind(userId),
+  ];
+}
+
+// After bulk identity cleanup: drop cat rows whose identity no longer exists.
+function catOrphanRemovalStatements(db) {
+  return [
+    db.prepare("DELETE FROM cat_likes WHERE liker_user_id NOT IN (SELECT user_id FROM identities)"),
+    db.prepare(
+      `DELETE FROM cat_likes WHERE target_cat_id IN
+         (SELECT cat_id FROM cat_profiles WHERE user_id NOT IN (SELECT user_id FROM identities))`
+    ),
+    db.prepare("DELETE FROM cat_profiles WHERE user_id NOT IN (SELECT user_id FROM identities)"),
+    db.prepare("DELETE FROM cat_rate_limit WHERE user_id NOT IN (SELECT user_id FROM identities)"),
+    db.prepare(
+      "UPDATE cat_profiles SET likes_count = (SELECT COUNT(*) FROM cat_likes WHERE target_cat_id = cat_profiles.cat_id)"
+    ),
+  ];
+}
+
+const CAT_SELECT_SQL = `
+  SELECT p.user_id, p.cat_id, i.name AS nickname, p.equipped_json, p.level, p.likes_count, p.updated_at
+  FROM cat_profiles p JOIN identities i ON i.user_id = p.user_id`;
+const CAT_VISIBLE_SQL =
+  "COALESCE(i.blocked, 0) = 0 AND p.user_id NOT IN (SELECT user_id FROM blocked_users)";
+
+async function handlePutMyCat(request, env) {
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse("Invalid JSON", 400);
+  const auth = await authenticateCatRequest(request, env);
+  if (!auth.ok) return authFailureResponse(auth);
+
+  // Opt-out: delete the public profile entirely. Never rate limited.
+  if (body.visible === false) {
+    await env.DB.batch(catProfileRemovalStatements(env.DB, auth.userId));
+    return jsonResponse({ ok: true, visible: false });
+  }
+  if (body.visible !== true) return errorResponse("visible must be true or false", 400);
+
+  const validated = validateCatEquipped(body.equipped);
+  if (!validated.ok) return errorResponse(validated.error, 400);
+  const level = validateCatLevel(body.level);
+  if (level === null) return errorResponse("Invalid level", 400);
+  const locked = Object.values(validated.equipped).find((id) => (CAT_ITEM_MIN_LEVEL[id] || 1) > level);
+  if (locked) return errorResponse(`Item ${locked} requires a higher level`, 400);
+
+  const now = Date.now();
+  if (!(await checkCatWriteRate(env.DB, auth.userId, now))) {
+    return errorResponse("Too many cat updates, try again later", 429);
+  }
+
+  const catId = await catPublicId(auth.userId);
+  await env.DB
+    .prepare(
+      `INSERT INTO cat_profiles (user_id, cat_id, equipped_json, level, likes_count, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 0, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         equipped_json = excluded.equipped_json,
+         level = excluded.level,
+         updated_at = excluded.updated_at`
+    )
+    .bind(auth.userId, catId, JSON.stringify(validated.equipped), level, now, now)
+    .run();
+  const row = await env.DB
+    .prepare(`${CAT_SELECT_SQL} WHERE p.user_id = ?`)
+    .bind(auth.userId)
+    .first();
+  return jsonResponse({ ok: true, visible: true, cat: publicCatRow(row, { isMine: true }) });
+}
+
+async function handleDeleteMyCat(request, env) {
+  const auth = await authenticateCatRequest(request, env);
+  if (!auth.ok) return authFailureResponse(auth);
+  await env.DB.batch(catProfileRemovalStatements(env.DB, auth.userId));
+  return jsonResponse({ ok: true, visible: false });
+}
+
+async function handleListCats(request, env, url) {
+  const sortParam = url.searchParams.get("sort");
+  const sort = ["recent", "level", "random"].includes(sortParam) ? sortParam : "recent";
+  const query = String(url.searchParams.get("q") || "").trim().slice(0, 40);
+  const limit = Math.min(100, Math.max(1, Math.floor(Number(url.searchParams.get("limit"))) || 60));
+  const offset = Math.min(
+    CAT_MAX_LIST_OFFSET,
+    Math.max(0, Math.floor(Number(url.searchParams.get("offset"))) || 0)
+  );
+
+  // Optional auth: only used to mark isMine / likedToday, never required.
+  let viewerId = "";
+  const headerUserId = String(request.headers.get("X-User-Id") || "").trim();
+  const headerSecret = String(request.headers.get("X-Client-Secret") || "");
+  if (headerUserId && headerSecret) {
+    const auth = await verifyExistingClientSecret(env.DB, headerUserId, headerSecret, {
+      touchPresence: false,
+    }).catch(() => null);
+    if (auth?.ok) viewerId = headerUserId;
+  }
+
+  const orderBy =
+    sort === "level" ? "p.level DESC, p.updated_at DESC, p.cat_id"
+    : sort === "random" ? "RANDOM()"
+    : "p.updated_at DESC, p.cat_id";
+  const search = query ? " AND i.name LIKE ? ESCAPE '\\'" : "";
+  const likePattern = `%${query.replace(/[%_\\]/g, "\\$&")}%`;
+  // One extra row tells the client whether another page exists.
+  const stmt = env.DB.prepare(
+    `${CAT_SELECT_SQL} WHERE ${CAT_VISIBLE_SQL}${search} ORDER BY ${orderBy} LIMIT ? OFFSET ?`
+  );
+  const { results } = query
+    ? await stmt.bind(likePattern, limit + 1, offset).all()
+    : await stmt.bind(limit + 1, offset).all();
+  const hasMore = (results || []).length > limit;
+  const rows = (results || []).slice(0, limit);
+
+  let likedToday = new Set();
+  if (viewerId && rows.length) {
+    const day = getUtcDayKey();
+    const { results: likeRows } = await env.DB
+      .prepare("SELECT target_cat_id FROM cat_likes WHERE liker_user_id = ? AND day = ?")
+      .bind(viewerId, day)
+      .all();
+    likedToday = new Set((likeRows || []).map((r) => r.target_cat_id));
+  }
+
+  return jsonResponse({
+    ok: true,
+    sort,
+    hasMore,
+    cats: rows.map((row) =>
+      publicCatRow(row, {
+        isMine: Boolean(viewerId) && row.user_id === viewerId,
+        likedToday: likedToday.has(row.cat_id),
+      })
+    ),
+  });
+}
+
+async function handleLikeCat(request, env, catId) {
+  const auth = await authenticateCatRequest(request, env);
+  if (!auth.ok) return authFailureResponse(auth);
+  const target = await env.DB
+    .prepare(`${CAT_SELECT_SQL} WHERE p.cat_id = ? AND ${CAT_VISIBLE_SQL}`)
+    .bind(catId)
+    .first();
+  if (!target) return errorResponse("Cat not found", 404);
+  if (target.user_id === auth.userId) return errorResponse("Cannot like your own cat", 400);
+
+  const day = getUtcDayKey();
+  const { results: todayLikes } = await env.DB
+    .prepare("SELECT COUNT(*) AS n FROM cat_likes WHERE liker_user_id = ? AND day = ?")
+    .bind(auth.userId, day)
+    .all();
+  if (Number(todayLikes?.[0]?.n || 0) >= CAT_LIKE_LIMIT_PER_DAY) {
+    return errorResponse("Daily like limit reached", 429);
+  }
+
+  // Insert and recount in one batch so likes_count cannot drift from cat_likes.
+  const [insert] = await env.DB.batch([
+    env.DB
+      .prepare(
+        `INSERT OR IGNORE INTO cat_likes (liker_user_id, target_cat_id, day, created_at)
+         VALUES (?, ?, ?, ?)`
+      )
+      .bind(auth.userId, catId, day, Date.now()),
+    env.DB
+      .prepare(
+        "UPDATE cat_profiles SET likes_count = (SELECT COUNT(*) FROM cat_likes WHERE target_cat_id = ?) WHERE cat_id = ?"
+      )
+      .bind(catId, catId),
+  ]);
+  const added = (insert?.meta?.changes ?? 0) > 0;
+  const row = await env.DB
+    .prepare("SELECT likes_count FROM cat_profiles WHERE cat_id = ?")
+    .bind(catId)
+    .first();
+  return jsonResponse({
+    ok: true,
+    catId,
+    likedToday: true,
+    alreadyLiked: !added,
+    likes: Number(row?.likes_count) || 0,
+  });
+}
+
 export default {
   async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") {
@@ -6492,6 +6832,20 @@ export default {
       if (ownCustomQMatch && method === "DELETE") {
         const qId = decodeURIComponent(ownCustomQMatch[1]);
         return finalize(await handleDeleteOwnPendingCustomQuestion(request, trackedEnv, qId));
+      }
+
+      if (method === "PUT" && path === "/api/cats/me") {
+        return finalize(await handlePutMyCat(request, trackedEnv));
+      }
+      if (method === "DELETE" && path === "/api/cats/me") {
+        return finalize(await handleDeleteMyCat(request, trackedEnv));
+      }
+      if (method === "GET" && path === "/api/cats") {
+        return finalize(await handleListCats(request, trackedEnv, url));
+      }
+      const catLikeMatch = path.match(/^\/api\/cats\/([^/]+)\/like$/);
+      if (catLikeMatch && method === "POST") {
+        return finalize(await handleLikeCat(request, trackedEnv, decodeURIComponent(catLikeMatch[1])));
       }
 
       if (method === "POST" && path === "/api/admin/login") {
@@ -6758,6 +7112,7 @@ export default {
               trackedEnv.DB.prepare("DELETE FROM user_progress WHERE user_id = ?").bind(userId),
               trackedEnv.DB.prepare("DELETE FROM blocked_users WHERE user_id = ?").bind(userId),
               trackedEnv.DB.prepare("UPDATE admin_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at = 0").bind(now, userId),
+              ...catAccountRemovalStatements(trackedEnv.DB, userId),
             ]);
             invalidateLeaderboardCache();
             invalidateBlockedUsersCache();
@@ -6787,4 +7142,15 @@ export {
   mergeProgressPayloads,
   normalizeSyncCode,
   persistProgress,
+  validateCatEquipped,
+  validateCatLevel,
+  catDisplayName,
+  CAT_CATALOG_BY_SLOT,
+  CAT_ITEM_MIN_LEVEL,
+  handlePutMyCat,
+  handleDeleteMyCat,
+  handleListCats,
+  handleLikeCat,
+  handleAdminBlockUser,
+  handleAdminCleanupUnusedUsers,
 };

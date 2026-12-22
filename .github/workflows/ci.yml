@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (Node 24)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Syntax check (compile only, no execution)
+        run: set -o pipefail; npm run check:syntax 2>&1 | tee -a ci.log
+
+      - name: Validate question bank
+        run: set -o pipefail; npm run validate:questions 2>&1 | tee -a ci.log
+
+      - name: Unit tests (node:test)
+        run: set -o pipefail; npm run test:unit 2>&1 | tee -a ci.log
+
+      - name: UX logic tests
+        run: set -o pipefail; npm run test:ux 2>&1 | tee -a ci.log
+
+      - name: Worker unit tests (in-memory SQLite, no Cloudflare credentials)
+        run: set -o pipefail; npm run test:worker:unit 2>&1 | tee -a ci.log
+
+      - name: HTTP smoke test
+        run: set -o pipefail; npm run smoke 2>&1 | tee -a ci.log
+
+      - name: Comment failure log on PR
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "CI failed at commit ${{ github.sha }}. Last log lines:"
+            echo '```'
+            tail -n 60 ci.log
+            echo '```'
+          } > ci-comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --body-file ci-comment.md

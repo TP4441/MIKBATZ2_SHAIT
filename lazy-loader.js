@@ -14,6 +14,7 @@
       global: "MikbatzMedGemmaChat",
     },
     quotes: { files: ["quotes-ticker.js"], global: null },
+    cat: { files: ["cat-cosmetics.js", "cat-area.js", "cat-shop.js"], global: "MikbatzCat" },
   };
 
   const pending = new Map();
