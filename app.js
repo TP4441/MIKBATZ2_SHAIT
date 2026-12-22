@@ -15603,6 +15603,35 @@
     });
   }
 
+  // Points are reported by the user's device; null = nothing reported yet.
+  function adminCatPointsCell(u) {
+    if (typeof u.catPoints !== "number") return `<span class="muted" title="המשתמש עדיין לא פתח את האתר מאז שהתכונה עלתה">אין נתון</span>`;
+    const pending = u.catPointsPending
+      ? `<br/><span class="muted" style="font-size:0.72rem;">⏳ יתעדכן אצל המשתמש בכניסה הבאה</span>`
+      : "";
+    return `<strong class="tabular-text">${u.catPoints}</strong><br/><span class="muted tabular-text" style="font-size:0.72rem;">נצברו ${Number(u.catLifetime) || 0} · ${escapeHtml(formatNoteTime(u.catPointsAt) || "—")}</span>${pending}`;
+  }
+
+  async function adminSetCatPoints(u) {
+    const raw = window.prompt(`כמה נקודות יהיו ל־${u.name}? (כעת: ${u.catPoints})`, String(u.catPoints));
+    if (raw === null) return;
+    const points = Number(raw.trim());
+    if (!raw.trim() || !Number.isInteger(points) || points < 0 || points > 10000000) {
+      showToast("⚠️ יש להזין מספר שלם בין 0 ל־10,000,000");
+      return;
+    }
+    try {
+      await adminFetch(`/api/admin/users/${encodeURIComponent(u.userId)}/cat-points`, {
+        method: "POST",
+        body: JSON.stringify({ points }),
+      });
+      showToast(`⭐ הנקודות של ${u.name} עודכנו ל־${points}`);
+      await loadAdminUsers();
+    } catch (err) {
+      showToast(`⚠️ עדכון הנקודות נכשל: ${err.message}`);
+    }
+  }
+
   function renderAdminUsersTab() {
     const now = Date.now();
     const active24h = adminUsersCache.filter((u) => !u.blocked && now - (Number(u.lastSeenAt) || 0) <= 24 * 60 * 60 * 1000).length;
@@ -15719,6 +15748,7 @@
           <th>כניסה ראשונה</th>
           <th>פעילות אחרונה</th>
           <th>הערות / דיווחים</th>
+          <th>⭐ נקודות</th>
           <th>פעולות</th>
         </tr>
       </thead>
@@ -15753,6 +15783,7 @@
         <td>${escapeHtml(formatNoteTime(u.firstSeenAt) || "—")}</td>
         <td>${escapeHtml(formatNoteTime(u.lastSeenAt) || "—")}</td>
         <td>📝 ${Number(u.solvedCount) || 0} פתורות · 💬 ${Number(u.notesCount) || 0} · ⚠️ ${Number(u.problemsCount) || 0}</td>
+        <td>${adminCatPointsCell(u)}</td>
         <td></td>
       `;
       const actionTd = tr.lastElementChild;
@@ -15770,6 +15801,15 @@
           : "מנה כמפקח — גישה לדאשבורד למפקח (שאלות ומודרציית תגובות ודיווחים)";
         supBtn.onclick = () => adminSetUserRole(u.userId, u.name, isSup ? "user" : "supervisor");
         actionWrap.appendChild(supBtn);
+      }
+
+      if (!u.orphanBlocked && typeof u.catPoints === "number") {
+        const pointsBtn = document.createElement("button");
+        pointsBtn.type = "button";
+        pointsBtn.className = "note-card-action-btn";
+        pointsBtn.textContent = "⭐ שנה נקודות";
+        pointsBtn.onclick = () => adminSetCatPoints(u);
+        actionWrap.appendChild(pointsBtn);
       }
 
       if (!u.orphanBlocked) {
@@ -18295,7 +18335,7 @@
             <li><strong>תרגול:</strong> פתרון חופשי עם משוב מיידי, הערות ותצוגה אחת אחת או <strong>ברצף</strong> (<span class="tour-tag">📜</span>).</li>
             <li><strong>סימולציית מבחן:</strong> מבחן עבר מלא או מותאם אישית עם טיימר (ניתן להסתרה והשהייה), מפת שאלות, תצוגה <strong>ברצף</strong> והיסטוריית מבחנים לתחקור טעויות.</li>
             <li><strong>תיקון טעויות:</strong> חזרה ממוקדת עד <strong>2 הצלחות ברצף</strong> לכל שאלה.</li>
-            <li>תחת <strong>עוד</strong> — <strong>כרטיסיות, אנליטיקה ולידרבורד:</strong> שינון מהיר, מעקב מוכנות לפי מקצוע ודירוג משתתפים.</li>
+            <li>בסרגל (ומה שלא נכנס ברוחב החלון — תחת <strong>עוד</strong>): <strong>כרטיסיות, אנליטיקה ולידרבורד:</strong> שינון מהיר, מעקב מוכנות לפי מקצוע ודירוג משתתפים.</li>
             <li><strong>חכמת ההמונים:</strong> עיון מרוכז בכל השאלות עם הערות ופנינים של הקהילה, מסודר לפי מקצוע ושנה.</li>
           </ul>
         `,
@@ -18312,7 +18352,8 @@
         `,
       },
       {
-        target: "#btnNavMore",
+        // With a wide window everything is already in the bar and "עוד" is hidden.
+        target: el("navMore")?.classList.contains("hidden") ? "#modeTabs" : "#btnNavMore",
         mode: "home",
         title: "🛠️ כלים שימושיים בתפריט \"עוד\"",
         html: `

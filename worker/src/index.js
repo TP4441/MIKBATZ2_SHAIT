@@ -3982,6 +3982,19 @@ async function handleAdminRevokeSession(env, sessionId) {
   return jsonResponse({ ok: true, sessionId, revoked });
 }
 
+// null = the user's device has not reported yet.
+function adminCatPointsFields(r) {
+  if (r.catPoints === null || r.catPoints === undefined) return { catPoints: null };
+  const pending = Number(r.catPending) || 0;
+  const points = Math.max(0, Number(r.catPoints) + pending);
+  return {
+    catPoints: points,
+    catLifetime: Math.max(points, Number(r.catLifetime) + pending),
+    catPointsPending: pending !== 0,
+    catPointsAt: Number(r.catPointsAt) || 0,
+  };
+}
+
 async function handleAdminUsers(env, currentAdminSessionId = null) {
   const now = Date.now();
   const [{ results }, customIdentities, blockedOrphansRes, adminSessionsRes] = await Promise.all([
@@ -4002,8 +4015,14 @@ async function handleAdminUsers(env, currentAdminSessionId = null) {
            CASE WHEN i.sync_code_hash IS NOT NULL AND i.sync_code_hash != '' THEN 1 ELSE 0 END AS hasSyncCode,
            up.progress_json AS progressJson,
            COALESCE(n.cnt, 0) AS notesCount,
-           COALESCE(p.cnt, 0) AS problemsCount
+           COALESCE(p.cnt, 0) AS problemsCount,
+           cp.points AS catPoints,
+           cp.lifetime AS catLifetime,
+           cp.adjust_total - cp.applied_total AS catPending,
+           cp.updated_at AS catPointsAt
          FROM identities i
+         LEFT JOIN cat_points cp
+           ON i.user_id = cp.user_id
          LEFT JOIN user_progress up
            ON i.user_id = up.user_id
          LEFT JOIN (SELECT user_id, COUNT(*) AS cnt FROM community_notes WHERE TRIM(text) != '' OR (images_json IS NOT NULL AND images_json != '' AND images_json != '[]') GROUP BY user_id) n
@@ -4105,6 +4124,7 @@ async function handleAdminUsers(env, currentAdminSessionId = null) {
       problemsCount: Number(r.problemsCount) || 0,
       hasSyncCode: Boolean(r.hasSyncCode),
       solvedCount,
+      ...adminCatPointsFields(r),
     };
   });
 
@@ -6504,6 +6524,7 @@ function catAccountRemovalStatements(db, userId) {
     db.prepare("DELETE FROM cat_likes WHERE liker_user_id = ?").bind(userId),
     ...catProfileRemovalStatements(db, userId),
     db.prepare("DELETE FROM cat_rate_limit WHERE user_id = ?").bind(userId),
+    db.prepare("DELETE FROM cat_points WHERE user_id = ?").bind(userId),
   ];
 }
 
@@ -6517,6 +6538,7 @@ function catOrphanRemovalStatements(db) {
     ),
     db.prepare("DELETE FROM cat_profiles WHERE user_id NOT IN (SELECT user_id FROM identities)"),
     db.prepare("DELETE FROM cat_rate_limit WHERE user_id NOT IN (SELECT user_id FROM identities)"),
+    db.prepare("DELETE FROM cat_points WHERE user_id NOT IN (SELECT user_id FROM identities)"),
     db.prepare(
       "UPDATE cat_profiles SET likes_count = (SELECT COUNT(*) FROM cat_likes WHERE target_cat_id = cat_profiles.cat_id)"
     ),
@@ -6528,6 +6550,75 @@ const CAT_SELECT_SQL = `
   FROM cat_profiles p JOIN identities i ON i.user_id = p.user_id`;
 const CAT_VISIBLE_SQL =
   "COALESCE(i.blocked, 0) = 0 AND p.user_id NOT IN (SELECT user_id FROM blocked_users)";
+
+// ---- Dr. Cat points, visible and editable by the admin ----
+// The balance lives on the user's device. The server keeps the last report and
+// the running total of admin corrections, which each device applies once.
+const CAT_MAX_POINTS = 10000000;
+const CAT_POINTS_TABLE_SQL = `CREATE TABLE IF NOT EXISTS cat_points (
+  user_id TEXT PRIMARY KEY,
+  points INTEGER NOT NULL DEFAULT 0,
+  lifetime INTEGER NOT NULL DEFAULT 0,
+  adjust_total INTEGER NOT NULL DEFAULT 0,
+  applied_total INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+)`;
+const catPointsReady = new WeakSet();
+
+// Created on demand, so deploying needs no manual D1 migration step.
+async function ensureCatPointsTable(db) {
+  if (!db || catPointsReady.has(db)) return;
+  await db.prepare(CAT_POINTS_TABLE_SQL).run();
+  catPointsReady.add(db);
+}
+
+function validateCatPoints(raw) {
+  return Number.isInteger(raw) && raw >= 0 && raw <= CAT_MAX_POINTS ? raw : null;
+}
+
+async function handlePutMyCatPoints(request, env) {
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse("Invalid JSON", 400);
+  const auth = await authenticateCatRequest(request, env);
+  if (!auth.ok) return authFailureResponse(auth);
+  const points = validateCatPoints(body.points);
+  const lifetime = validateCatPoints(body.lifetime);
+  const applied = Number.isInteger(body.applied) && Math.abs(body.applied) <= CAT_MAX_POINTS ? body.applied : null;
+  if (points === null || lifetime === null || applied === null) return errorResponse("Invalid points", 400);
+
+  // Unchanged values are not written again.
+  await env.DB
+    .prepare(
+      `INSERT INTO cat_points (user_id, points, lifetime, adjust_total, applied_total, updated_at)
+       VALUES (?, ?, ?, 0, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         points = excluded.points, lifetime = excluded.lifetime,
+         applied_total = excluded.applied_total, updated_at = excluded.updated_at
+       WHERE cat_points.points != excluded.points OR cat_points.lifetime != excluded.lifetime
+         OR cat_points.applied_total != excluded.applied_total`
+    )
+    .bind(auth.userId, points, lifetime, applied, Date.now())
+    .run();
+  const row = await env.DB
+    .prepare("SELECT adjust_total FROM cat_points WHERE user_id = ?")
+    .bind(auth.userId)
+    .first();
+  return jsonResponse({ ok: true, adjustTotal: Number(row?.adjust_total) || 0 });
+}
+
+async function handleAdminSetCatPoints(request, env, userId) {
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse("Invalid JSON", 400);
+  const target = validateCatPoints(body.points);
+  if (target === null) return errorResponse("Invalid points", 400);
+  // The pending correction becomes exactly "target minus what was reported".
+  const res = await env.DB
+    .prepare("UPDATE cat_points SET adjust_total = applied_total + ? - points WHERE user_id = ?")
+    .bind(target, userId)
+    .run();
+  if (!(res?.meta?.changes > 0)) return errorResponse("This user has not reported points yet", 404);
+  return jsonResponse({ ok: true, userId, points: target });
+}
 
 async function handlePutMyCat(request, env) {
   const body = await readJsonBody(request);
@@ -6711,6 +6802,8 @@ export default {
     };
 
     try {
+      await ensureCatPointsTable(rawDb).catch(() => {});
+
       if (method === "GET" && path === "/api/health") {
         return finalize(
           jsonResponse({
@@ -6836,6 +6929,9 @@ export default {
         return finalize(await handleDeleteOwnPendingCustomQuestion(request, trackedEnv, qId));
       }
 
+      if (method === "PUT" && path === "/api/cats/points") {
+        return finalize(await handlePutMyCatPoints(request, trackedEnv));
+      }
       if (method === "PUT" && path === "/api/cats/me") {
         return finalize(await handlePutMyCat(request, trackedEnv));
       }
@@ -7031,6 +7127,12 @@ export default {
           return finalize(await handleAdminCleanupUnusedUsers(request, trackedEnv));
         }
 
+        const adminCatPointsMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/cat-points$/);
+        if (adminCatPointsMatch && method === "POST") {
+          const userId = decodeURIComponent(adminCatPointsMatch[1]);
+          return finalize(await handleAdminSetCatPoints(request, trackedEnv, userId));
+        }
+
         const adminUserRoleMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/role$/);
         if (adminUserRoleMatch && method === "POST") {
           const userId = decodeURIComponent(adminUserRoleMatch[1]);
@@ -7150,6 +7252,9 @@ export {
   CAT_CATALOG_BY_SLOT,
   CAT_ITEM_MIN_LEVEL,
   handlePutMyCat,
+  handlePutMyCatPoints,
+  handleAdminSetCatPoints,
+  handleAdminUsers,
   handleDeleteMyCat,
   handleListCats,
   handleLikeCat,

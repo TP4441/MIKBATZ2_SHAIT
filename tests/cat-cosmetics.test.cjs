@@ -27,11 +27,33 @@ test("renderCatSvg composes extreme combination", () => {
   });
   assert.match(svg, /viewBox="0 0 400 400"/);
   assert.ok(svg.length > 2000);
-  assert.equal(cosmetics.isDressed(shop.DEFAULT_EQUIPPED), false);
-  assert.equal(cosmetics.isDressed({ ...shop.DEFAULT_EQUIPPED, bg: "bg-space" }), false);
-  assert.equal(cosmetics.isDressed({ ...shop.DEFAULT_EQUIPPED, hat: "hat-crown" }), true);
-  assert.equal(cosmetics.isDressed({ ...shop.DEFAULT_EQUIPPED, shirt: "shirt-tee" }), true);
-  assert.equal(cosmetics.isDressed({ ...shop.DEFAULT_EQUIPPED, coat: "coat-white" }), false, "the sprite wears it");
+});
+
+test("chat cat: every mood has a face and the backdrop is the chosen background", () => {
+  const eq = shop.DEFAULT_EQUIPPED;
+  const plain = cosmetics.renderCatSvg(eq, { noBackground: true });
+  for (const mood of ["thinking", "talking", "happy", "sleeping", "sad", "confused"]) {
+    const svg = cosmetics.renderCatSvg(eq, { noBackground: true, mood });
+    assert.match(svg, /class="cat-face"/, mood);
+    assert.notEqual(svg, plain, mood);
+  }
+  assert.equal(cosmetics.renderCatSvg(eq, { noBackground: true, mood: "idle" }), plain);
+  assert.match(cosmetics.renderBackdropSvg({ ...eq, bg: "bg-space" }), /class="cat-backdrop-svg"/);
+  assert.notEqual(cosmetics.renderBackdropSvg({ ...eq, bg: "bg-space" }), cosmetics.renderBackdropSvg(eq));
+  assert.equal(cosmetics.renderBackdropSvg({ bg: "hat-crown" }), "");
+});
+
+test("admin corrections are applied once and never leave a negative balance", () => {
+  const state = shop.defaultState();
+  state.points = 40;
+  state.lifetime = 90;
+  assert.equal(shop.applyAdminAdjustment(state, "u1", 60), 60);
+  assert.deepEqual([state.points, state.lifetime], [100, 150]);
+  assert.equal(shop.applyAdminAdjustment(state, "u1", 60), 0);
+  assert.equal(shop.applyAdminAdjustment(state, "u1", -500), -560);
+  assert.deepEqual([state.points, state.lifetime], [0, 0]);
+  assert.equal(shop.applyAdminAdjustment(state, "", 5), 0);
+  assert.equal(shop.normalizeState(JSON.parse(JSON.stringify(state))).adminApplied.u1, -500);
 });
 
 // Reads the 160x160 sprite as its 40x40 pixel grid of "#rrggbb" ("" = transparent).
@@ -241,7 +263,8 @@ test("publishing consent belongs to one identity", () => {
 });
 
 // Runs the real browser code of cat-shop.js against a shared fake localStorage.
-function openTab(store, { userId = "u_a", fetchImpl, activity } = {}) {
+function openTab(store, { userId = "u_a", fetchImpl, activity, adjustTotal = 0 } = {}) {
+  const pointCalls = [];
   const calls = [];
   const context = {
     console,
@@ -262,6 +285,10 @@ function openTab(store, { userId = "u_a", fetchImpl, activity } = {}) {
     },
     fetch: async (url, options) => {
       const body = JSON.parse(options.body);
+      if (url.endsWith("/api/cats/points")) {
+        pointCalls.push(body);
+        return { ok: true, json: async () => ({ adjustTotal }) };
+      }
       calls.push(body);
       return fetchImpl ? fetchImpl(body) : { ok: true, status: 200 };
     },
@@ -273,7 +300,7 @@ function openTab(store, { userId = "u_a", fetchImpl, activity } = {}) {
   if (activity) context.MikbatzCatActivity = () => activity;
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "cat-shop.js"), "utf8"), context);
-  return { cat: context.MikbatzCat, calls };
+  return { cat: context.MikbatzCat, calls, pointCalls };
 }
 const KEY = "med_exam_cluster2_cat_v1";
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -334,6 +361,21 @@ test("published outfit leaves empty slots out, so any server version accepts it"
   const { calls } = openTab(new Map([[KEY, JSON.stringify(state)]]));
   await flush();
   assert.deepEqual(calls[0].equipped, { hat: "hat-crown", bg: "bg-clinic" });
+});
+
+test("the shop reports the balance and applies an admin correction once", async () => {
+  const state = shop.defaultState();
+  state.points = 10;
+  state.lifetime = 10;
+  const store = new Map([[KEY, JSON.stringify(state)]]);
+  const first = openTab(store, { adjustTotal: 100 });
+  await flush();
+  await flush();
+  assert.deepEqual(first.pointCalls[0], { points: 10, lifetime: 10, applied: 0 });
+  assert.deepEqual(first.pointCalls.at(-1), { points: 110, lifetime: 110, applied: 100 });
+  openTab(store, { adjustTotal: 100 });
+  await flush();
+  assert.equal(JSON.parse(store.get(KEY)).points, 110);
 });
 
 test("app.js initializes the progress limits before it loads saved progress", () => {

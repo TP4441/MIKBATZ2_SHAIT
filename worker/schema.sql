@@ -285,5 +285,15 @@ CREATE TABLE IF NOT EXISTS cat_rate_limit (
   writes INTEGER NOT NULL DEFAULT 0
 );
 
+-- Dr. Cat points as last reported by the device, plus admin corrections.
+CREATE TABLE IF NOT EXISTS cat_points (
+  user_id TEXT PRIMARY KEY,
+  points INTEGER NOT NULL DEFAULT 0,
+  lifetime INTEGER NOT NULL DEFAULT 0,
+  adjust_total INTEGER NOT NULL DEFAULT 0,
+  applied_total INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
 INSERT OR IGNORE INTO sync_meta (id, community_version, updated_at)
 VALUES (1, 1, 0);

@@ -11548,6 +11548,10 @@ table th, table td { vertical-align: middle; }
   100% { opacity: 0; transform: translateY(-14px); }
 }
 .mg-cat-stage.is-dressed img.mg-cat-sprite { display: none; }
+/* The chosen background as a see-through box around the chat cat. The frame
+   has 3 empty pixel rows of 40 above the cat, hence the upward shift. */
+.mg-cat-backdrop { position: absolute; inset: 0; transform: translateY(-7.5%); z-index: 0; border-radius: 12px; overflow: hidden; opacity: .55; pointer-events: none; }
+.cat-backdrop-svg { display: block; width: 100%; height: 100%; }
 /* Tall hats reach above the 40x40 sprite frame */
 .mg-cat-dressed .cat-svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .cat-shop-box { max-width: 640px; width: min(94vw, 640px); max-height: 92dvh; overflow-y: auto; text-align: start; }
@@ -11755,7 +11759,7 @@ body:not([data-view="home"]) #lecturerTicker { display: none !important; }
 
 /* ===== Slim navigation: one row on desktop, bottom dock on phones ===== */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.app-nav { display: flex; align-items: center; gap: 2px; margin-inline-end: auto; min-width: 0; }
+.app-nav { display: flex; align-items: center; gap: 2px; margin-inline-end: auto; min-width: 0; flex: 1 1 0; }
 .nav-btn, .nav-item { font: inherit; border: 0; background: none; color: var(--shell-text); border-radius: var(--radius-sm); cursor: pointer; }
 .nav-btn { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 12px; font-size: 0.9rem; font-weight: 600; white-space: nowrap; }
 .nav-btn:hover { background: var(--surface-hover); }
@@ -11769,6 +11773,29 @@ body:not([data-view="home"]) #lecturerTicker { display: none !important; }
 .nav-menu .nav-item.active { background: var(--primary-soft); color: var(--primary-ink); font-weight: 700; }
 .nav-menu hr { border: 0; border-top: 1px solid var(--border); margin: 6px 4px; }
 .nav-menu #btnFeedback { display: flex; }
+.nav-more.hidden, .nav-menu hr.hidden { display: none; }
+/* Menu items promoted into the bar. */
+.app-nav .nav-item.in-bar { flex: none; padding-inline: 10px; }
+.app-nav .nav-item.in-bar.hidden { display: none; }
+.app-nav .nav-item.in-bar.contribute-nav-btn:not(.active):hover { color: var(--primary-on-solid); }
+/* The bar uses the whole window, so more of the menu fits. */
+@media (min-width: 721px) {
+  .topbar-brand-row { padding-inline: 16px; }
+}
+.topbar .admin-pill-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 10px; border: 1px solid; border-radius: 999px; font: inherit; font-size: 0.8rem; white-space: nowrap; cursor: pointer; flex-shrink: 0; }
+.topbar .admin-pill-btn.hidden { display: none; }
+/* Narrow desktop windows and tablets: make room for the main tabs. */
+@media (min-width: 721px) and (max-width: 960px) {
+  .topbar .sync-text-label { display: none; }
+  .topbar .sync-mobile-ico { display: inline-flex; }
+  .topbar .identity-pill-static { max-width: 130px; }
+  .topbar-brand-row { padding-inline: 10px; gap: 8px; }
+  .app-nav > .nav-btn, .app-nav .nav-more .nav-btn { padding-inline: 8px; }
+  .app-nav > .nav-btn > .ui-ico, .app-nav .nav-more > .nav-btn > .ui-ico { display: none; }
+}
+@media (max-width: 960px) {
+  .topbar .admin-pill-btn.is-supervisor #btnAdminPanelLabel { display: none; }
+}
 .home-view .cat-points-wrap { display: inline; }
 /* The floating chat cat stays with the questions, not on the dashboard. */
 body[data-view="home"] .medgemma-fab { display: none; }

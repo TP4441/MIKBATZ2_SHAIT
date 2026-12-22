@@ -584,15 +584,39 @@
       .replace(/'/g, "&#39;");
   }
 
+  // Faces of the mascot's moods (assets/dr-gemma/*.png), drawn over the head so
+  // the dressed cat keeps its expressions on the chat button.
+  const face = (rows) => draw([px(10, 11, rows)], { className: "cat-face" });
+  const BLANK = "....................";
+  const MOOD_FACES = {
+    thinking: face([BLANK, "...KKw........KKw...", "...K.g........K.g...", "....gg.........gg...",
+      "...ooo........ooo...", ".C................C.", "........ckkc........", ".........cck........"]),
+    talking: face([BLANK, BLANK, BLANK, BLANK, BLANK, BLANK, BLANK, "........kRRk........", ".........kk........."]),
+    happy: face([BLANK, BLANK, "...oko........oko...", "...kok........kok...", ".ppooo........ooopp.",
+      ".C................C.", BLANK, ".........RR.........", ".........kk........."]),
+    sleeping: face([BLANK, BLANK, "...ooo........ooo...", "...kkk........kkk...", "...ooo........ooo..."]),
+    sad: face([BLANK, "...k............k...", "..kooo........oook..", "...w..........w.....",
+      "....B..........B....", "...bB...............", "...b....ckkc........", "........kcck........"]),
+    confused: face(["..............kkk...", BLANK, "..............ooo...", "..............kkk...",
+      "...............K....", BLANK, "........ck.c........", ".........c.........."]),
+  };
+
+  // The chosen background alone, in the same frame as the full picture.
+  function renderBackdropSvg(equipped) {
+    const entry = byId((equipped || {}).bg);
+    if (!entry || entry.slot !== "bg" || !entry.svg) return "";
+    return `<svg class="cat-backdrop-svg" viewBox="0 0 400 400" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">${entry.svg}</svg>`;
+  }
+
   // options: label (accessible name, may be user text), noBackground (cat only,
-  // framed exactly like the 40x40 sprite, for the small chat button).
+  // framed exactly like the 40x40 sprite, for the small chat button), mood.
   function renderCatSvg(equipped, options = {}) {
     const eq = equipped || {};
     const parts = [];
     let scenery = "";
     for (const slot of LAYER_ORDER) {
       if (slot === "pants") parts.push(BASE_BACK);
-      if (slot === "glasses") parts.push(BASE_HEAD);
+      if (slot === "glasses") parts.push(BASE_HEAD, MOOD_FACES[options.mood] || "");
       const entry = byId(eq[slot]);
       if (!entry || !entry.svg) continue;
       if (slot === "bg") scenery = options.noBackground ? "" : entry.svg;
@@ -605,19 +629,7 @@
     return `<svg class="cat-svg" viewBox="0 0 400 400" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg">${cat}</svg>`;
   }
 
-  // Does the outfit differ from the mascot sprite? The background does not count
-  // (the chat button has none), and neither does the original coat, because the
-  // sprite already wears it.
-  function isDressed(equipped) {
-    const eq = equipped || {};
-    return Object.entries(eq).some(([slot, id]) => {
-      if (slot === "bg" || id === "coat-white") return false;
-      const entry = byId(id);
-      return Boolean(entry && entry.svg);
-    });
-  }
-
-  const api = { CATALOG, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows, BASE, BASE_BACK, BASE_HEAD, byId, renderCatSvg, isDressed };
+  const api = { CATALOG, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows, BASE, BASE_BACK, BASE_HEAD, byId, renderCatSvg, renderBackdropSvg, MOOD_FACES };
   if (typeof window !== "undefined") window.CatCosmetics = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

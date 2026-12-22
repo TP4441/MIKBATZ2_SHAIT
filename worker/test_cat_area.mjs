@@ -15,6 +15,9 @@ import {
   handleAdminBlockUser,
   handleAdminCleanupUnusedUsers,
   handlePutMyCat,
+  handlePutMyCatPoints,
+  handleAdminSetCatPoints,
+  handleAdminUsers,
   handleDeleteMyCat,
   handleListCats,
   handleLikeCat,
@@ -335,5 +338,57 @@ console.log("✓ cat catalog parity OK");
   assert.equal((await listCats(env, `?q=${encodeURIComponent("100%_")}`)).cats.length, 0);
 }
 console.log("✓ cat long search and timestamp checks OK");
+
+// Admin-visible points: report, admin correction, applied once, removal.
+{
+  const { env, sqlite } = makeEnv();
+  register(sqlite, { userId: "u-points", secret: "secret-p" }, "תפוח");
+  const report = async (points, lifetime, applied, secret = "secret-p") => {
+    const res = await handlePutMyCatPoints(
+      req("PUT", "/api/cats/points", { userId: "u-points", secret, body: { points, lifetime, applied } }), env);
+    return { status: res.status, body: await res.json() };
+  };
+  const setPoints = (userId, points) =>
+    handleAdminSetCatPoints(req("POST", "/x", { body: { points } }), env, userId);
+  const listed = async () => {
+    const res = await handleAdminUsers(env);
+    return (await res.json()).users.find((u) => u.userId === "u-points");
+  };
+
+  assert.equal((await setPoints("u-points", 5)).status, 404, "nothing to correct before a report");
+  assert.equal((await listed()).catPoints, null);
+  assert.equal((await report(40, 90, 0, "wrong")).status >= 400, true, "bad secret rejected");
+  assert.equal((await report(-1, 90, 0)).status, 400);
+  assert.equal((await report(1.5, 90, 0)).status, 400);
+  assert.deepEqual((await report(40, 90, 0)).body, { ok: true, adjustTotal: 0 });
+  assert.equal((await listed()).catPoints, 40);
+
+  assert.equal((await setPoints("u-points", 100)).status, 200);
+  assert.equal((await setPoints("u-points", -3)).status, 400);
+  let user = await listed();
+  assert.equal(user.catPoints, 100);
+  assert.equal(user.catLifetime, 150);
+  assert.equal(user.catPointsPending, true);
+  assert.equal((await report(40, 90, 0)).body.adjustTotal, 60, "device gets the correction");
+  assert.equal((await report(100, 150, 60)).body.adjustTotal, 60);
+  user = await listed();
+  assert.equal(user.catPoints, 100);
+  assert.equal(user.catPointsPending, false, "applied once");
+
+  await setPoints("u-points", 0);
+  assert.equal((await report(100, 150, 60)).body.adjustTotal, -40, "corrections can lower the balance");
+}
+console.log("✓ cat points admin checks OK");
+
+{
+  const { env, sqlite } = makeEnv();
+  register(sqlite, { userId: "u-gone", secret: "secret-g" }, "אגס");
+  await handlePutMyCatPoints(
+    req("PUT", "/api/cats/points", { userId: "u-gone", secret: "secret-g", body: { points: 1, lifetime: 1, applied: 0 } }), env);
+  assert.equal(count(sqlite, "cat_points"), 1);
+  await handleAdminBlockUser(req("POST", "/x", { body: { purgeContent: true } }), env, "u-gone");
+  assert.equal(count(sqlite, "cat_points"), 0, "points are removed with the account content");
+}
+console.log("✓ cat points removal checks OK");
 
 console.log("All cat area unit tests passed.");

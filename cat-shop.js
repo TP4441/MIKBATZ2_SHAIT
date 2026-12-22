@@ -54,7 +54,7 @@
   const RARITY_LABELS = { default: "ברירת מחדל", common: "רגיל", rare: "נדיר", epic: "אפי", legendary: "אגדי" };
   const ACTION_LABELS = {
     "answer-correct": "מענה נכון", "answer-wrong": "מענה", note: "הערה לקהילה", upload: "העלאת שאלה",
-    history: "פעילות שכבר עשית",
+    history: "פעילות שכבר עשית", admin: "עדכון של מנהל האתר",
   };
 
   function todayKey(now = new Date()) {
@@ -77,6 +77,7 @@
       // device is never published by someone else's consent.
       publicUsers: {},
       pendingRemovals: {}, // userId -> true until the server confirms removal
+      adminApplied: {}, // userId -> total of admin corrections already applied here
     };
   }
 
@@ -119,6 +120,11 @@
     state.uploadsChecked = flagMap(raw.uploadsChecked);
     state.publicUsers = flagMap(raw.publicUsers);
     state.pendingRemovals = flagMap(raw.pendingRemovals);
+    if (raw.adminApplied && typeof raw.adminApplied === "object" && !Array.isArray(raw.adminApplied)) {
+      for (const [userId, total] of Object.entries(raw.adminApplied)) {
+        if (Number.isInteger(total)) state.adminApplied[userId] = total;
+      }
+    }
     return state;
   }
 
@@ -216,6 +222,19 @@
     return true;
   }
 
+  // The server sends the running total of admin corrections for this user;
+  // only the part this device has not applied yet changes the balance.
+  function applyAdminAdjustment(state, userId, adjustTotal, now = new Date()) {
+    if (!userId || !Number.isInteger(adjustTotal)) return 0;
+    const delta = adjustTotal - (state.adminApplied[userId] || 0);
+    if (!delta) return 0;
+    state.adminApplied[userId] = adjustTotal;
+    state.points = Math.max(0, state.points + delta);
+    state.lifetime = Math.max(state.points, state.lifetime + delta);
+    pushLog(state, { ts: now.getTime(), action: "admin", ref: "", pts: delta });
+    return delta;
+  }
+
   // Pure award logic (unit-tested): mutates state, returns points granted.
   function awardInState(state, action, refId, meta = {}, now = new Date()) {
     const value = POINTS[action];
@@ -261,7 +280,7 @@
     return { ok: true };
   }
 
-  const pure = { POINTS, DAILY_CAPS, NOTE_MIN_LENGTH, DEFAULT_EQUIPPED, FREE_CLOTHES, LEVEL_THRESHOLDS, levelForLifetime, todayKey, defaultState, normalizeState, awardInState, creditHistoryInState, buyInState, isPublicFor, setPublicInState };
+  const pure = { POINTS, DAILY_CAPS, NOTE_MIN_LENGTH, DEFAULT_EQUIPPED, FREE_CLOTHES, LEVEL_THRESHOLDS, levelForLifetime, todayKey, defaultState, normalizeState, awardInState, creditHistoryInState, buyInState, isPublicFor, setPublicInState, applyAdminAdjustment };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = pure;
     return;
@@ -319,6 +338,7 @@
     saveState(); // also when nothing was granted: the action is marked as counted
     if (granted <= 0) return granted;
     updateBalanceUI(granted);
+    schedulePointsSync();
     if (modalEl && !modalEl.classList.contains("hidden")) renderShop();
     const levelAfter = levelForLifetime(state.lifetime).level;
     if (levelAfter > levelBefore) {
@@ -348,6 +368,7 @@
     }
     saveState();
     updateBalanceUI(result.points);
+    schedulePointsSync();
     const level = levelForLifetime(state.lifetime).level;
     if (modalEl && !modalEl.classList.contains("hidden")) {
       renderShop();
@@ -423,26 +444,31 @@
     }
   }
 
-  // The dressed cat on the site itself: once something is worn, the chat button
-  // shows the dressed pixel cat instead of the pixel sprite (mood FX remain).
-  function renderSiteCat() {
-    const stage = document.querySelector("#medgemmaFab .mg-cat-stage");
-    if (stage) {
-      let dressed = stage.querySelector(".mg-cat-dressed");
-      if (!cosmetics.isDressed(state.equipped)) {
-        stage.classList.remove("is-dressed");
-        dressed?.remove();
-      } else {
-        if (!dressed) {
-          dressed = document.createElement("span");
-          dressed.className = "mg-cat-sprite mg-cat-dressed";
-          dressed.setAttribute("aria-hidden", "true");
-          stage.appendChild(dressed);
-        }
-        dressed.innerHTML = cosmetics.renderCatSvg(state.equipped, { noBackground: true });
-        stage.classList.add("is-dressed");
-      }
+  // The cat on the chat button is the shop cat: same clothes and background,
+  // with the face of the current mood (mood FX remain).
+  function renderChatCat() {
+    const fab = document.getElementById("medgemmaFab");
+    const stage = fab?.querySelector(".mg-cat-stage");
+    if (!stage) return;
+    let dressed = stage.querySelector(".mg-cat-dressed");
+    if (!dressed) {
+      const backdrop = document.createElement("span");
+      backdrop.className = "mg-cat-backdrop";
+      backdrop.setAttribute("aria-hidden", "true");
+      dressed = document.createElement("span");
+      dressed.className = "mg-cat-sprite mg-cat-dressed";
+      dressed.setAttribute("aria-hidden", "true");
+      stage.prepend(backdrop);
+      stage.appendChild(dressed);
+      new MutationObserver(renderChatCat).observe(fab, { attributes: true, attributeFilter: ["data-mood"] });
     }
+    stage.querySelector(".mg-cat-backdrop").innerHTML = cosmetics.renderBackdropSvg(state.equipped);
+    dressed.innerHTML = cosmetics.renderCatSvg(state.equipped, { noBackground: true, mood: fab.dataset.mood });
+    stage.classList.add("is-dressed");
+  }
+
+  function renderSiteCat() {
+    renderChatCat();
     document.querySelectorAll("[data-cat-avatar]").forEach((host) => {
       host.innerHTML = cosmetics.renderCatSvg(state.equipped);
     });
@@ -486,6 +512,53 @@
   // not know the "-none" clothes yet would reject the whole outfit.
   function wornItems(equipped) {
     return Object.fromEntries(Object.entries(equipped).filter(([, id]) => !id.endsWith("-none")));
+  }
+
+  // Reports the balance so the site admin can see it, and applies corrections.
+  let pointsSyncTimer = null;
+  async function pushCatPoints() {
+    clearTimeout(pointsSyncTimer);
+    pointsSyncTimer = null;
+    const ctx = catApiContext();
+    if (!ctx?.apiBase || !ctx.userId || !ctx.clientSecret) return false;
+    refreshState();
+    let data = null;
+    try {
+      const res = await fetch(`${ctx.apiBase}/api/cats/points`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-User-Id": ctx.userId,
+          "X-Client-Secret": ctx.clientSecret,
+        },
+        body: JSON.stringify({
+          points: state.points,
+          lifetime: state.lifetime,
+          applied: state.adminApplied[ctx.userId] || 0,
+        }),
+        cache: "no-store",
+        keepalive: true,
+      });
+      if (res.ok) data = await res.json();
+    } catch {
+      /* offline: the next point change reports again */
+    }
+    if (!data) return false;
+    refreshState();
+    const delta = applyAdminAdjustment(state, ctx.userId, data.adjustTotal);
+    if (!delta) return true;
+    saveState();
+    updateBalanceUI(Math.max(0, delta));
+    if (modalEl && !modalEl.classList.contains("hidden")) renderShop();
+    document.dispatchEvent(new CustomEvent("cat-equipped-changed"));
+    scheduleCatSync();
+    schedulePointsSync(1000); // confirm the correction was applied
+    return true;
+  }
+
+  function schedulePointsSync(delayMs = 10000) {
+    clearTimeout(pointsSyncTimer);
+    pointsSyncTimer = setTimeout(() => { void pushCatPoints(); }, delayMs);
   }
 
   async function pushCatProfile() {
@@ -571,6 +644,7 @@
     tryOn = null;
     saveState();
     updateBalanceUI();
+    schedulePointsSync();
     announceEquipped();
     scheduleCatSync();
     renderShop();
@@ -612,7 +686,7 @@
           </div>
           <span class="cat-shop-level-next muted"></span>
         </div>
-        <p class="cat-shop-how muted">מענה נכון 2 · מענה שגוי 1 · הערה לקהילה 5 · העלאת שאלה 10<br>גם מה שכבר ענית, כתבת והעלית נספר, פעם אחת לכל שאלה או הערה (הערה: מ־20 תווים).</p>
+        <p class="cat-shop-how muted">מענה נכון 2 · מענה שגוי 1 · הערה לקהילה 5 · העלאת שאלה 10<br>גם מה שכבר ענית, כתבת והעלית נספר, פעם אחת לכל שאלה או הערה (הערה: מ־20 תווים).<br>יתרת הנקודות נראית גם למנהל האתר, והוא יכול לעדכן אותה.</p>
         <div class="cat-shop-stage"></div>
         <p class="cat-shop-message" role="status" aria-live="polite"></p>
         <div class="cat-shop-actions">
@@ -723,7 +797,7 @@
       for (const entry of recent) {
         const li = document.createElement("li");
         const detail = entry.action === "history" ? describeHistory(entry) : "";
-        li.textContent = `+${entry.pts} · ${ACTION_LABELS[entry.action] || entry.action}${detail ? ` (${detail})` : ""}`;
+        li.textContent = `${entry.pts > 0 ? "+" : ""}${entry.pts} · ${ACTION_LABELS[entry.action] || entry.action}${detail ? ` (${detail})` : ""}`;
         log.appendChild(li);
       }
     }
@@ -741,6 +815,7 @@
     modalEl.querySelector(".cat-shop-close")?.focus();
     syncHistory();
     void refreshUploads();
+    schedulePointsSync(500);
   }
 
   function closeShop() {
@@ -824,6 +899,11 @@
   if (!state.uploadsChecked[catApiContext()?.userId]) void refreshUploads();
   updateBalanceUI();
   scheduleCatSync(); // re-sync outfit/level, or retry a pending removal
+  schedulePointsSync(3000);
+  // Leaving the page: send a report that is still waiting.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && pointsSyncTimer) void pushCatPoints();
+  });
   renderSiteCat();
   document.addEventListener("cat-equipped-changed", renderSiteCat);
   window.addEventListener("storage", (event) => {

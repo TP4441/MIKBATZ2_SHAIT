@@ -37,6 +37,68 @@
       },
       true
     );
+
+    // Desktop: menu items move into the bar, top of the menu first, for as long
+    // as they fit the window. "עוד" keeps the rest. Phones keep the menu.
+    const nav = more.parentElement;
+    const row = nav.closest(".topbar-brand-row");
+    const menuOrder = [...menu.children];
+    const items = menuOrder.filter((node) => node.matches(".nav-item"));
+    const phone = window.matchMedia("(max-width: 720px)");
+    const overflows = () => nav.scrollWidth > nav.clientWidth + 1;
+    const demote = (item) => {
+      const after = menuOrder.slice(menuOrder.indexOf(item) + 1).find((node) => node.parentElement === menu);
+      item.classList.remove("nav-btn", "in-bar");
+      menu.insertBefore(item, after || null);
+    };
+    const fit = () => {
+      const focused = document.activeElement;
+      items.filter((item) => item.parentElement === nav).forEach(demote);
+      more.classList.remove("hidden");
+      if (!phone.matches && nav.clientWidth) {
+        const shown = items.filter((item) => !item.classList.contains("hidden"));
+        for (const [index, item] of shown.entries()) {
+          nav.insertBefore(item, more);
+          item.classList.add("nav-btn", "in-bar");
+          if (index === shown.length - 1) more.classList.add("hidden");
+          if (overflows()) {
+            demote(item);
+            more.classList.remove("hidden");
+            break;
+          }
+        }
+      }
+      // A divider with nothing above it in the menu is noise.
+      for (const hr of menu.querySelectorAll("hr")) {
+        hr.classList.toggle("hidden", hr.previousElementSibling === null);
+      }
+      if (more.classList.contains("hidden")) setOpen(false);
+      toggle.classList.toggle("active", Boolean(menu.querySelector("[data-mode].active")));
+      if (items.includes(focused) && focused !== document.activeElement) focused.focus({ preventScroll: true });
+    };
+    let frame = 0;
+    const scheduleFit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
+    const sizes = new ResizeObserver(scheduleFit);
+    for (const node of [row, row.querySelector(".topbar-utils"), nav.querySelector("#drillCountBadge")]) {
+      if (node) sizes.observe(node);
+    }
+    // Items the app shows or hides later, and modes that hide toolbar buttons.
+    const support = menu.querySelector("#btnSupport");
+    let supportHidden = support?.classList.contains("hidden");
+    if (support) {
+      new MutationObserver(() => {
+        if (support.classList.contains("hidden") === supportHidden) return;
+        supportHidden = !supportHidden;
+        scheduleFit();
+      }).observe(support, { attributes: true, attributeFilter: ["class"] });
+    }
+    new MutationObserver(scheduleFit).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    phone.addEventListener("change", scheduleFit);
+    document.fonts?.ready.then(scheduleFit);
+    scheduleFit();
   }
 
   const stack = [];
