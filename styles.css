@@ -7158,6 +7158,44 @@ body.drawboard-resizing {
   width: 100%;
 }
 
+/* "What's new" popup */
+.whats-new-box {
+  max-width: min(1180px, max(820px, calc((100dvh - 190px) * 1.27)));
+  max-height: calc(100dvh - 32px);
+}
+
+.whats-new-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.whats-new-scroll img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.whats-new-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.whats-new-actions > * {
+  min-height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.whats-new-actions .btn-primary {
+  flex: 1;
+}
+
 .admin-broadcast-section {
   display: flex;
   flex-direction: column;

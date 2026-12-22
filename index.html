@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=6b31d76c9d" />
+  <link rel="stylesheet" href="styles.css?v=2bee10c4b4" />
 </head>
 <body>
   <header class="topbar">
@@ -1648,6 +1648,28 @@
     </div>
   </div>
 
+  <!-- "What's new" popup: image rendered from whats-new.html -->
+  <div class="modal-overlay hidden" id="whatsNewModal" role="dialog" aria-modal="true" aria-labelledby="whatsNewTitle">
+    <div class="modal-box card whats-new-box">
+      <div class="modal-header">
+        <h2 id="whatsNewTitle">מה חדש באתר</h2>
+        <button type="button" class="icon-btn icon-only" id="btnCloseWhatsNew" aria-label="סגור חלון">
+          <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="whats-new-scroll" tabindex="0" role="region" aria-label="הפיצ׳רים החדשים">
+        <picture>
+          <source media="(max-width: 720px)" srcset="assets/whats-new/2026-12-22-mobile.webp" width="975" height="6858" />
+          <img src="assets/whats-new/2026-12-22-desktop.webp" width="2227" height="1731" loading="lazy" decoding="async" alt="הפיצ׳רים החדשים: דף בית חדש, החנות של ד״ר חתול, אזור החתולים, מצב ריכוז, חיפוש מהיר, רצף תשובות, תוסף ד״ר חתול, ניווט חדש, הבאה שהכי שווה, סיכום סשן ועבודה בלי אינטרנט. הפירוט המלא בעמוד מה חדש." />
+        </picture>
+      </div>
+      <div class="whats-new-actions">
+        <button type="button" class="btn-primary" id="btnAckWhatsNew">הבנתי, תודה</button>
+        <a class="btn-ghost" id="whatsNewPageLink" href="whats-new.html">לעמוד המלא</a>
+      </div>
+    </div>
+  </div>
+
   <!-- Problem Report Modal -->
   <div class="modal-overlay hidden" id="problemReportModal" role="dialog" aria-modal="true" aria-labelledby="problemModalTitle">
     <div class="modal-box card problem-modal-box">
@@ -2633,7 +2655,7 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script defer src="asset-versions.js?v=d2578e405d"></script>
+  <script defer src="asset-versions.js?v=5ceb3e5fc0"></script>
   <script defer src="questions_data.js?v=32f5d9e383"></script>
   <script defer src="dialog-controls.js?v=195df32154"></script>
   <script defer src="recall-groups.js?v=a8e1b516be"></script>
@@ -2642,6 +2664,6 @@
   <script defer src="lazy-loader.js?v=f73e34ee87"></script>
   <script defer src="shared-constants.js?v=7435170808"></script>
   <script defer src="home-dashboard.js?v=c8e6b93fbf"></script>
-  <script defer src="app.js?v=04e9124d8c"></script>
+  <script defer src="app.js?v=bbdc4c2c98"></script>
 </body>
 </html>

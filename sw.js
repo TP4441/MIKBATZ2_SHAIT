@@ -7,7 +7,7 @@
 // - Cross-origin requests (Cloudflare Worker API, R2 note images, fonts):
 //   network only. API responses are NEVER cached, so sync, notes and
 //   presence can never serve stale data.
-const VERSION = "2026-12-22-home-layout";
+const VERSION = "2026-12-22-whats-new";
 const SHELL_CACHE = `mikbatz2-shell-${VERSION}`;
 const RUNTIME_CACHE = `mikbatz2-runtime-${VERSION}`;
 
@@ -16,7 +16,7 @@ const PRECACHE_URLS = [
   "./",
   "index.html",
   "manifest.webmanifest",
-  "styles.css?v=6b31d76c9d",
+  "styles.css?v=2bee10c4b4",
   "questions_data.js?v=32f5d9e383",
   "dialog-controls.js?v=195df32154",
   "recall-groups.js?v=a8e1b516be",
@@ -25,7 +25,7 @@ const PRECACHE_URLS = [
   "lazy-loader.js?v=f73e34ee87",
   "shared-constants.js?v=7435170808",
   "home-dashboard.js?v=c8e6b93fbf",
-  "app.js?v=04e9124d8c",
+  "app.js?v=bbdc4c2c98",
   "qr.js?v=2202e513e4",
   "drawboard.js?v=1aac81beb4",
   "export.js?v=a023212465",
@@ -88,11 +88,16 @@ self.addEventListener("fetch", (event) => {
   // Navigations: network-first so a fresh deploy is picked up immediately,
   // with the cached shell as the offline fallback.
   if (request.mode === "navigate") {
+    // Only the app itself may replace the cached shell, not the other pages
+    // (whats-new.html, install-extension.html).
+    const isShell = /\/(index\.html)?$/.test(url.pathname);
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(SHELL_CACHE).then((cache) => cache.put("index.html", copy));
+          if (isShell && response.ok) {
+            const copy = response.clone();
+            caches.open(SHELL_CACHE).then((cache) => cache.put("index.html", copy));
+          }
           return response;
         })
         .catch(() => caches.match("index.html", { ignoreSearch: true }))

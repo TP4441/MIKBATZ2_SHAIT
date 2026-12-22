@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>מה חדש באתר – מבחני עבר, מקבץ 2</title>
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
+  <!-- The popup images in assets/whats-new/ are rendered from this page by tools/render-whats-new.py -->
+  <style>
+    * { box-sizing: border-box; margin: 0; }
+    body { background: #fff; color: #221c2b; font-family: "Heebo", "Segoe UI", Arial, sans-serif; }
+    .board { width: 100%; max-width: 1392px; margin: 0 auto; padding: 16px; display: grid; gap: 14px;
+      grid-template-columns: repeat(20, minmax(0, 1fr)); grid-template-rows: 158px 312px 286px 252px; }
+    .tile { position: relative; overflow: hidden; border-radius: 26px; background: #f3f1f7; padding: 22px 20px 0;
+      display: flex; flex-direction: column; align-items: center; text-align: center; }
+    h1 { font-size: 50px; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; }
+    h2 { font-size: 25px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; }
+    p { font-size: 17px; line-height: 1.4; color: #4b4356; margin-top: 6px; max-width: 34ch; text-wrap: balance; }
+    kbd { font: inherit; font-weight: 700; direction: ltr; unicode-bidi: isolate; }
+    .shot { display: block; border-radius: 14px; box-shadow: 0 8px 26px rgba(48, 28, 84, .17); }
+    .art { flex: 1; min-height: 0; width: 100%; margin-top: 16px; display: flex; justify-content: center; align-items: flex-start; }
+
+    .title { grid-column: span 8; background: #6437a5; color: #fff; justify-content: center; padding: 0 20px; }
+    .title p { color: #eadffa; font-size: 19px; }
+
+    .home { grid-column: span 12; grid-row: span 2; padding-top: 28px; }
+    .home h2 { font-size: 38px; font-weight: 800; }
+    .home p { font-size: 20px; max-width: 58ch; }
+    .home .art { position: relative; margin-top: 22px; }
+    .home .desk { position: absolute; top: 0; right: 26px; width: 76%; }
+    .home .phone { position: absolute; top: 22px; left: 30px; width: 212px; border: 7px solid #221c2b; border-radius: 32px; }
+
+    .shop { grid-column: span 8; }
+    .shop h2 { font-size: 29px; }
+    .cats { gap: 12px; }
+    .cats img { width: 31%; border-radius: 18px; display: block; }
+
+    .q { grid-column: span 5; }
+    .w { grid-column: span 4; }
+    .search .shot { width: 94%; }
+    .focus .shot { width: 100%; }
+    .streak .shot { width: 146px; border-radius: 0; box-shadow: none;
+      mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent), linear-gradient(transparent, #000 4%, #000 96%, transparent); mask-composite: intersect; }
+    .streak .art { margin-top: 4px; }
+    .ext .art { align-items: center; gap: 16px; margin: 0; }
+    .ext .art img { width: 104px; }
+    .nb { background: #fff; border-radius: 14px; padding: 12px 16px; font-size: 16px; font-weight: 600; box-shadow: 0 4px 14px rgba(48, 28, 84, .12); direction: ltr; }
+    .area .cats { gap: 8px; }
+    .area .cats div { width: 46%; }
+    .area .cats img { width: 100%; border-radius: 12px; }
+    .dock .shot { width: 104%; border-radius: 16px; aspect-ratio: 800 / 114; object-fit: cover; object-position: bottom; }
+    .dock .art { align-items: center; margin: 0; }
+    .sum .shot { width: 100%; }
+    .chip { background: #fff; border: 1px solid #ddd3ea; border-radius: 14px; padding: 13px 20px; font-size: 19px; font-weight: 600; box-shadow: 0 5px 16px rgba(48, 28, 84, .12); }
+    .next .art, .off .art { align-items: center; margin: 0; }
+    .off .art img { width: 84px; border-radius: 20px; box-shadow: 0 6px 18px rgba(48, 28, 84, .2); }
+
+    .foot { max-width: 1392px; margin: 0 auto; padding: 4px 24px 28px; display: flex; gap: 20px; justify-content: space-between; align-items: center; font-size: 15px; color: #5f566c; }
+    .foot a { background: #6437a5; color: #fff; text-decoration: none; font-weight: 700; padding: 13px 22px; border-radius: 10px; white-space: nowrap; }
+    .foot a:focus-visible { outline: 3px solid #b79be0; outline-offset: 2px; }
+
+    @media (max-width: 1100px) {
+      .board { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; gap: 10px; padding: 10px; max-width: 620px; }
+      .tile { border-radius: 20px; padding: 18px 12px 0; }
+      .title, .home, .shop, .search, .focus, .ext, .dock { grid-column: 1 / -1; }
+      .title { order: -1; padding: 20px 12px; }
+      h1 { font-size: 36px; }
+      h2, .shop h2 { font-size: 21px; }
+      p, .title p { font-size: 15.5px; }
+      .home { grid-row: auto; height: 470px; }
+      .home h2 { font-size: 28px; }
+      .home p { font-size: 16px; }
+      .home .desk { display: none; }
+      .home .phone { left: 50%; transform: translateX(-50%); top: 0; width: 250px; }
+      .shop { height: 238px; }
+      .search, .focus { height: 250px; }
+      .streak, .area { grid-column: span 1; }
+      .streak .shot { width: 150px; }
+      .streak, .area { height: 312px; }
+      .area .cats { flex-direction: column; align-items: center; gap: 8px; }
+      .area .cats div { width: 92px; }
+      .ext { height: 205px; }
+      .dock { height: 190px; }
+      .next, .sum { grid-column: 1 / -1; }
+      .next { height: 160px; }
+      .sum { height: 225px; }
+      .off { grid-column: 1 / -1; height: 215px; }
+      .foot { flex-direction: column; text-align: center; }
+    }
+  </style>
+</head>
+<body>
+  <main class="board" id="board">
+    <section class="tile home">
+      <h2>דף בית חדש</h2>
+      <p>ממשיכים מאיפה שעצרתם, רואים מוכנות לכל מקצוע ואת השבוע שלכם. את הבלוקים אפשר לסדר מחדש.</p>
+      <div class="art">
+        <img class="shot desk" src="assets/whats-new/home.webp" alt="" />
+        <img class="shot phone" src="assets/whats-new/phone.webp" alt="" />
+      </div>
+    </section>
+    <header class="tile title">
+      <h1>מה חדש באתר</h1>
+      <p>כל מה שנוסף בשבוע האחרון</p>
+    </header>
+    <section class="tile shop">
+      <h2>החנות של ד״ר חתול</h2>
+      <p>צוברים נקודות על תשובות, הערות והעלאת שאלות, עולים רמה ומלבישים את החתול.</p>
+      <div class="art cats">
+        <img src="assets/whats-new/cat-surgeon.svg" alt="" />
+        <img src="assets/whats-new/cat-king.svg" alt="" />
+        <img src="assets/whats-new/cat-santa.svg" alt="" />
+      </div>
+    </section>
+
+    <section class="tile q focus">
+      <h2>מצב ריכוז</h2>
+      <p>לחיצה על 🎯 ונשארת רק השאלה, גדולה וברורה.</p>
+      <div class="art"><img class="shot" src="assets/whats-new/focus.webp" alt="" /></div>
+    </section>
+    <section class="tile q search">
+      <h2>חיפוש מהיר</h2>
+      <p><kbd>Ctrl+K</kbd> קופץ לכל מצב, מקצוע או פעולה.</p>
+      <div class="art"><img class="shot" src="assets/whats-new/search.webp" alt="" /></div>
+    </section>
+    <section class="tile q streak">
+      <h2>רצף תשובות</h2>
+      <p>חמש דרגות צבע, עד הכתר.</p>
+      <div class="art"><img class="shot" src="assets/whats-new/streak.webp" alt="" /></div>
+    </section>
+    <section class="tile q area">
+      <h2>אזור החתולים</h2>
+      <p>מציגים את החתול לכולם ונותנים לבבות. רק למי שבוחר.</p>
+      <div class="art cats">
+        <div><img src="assets/whats-new/cat-cool.svg" alt="" /></div>
+        <div><img src="assets/whats-new/cat-doc.svg" alt="" /></div>
+      </div>
+    </section>
+
+    <section class="tile w ext">
+      <h2>תוסף ד״ר חתול</h2>
+      <p>מחבר את ד״ר חתול ל־NotebookLM שלכם. חינם, לדפדפן במחשב.</p>
+      <div class="art"><img src="assets/whats-new/extension.png" alt="" /></div>
+    </section>
+    <section class="tile w dock">
+      <h2>ניווט חדש</h2>
+      <p>שורה אחת במחשב, סרגל תחתון בטלפון. כל השאר תחת ״עוד״.</p>
+      <div class="art"><img class="shot" src="assets/whats-new/phone.webp" alt="" /></div>
+    </section>
+    <section class="tile w next">
+      <h2>הבאה שהכי שווה</h2>
+      <p>קפיצה לשאלה מהנושא שבו אתם הכי חלשים.</p>
+      <div class="art"><span class="chip">🧭 הבאה שהכי שווה</span></div>
+    </section>
+    <section class="tile w sum">
+      <h2>סיכום סשן</h2>
+      <p>דיוק, רצף מיטבי ומה לחזק.</p>
+      <div class="art"><img class="shot" src="assets/whats-new/summary.webp" alt="" /></div>
+    </section>
+    <section class="tile w off">
+      <h2>עובד גם בלי אינטרנט</h2>
+      <p>אפשר להתקין כאפליקציה ולתרגל אופליין אחרי הכניסה הראשונה.</p>
+      <div class="art"><img src="assets/apple-touch-icon.png" alt="" /></div>
+    </section>
+  </main>
+  <footer class="foot">
+    <span>המספרים בצילומי המסך הם להמחשה בלבד.</span>
+    <a href="./">לאתר התרגול</a>
+  </footer>
+</body>
+</html>

@@ -24,6 +24,9 @@
   const CUSTOM_IDENTITIES_CACHE_KEY = "med_exam_cluster2_custom_identities_cache_v1";
   const ADMIN_TOKEN_LOCAL_KEY = "med_exam_cluster2_admin_token_v1";
   const ADMIN_TOKEN_SESSION_KEY = "med_exam_cluster2_admin_token_session_v1";
+  const WHATS_NEW_SEEN_KEY = "med_exam_cluster2_whats_new_seen_v1";
+  // Bump for a new edition: everyone sees the popup once per id.
+  const WHATS_NEW_ID = "2026-12-22";
   const SITE_ANNOUNCEMENT_DISMISSED_KEY = "med_exam_cluster2_dismissed_announcement_v1";
   const WISDOM_PREFS_KEY = "med_exam_cluster2_wisdom_prefs_v1";
   const WISDOM_RENDER_CHUNK = 40;
@@ -13908,12 +13911,20 @@
       if (e.target === el("siteAnnouncementModal")) closeSiteAnnouncementModal();
     });
     document.querySelectorAll('.modal-overlay[role="dialog"]').forEach((modalEl) => {
-      if (modalEl.id === "siteAnnouncementModal") return;
       new MutationObserver(() => {
         if (modalEl.classList.contains("hidden")) {
-          maybeShowPendingSiteAnnouncement();
+          if (modalEl.id !== "siteAnnouncementModal") maybeShowPendingSiteAnnouncement();
+          maybeShowWhatsNew();
         }
       }).observe(modalEl, { attributes: true, attributeFilter: ["class"] });
+    });
+
+    // "What's new" popup
+    el("btnCloseWhatsNew")?.addEventListener("click", closeWhatsNewModal);
+    el("btnAckWhatsNew")?.addEventListener("click", closeWhatsNewModal);
+    el("whatsNewPageLink")?.addEventListener("click", closeWhatsNewModal);
+    el("whatsNewModal")?.addEventListener("click", (e) => {
+      if (e.target === el("whatsNewModal")) closeWhatsNewModal();
     });
 
     // Onboarding Spotlight Tour
@@ -14158,6 +14169,7 @@
         !el("feedbackModal")?.classList.contains("hidden") ||
         !el("supportModal")?.classList.contains("hidden") ||
         !el("siteAnnouncementModal")?.classList.contains("hidden") ||
+        !el("whatsNewModal")?.classList.contains("hidden") ||
         !el("problemReportModal")?.classList.contains("hidden") ||
         !el("syncModal")?.classList.contains("hidden") ||
         !el("adminLoginModal")?.classList.contains("hidden") ||
@@ -14213,6 +14225,7 @@
         closeFeedbackModal();
         closeSupportModal();
         closeSiteAnnouncementModal();
+        closeWhatsNewModal();
         closeProblemModal();
         closeSyncModal();
         closeAdminLoginModal();
@@ -18260,6 +18273,36 @@
   }
 
   // ============================================================
+  // "What's new" popup (image rendered from whats-new.html)
+  // ============================================================
+
+  function hasSeenWhatsNew() {
+    try {
+      return localStorage.getItem(WHATS_NEW_SEEN_KEY) === WHATS_NEW_ID;
+    } catch {
+      return true; // storage blocked: do not show it on every visit
+    }
+  }
+
+  // Shown once per device. New users get the tour first, and nothing covers
+  // an exam simulation or another open window; it is retried when those close.
+  function maybeShowWhatsNew() {
+    if (hasSeenWhatsNew() || !hasSeenOnboarding()) return;
+    if (tourState.active || simState.active) return;
+    if (document.querySelector(".modal-overlay:not(.hidden), .palette-overlay:not(.hidden), dialog[open]")) return;
+    el("whatsNewModal")?.classList.remove("hidden");
+  }
+
+  function closeWhatsNewModal() {
+    const modal = el("whatsNewModal");
+    if (!modal || modal.classList.contains("hidden")) return;
+    try {
+      localStorage.setItem(WHATS_NEW_SEEN_KEY, WHATS_NEW_ID);
+    } catch {}
+    modal.classList.add("hidden");
+  }
+
+  // ============================================================
   // Onboarding Spotlight Tour
   // ============================================================
 
@@ -18287,6 +18330,7 @@
       "feedbackModal",
       "supportModal",
       "siteAnnouncementModal",
+      "whatsNewModal",
       "problemReportModal",
       "adminLoginModal",
       "adminQuestionModal",
@@ -18671,6 +18715,7 @@
       el("btnNavMore")?.focus();
     }
     maybeShowPendingSiteAnnouncement();
+    maybeShowWhatsNew();
   }
 
   // PWA: register the service worker and offer updates instead of forcing
@@ -18733,6 +18778,9 @@
   renderResumeSimBanner();
   checkServer();
 
+  // A sync link opens its own flow first.
+  if (!initialMagicSyncCode) maybeShowWhatsNew();
+
   (async () => {
     await bootstrapCloudState(false);
     const linkedMagic = initialMagicSyncCode ? await handleMagicSyncOnStartup(initialMagicSyncCode) : false;
@@ -18751,6 +18799,7 @@
         startOnboardingTour({ manual: false });
       }
     }
+    if (initialMagicSyncCode) maybeShowWhatsNew();
   })();
 
   initAdminAuth();
