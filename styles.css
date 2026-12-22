@@ -11561,8 +11561,8 @@ table th, table td { vertical-align: middle; }
   100% { opacity: 0; transform: translateY(-14px); }
 }
 .mg-cat-stage.is-dressed img.mg-cat-sprite { display: none; }
-.mg-cat-dressed { image-rendering: auto; }
-.mg-cat-dressed .cat-svg { display: block; width: 100%; height: 100%; }
+/* Tall hats reach above the 40x40 sprite frame */
+.mg-cat-dressed .cat-svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .cat-shop-box { max-width: 640px; width: min(94vw, 640px); max-height: 92dvh; overflow-y: auto; text-align: start; }
 .cat-shop-head { display: flex; align-items: center; gap: 10px; }
 .cat-shop-head h2 { margin: 0; flex: 1; font-size: 1.25rem; }
@@ -11607,8 +11607,9 @@ table th, table td { vertical-align: middle; }
 .cat-item-action:disabled { opacity: .55; }
 .cat-shop-history { margin-top: 14px; }
 .cat-shop-log { margin: 6px 0; padding-inline-start: 1.2em; }
-.cat-anim-float { animation: catAnimFloat 2.4s ease-in-out infinite; transform-origin: 200px 42px; }
-@keyframes catAnimFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.cat-anim-float { animation: catAnimFloat 2.4s steps(1) infinite; }
+/* Moves by one whole pixel of the 40x40 grid, like a sprite */
+@keyframes catAnimFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
 .cat-anim-sparkle, .cat-anim-hearts { animation: catAnimPulse 1.8s ease-in-out infinite; transform-origin: 200px 200px; }
 @keyframes catAnimPulse { 0%, 100% { opacity: .75; } 50% { opacity: 1; } }
 .cat-anim-steam { animation: catAnimPulse 1.6s ease-in-out infinite; }

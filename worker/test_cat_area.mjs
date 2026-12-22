@@ -27,7 +27,7 @@ console.log("Running cat area unit tests...");
   const ok = validateCatEquipped({ hat: "hat-crown", coat: "coat-gold" });
   assert.equal(ok.ok, true);
   assert.equal(ok.equipped.hat, "hat-crown");
-  assert.equal(ok.equipped.shirt, "shirt-tee", "missing slots fill defaults");
+  assert.equal(ok.equipped.shirt, "shirt-none", "missing slots stay undressed");
   assert.equal(validateCatEquipped({ hat: "coat-gold" }).ok, false, "item in wrong slot rejected");
   assert.equal(validateCatEquipped({ hat: "hat-nope" }).ok, false, "unknown item rejected");
   assert.equal(validateCatEquipped({ wings: "hat-crown" }).ok, false, "unknown slot rejected");

@@ -7,6 +7,9 @@
   // uploaded question 10. Anti-farming: first answer per question per day,
   // notes capped at 3 rewarded/day (min length, not editing), uploads
   // capped at 5 rewarded/day. State lives in localStorage only.
+  // History: answers, notes and uploads that already exist for the user (made
+  // before the shop, in a simulation, or on another device) are credited once
+  // each. state.credited remembers what was counted, so nothing counts twice.
   // Loaded lazily together with cat-cosmetics.js (lazy-loader "cat").
 
   const STORAGE_KEY = "med_exam_cluster2_cat_v1";
@@ -15,10 +18,15 @@
   const DAILY_CAPS = { note: 3, upload: 5 };
   const NOTE_MIN_LENGTH = 20;
   const DEFAULT_EQUIPPED = {
-    hat: "hat-none", glasses: "glasses-none", shirt: "shirt-tee",
-    pants: "pants-jeans", coat: "coat-white", shoes: "shoes-sneakers",
+    hat: "hat-none", glasses: "glasses-none", shirt: "shirt-none",
+    pants: "pants-none", coat: "coat-none", shoes: "shoes-none",
     item: "item-none", bg: "bg-clinic", fx: "fx-none",
   };
+  // Free clothes. Until version 2 they were the default outfit.
+  const FREE_CLOTHES = {
+    shirt: "shirt-tee", pants: "pants-jeans", coat: "coat-white", shoes: "shoes-sneakers",
+  };
+  const STATE_VERSION = 2;
   // Level curve on lifetime points: fast start (level 2 after one good
   // session, ~50 pts), then gradually slower. Cumulative thresholds:
   // L1 0, L2 50, L3 150, L4 300, L5 550, L6 900, L7 1400, L8 2100,
@@ -42,10 +50,11 @@
       : LEVEL_THRESHOLDS[LEVEL_THRESHOLDS.length - 1] + (level - LEVEL_THRESHOLDS.length + 1) * 1500;
     return { level, currentAt, nextAt, intoLevel: pts - currentAt, levelSpan: nextAt - currentAt };
   }
-  const DEFAULT_OWNED = Object.values(DEFAULT_EQUIPPED);
+  const DEFAULT_OWNED = [...Object.values(DEFAULT_EQUIPPED), ...Object.values(FREE_CLOTHES)];
   const RARITY_LABELS = { default: "ברירת מחדל", common: "רגיל", rare: "נדיר", epic: "אפי", legendary: "אגדי" };
   const ACTION_LABELS = {
     "answer-correct": "מענה נכון", "answer-wrong": "מענה", note: "הערה לקהילה", upload: "העלאת שאלה",
+    history: "פעילות שכבר עשית",
   };
 
   function todayKey(now = new Date()) {
@@ -55,12 +64,15 @@
 
   function defaultState() {
     return {
+      version: STATE_VERSION,
       points: 0,
       lifetime: 0,
       owned: [...DEFAULT_OWNED],
       equipped: { ...DEFAULT_EQUIPPED },
       rewarded: { day: todayKey(), answers: {}, notes: 0, uploads: 0 },
       log: [],
+      credited: { answers: {}, notes: {}, uploads: {}, unknownUploads: 0 },
+      uploadsChecked: {}, // userId -> true once their uploads were fetched
       // Opt-in is stored per identity, so another identity linked on this
       // device is never published by someone else's consent.
       publicUsers: {},
@@ -79,7 +91,10 @@
     if (raw.equipped && typeof raw.equipped === "object") {
       for (const slot of Object.keys(DEFAULT_EQUIPPED)) {
         const id = raw.equipped[slot];
-        if (typeof id === "string" && state.owned.includes(id)) state.equipped[slot] = id;
+        if (typeof id !== "string" || !state.owned.includes(id)) continue;
+        // Version 1 dressed every cat in these; nobody chose them.
+        if (!(raw.version >= 2) && FREE_CLOTHES[slot] === id) continue;
+        state.equipped[slot] = id;
       }
     }
     if (raw.rewarded && typeof raw.rewarded === "object") {
@@ -91,6 +106,17 @@
       };
     }
     if (Array.isArray(raw.log)) state.log = raw.log.slice(-50);
+    if (raw.credited && typeof raw.credited === "object") {
+      state.credited = {
+        answers: flagMap(raw.credited.answers),
+        notes: flagMap(raw.credited.notes),
+        uploads: flagMap(raw.credited.uploads),
+        unknownUploads: Math.max(0, Math.floor(Number(raw.credited.unknownUploads) || 0)),
+      };
+    } else {
+      seedCreditedFromLiveAwards(state);
+    }
+    state.uploadsChecked = flagMap(raw.uploadsChecked);
     state.publicUsers = flagMap(raw.publicUsers);
     state.pendingRemovals = flagMap(raw.pendingRemovals);
     return state;
@@ -102,6 +128,76 @@
       for (const [key, value] of Object.entries(raw)) if (value === true) out[key] = true;
     }
     return out;
+  }
+
+  // A state saved before history crediting: what it already paid for is in the
+  // daily record and the log. Uploads were logged without their server id, so
+  // only their number is known.
+  function seedCreditedFromLiveAwards(state) {
+    const { credited } = state;
+    for (const key of Object.keys(state.rewarded.answers)) {
+      if (key.startsWith("note:")) credited.notes[key.slice(5)] = true;
+      else credited.answers[key] = true;
+    }
+    let loggedUploads = 0;
+    for (const entry of state.log) {
+      if (!entry?.ref) continue;
+      if (entry.action === "answer-correct" || entry.action === "answer-wrong") credited.answers[entry.ref] = true;
+      if (entry.action === "note") credited.notes[entry.ref] = true;
+      if (entry.action === "upload") loggedUploads += 1;
+    }
+    credited.unknownUploads = Math.max(loggedUploads, state.rewarded.uploads);
+  }
+
+  // Credits activity that exists but was never counted (unit-tested, pure).
+  // activity: { attempts: {qId: {isCorrect, ts}}, notes: {qId: textLength}, uploads: [id] }
+  function creditHistoryInState(state, activity, now = new Date()) {
+    const { credited } = state;
+    const result = { points: 0, answers: 0, notes: 0, uploads: 0 };
+    const today = todayKey(now);
+    rollDay(state, today);
+    for (const [qId, attempt] of Object.entries(activity?.attempts || {})) {
+      if (!attempt || typeof attempt !== "object" || credited.answers[qId]) continue;
+      credited.answers[qId] = true;
+      // Answered today: the same question must not pay again today.
+      if (attempt.ts && todayKey(new Date(attempt.ts)) === today) state.rewarded.answers[qId] = true;
+      result.answers += 1;
+      result.points += POINTS[attempt.isCorrect ? "answer-correct" : "answer-wrong"];
+    }
+    for (const [qId, textLength] of Object.entries(activity?.notes || {})) {
+      if (credited.notes[qId] || !(textLength >= NOTE_MIN_LENGTH)) continue;
+      credited.notes[qId] = true;
+      result.notes += 1;
+      result.points += POINTS.note;
+    }
+    for (const id of activity?.uploads || []) {
+      if (!id || credited.uploads[id]) continue;
+      credited.uploads[id] = true;
+      if (credited.unknownUploads > 0) {
+        credited.unknownUploads -= 1; // already paid when it was uploaded
+        continue;
+      }
+      result.uploads += 1;
+      result.points += POINTS.upload;
+    }
+    if (result.points > 0) {
+      state.points += result.points;
+      state.lifetime += result.points;
+      pushLog(state, {
+        ts: now.getTime(), action: "history", ref: "", pts: result.points,
+        answers: result.answers, notes: result.notes, uploads: result.uploads,
+      });
+    }
+    return result;
+  }
+
+  function rollDay(state, day) {
+    if (state.rewarded.day !== day) state.rewarded = { day, answers: {}, notes: 0, uploads: 0 };
+  }
+
+  function pushLog(state, entry) {
+    state.log.push(entry);
+    if (state.log.length > 50) state.log = state.log.slice(-50);
   }
 
   function isPublicFor(state, userId) {
@@ -124,30 +220,32 @@
   function awardInState(state, action, refId, meta = {}, now = new Date()) {
     const value = POINTS[action];
     if (!value) return 0;
-    const day = todayKey(now);
-    if (state.rewarded.day !== day) {
-      state.rewarded = { day, answers: {}, notes: 0, uploads: 0 };
-    }
+    rollDay(state, todayKey(now));
     if (action === "answer-correct" || action === "answer-wrong") {
       const key = String(refId || "");
       if (!key || state.rewarded.answers[key]) return 0;
       state.rewarded.answers[key] = true;
+      state.credited.answers[key] = true;
     } else if (action === "note") {
       if (meta.isEditing) return 0;
       if ((meta.textLength || 0) < NOTE_MIN_LENGTH) return 0;
       const key = `note:${String(refId || "")}`;
       if (state.rewarded.answers[key]) return 0;
+      // Marked even when the daily cap refuses it, or history would pay it later.
+      state.credited.notes[String(refId || "")] = true;
       if (state.rewarded.notes >= DAILY_CAPS.note) return 0;
       state.rewarded.answers[key] = true;
       state.rewarded.notes += 1;
     } else if (action === "upload") {
+      const key = String(refId || "");
+      if (key && state.credited.uploads[key]) return 0;
+      if (key) state.credited.uploads[key] = true;
       if (state.rewarded.uploads >= DAILY_CAPS.upload) return 0;
       state.rewarded.uploads += 1;
     }
     state.points += value;
     state.lifetime += value;
-    state.log.push({ ts: now.getTime(), action, ref: String(refId || ""), pts: value });
-    if (state.log.length > 50) state.log = state.log.slice(-50);
+    pushLog(state, { ts: now.getTime(), action, ref: String(refId || ""), pts: value });
     return value;
   }
 
@@ -163,7 +261,7 @@
     return { ok: true };
   }
 
-  const pure = { POINTS, DAILY_CAPS, NOTE_MIN_LENGTH, DEFAULT_EQUIPPED, LEVEL_THRESHOLDS, levelForLifetime, todayKey, defaultState, normalizeState, awardInState, buyInState, isPublicFor, setPublicInState };
+  const pure = { POINTS, DAILY_CAPS, NOTE_MIN_LENGTH, DEFAULT_EQUIPPED, FREE_CLOTHES, LEVEL_THRESHOLDS, levelForLifetime, todayKey, defaultState, normalizeState, awardInState, creditHistoryInState, buyInState, isPublicFor, setPublicInState };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = pure;
     return;
@@ -218,8 +316,8 @@
     refreshState();
     const levelBefore = levelForLifetime(state.lifetime).level;
     const granted = awardInState(state, action, refId, meta);
+    saveState(); // also when nothing was granted: the action is marked as counted
     if (granted <= 0) return granted;
-    saveState();
     updateBalanceUI(granted);
     if (modalEl && !modalEl.classList.contains("hidden")) renderShop();
     const levelAfter = levelForLifetime(state.lifetime).level;
@@ -229,6 +327,58 @@
       scheduleCatSync();
     }
     return granted;
+  }
+
+  // Brings points and level up to date with what the user has already done.
+  function syncHistory() {
+    let activity = null;
+    try {
+      activity = window.MikbatzCatActivity?.() || null;
+    } catch {
+      return 0;
+    }
+    if (!activity) return 0;
+    refreshState();
+    const levelBefore = levelForLifetime(state.lifetime).level;
+    const unknownBefore = state.credited.unknownUploads;
+    const result = creditHistoryInState(state, activity);
+    if (result.points <= 0) {
+      if (state.credited.unknownUploads !== unknownBefore) saveState();
+      return 0;
+    }
+    saveState();
+    updateBalanceUI(result.points);
+    const level = levelForLifetime(state.lifetime).level;
+    if (modalEl && !modalEl.classList.contains("hidden")) {
+      renderShop();
+      showShopMessage(`⭐ נוספו ${result.points} נקודות על ${describeHistory(result)}`);
+    }
+    document.dispatchEvent(new CustomEvent("cat-history-credited", {
+      detail: { points: result.points, level, leveledUp: level > levelBefore },
+    }));
+    if (level > levelBefore) scheduleCatSync();
+    return result.points;
+  }
+
+  function describeHistory({ answers = 0, notes = 0, uploads = 0 }) {
+    const parts = [];
+    if (answers) parts.push(answers === 1 ? "תשובה אחת" : `${answers} תשובות`);
+    if (notes) parts.push(notes === 1 ? "הערה אחת" : `${notes} הערות`);
+    if (uploads) parts.push(uploads === 1 ? "שאלה אחת שהעלית" : `${uploads} שאלות שהעלית`);
+    return parts.join(", ");
+  }
+
+  // Pending uploads are known only to the server, so they are fetched once per
+  // identity, and again whenever the shop opens.
+  async function refreshUploads() {
+    const ctx = catApiContext();
+    if (!ctx?.userId || !ctx.refreshUploads) return;
+    const ok = await ctx.refreshUploads().catch(() => false);
+    if (!ok) return;
+    refreshState();
+    if (state.uploadsChecked[ctx.userId]) return;
+    state.uploadsChecked[ctx.userId] = true;
+    saveState();
   }
 
   function flushQueue() {
@@ -248,7 +398,8 @@
           event.ts ? new Date(event.ts) : new Date());
       }
     }
-    if (total > 0) saveState();
+    saveState();
+    return total;
   }
 
   function updateBalanceUI(delta = 0) {
@@ -273,7 +424,7 @@
   }
 
   // The dressed cat on the site itself: once something is worn, the chat button
-  // shows the full vector cat instead of the pixel sprite (mood FX remain).
+  // shows the dressed pixel cat instead of the pixel sprite (mood FX remain).
   function renderSiteCat() {
     const stage = document.querySelector("#medgemmaFab .mg-cat-stage");
     if (stage) {
@@ -331,6 +482,12 @@
     }
   }
 
+  // Empty slots are left out: the server fills them in, and a server that does
+  // not know the "-none" clothes yet would reject the whole outfit.
+  function wornItems(equipped) {
+    return Object.fromEntries(Object.entries(equipped).filter(([, id]) => !id.endsWith("-none")));
+  }
+
   async function pushCatProfile() {
     let ctx = catApiContext();
     if (!ctx?.apiBase || !ctx.userId || !ctx.clientSecret) return false;
@@ -343,7 +500,7 @@
       if (!isPublicFor(state, ctx.userId)) return false;
       const res = await sendCatProfile(ctx, {
         visible: true,
-        equipped: { ...state.equipped },
+        equipped: wornItems(state.equipped),
         level: levelForLifetime(state.lifetime).level,
       });
       return Boolean(res?.ok);
@@ -455,7 +612,7 @@
           </div>
           <span class="cat-shop-level-next muted"></span>
         </div>
-        <p class="cat-shop-how muted">מענה נכון 2 · מענה שגוי 1 · הערה לקהילה 5 · העלאת שאלה 10</p>
+        <p class="cat-shop-how muted">מענה נכון 2 · מענה שגוי 1 · הערה לקהילה 5 · העלאת שאלה 10<br>גם מה שכבר ענית, כתבת והעלית נספר, פעם אחת לכל שאלה או הערה (הערה: מ־20 תווים).</p>
         <div class="cat-shop-stage"></div>
         <p class="cat-shop-message" role="status" aria-live="polite"></p>
         <div class="cat-shop-actions">
@@ -565,7 +722,8 @@
     } else {
       for (const entry of recent) {
         const li = document.createElement("li");
-        li.textContent = `+${entry.pts} · ${ACTION_LABELS[entry.action] || entry.action}`;
+        const detail = entry.action === "history" ? describeHistory(entry) : "";
+        li.textContent = `+${entry.pts} · ${ACTION_LABELS[entry.action] || entry.action}${detail ? ` (${detail})` : ""}`;
         log.appendChild(li);
       }
     }
@@ -581,6 +739,8 @@
     modalEl.classList.remove("hidden");
     window.MikbatzCatDialogs?.opened(modalEl, closeShop);
     modalEl.querySelector(".cat-shop-close")?.focus();
+    syncHistory();
+    void refreshUploads();
   }
 
   function closeShop() {
@@ -659,7 +819,9 @@
     });
   }
 
-  flushQueue();
+  flushQueue(); // first, so live awards are not counted again as history
+  syncHistory();
+  if (!state.uploadsChecked[catApiContext()?.userId]) void refreshUploads();
   updateBalanceUI();
   scheduleCatSync(); // re-sync outfit/level, or retry a pending removal
   renderSiteCat();
@@ -674,6 +836,7 @@
 
   window.MikbatzCat = {
     award,
+    syncHistory,
     openShop,
     closeShop,
     getState: () => JSON.parse(JSON.stringify(state)),

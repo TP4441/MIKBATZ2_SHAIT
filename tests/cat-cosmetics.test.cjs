@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const zlib = require("node:zlib");
 const cosmetics = require("../cat-cosmetics.js");
 const shop = require("../cat-shop.js");
 
@@ -29,6 +30,71 @@ test("renderCatSvg composes extreme combination", () => {
   assert.equal(cosmetics.isDressed(shop.DEFAULT_EQUIPPED), false);
   assert.equal(cosmetics.isDressed({ ...shop.DEFAULT_EQUIPPED, bg: "bg-space" }), false);
   assert.equal(cosmetics.isDressed({ ...shop.DEFAULT_EQUIPPED, hat: "hat-crown" }), true);
+  assert.equal(cosmetics.isDressed({ ...shop.DEFAULT_EQUIPPED, shirt: "shirt-tee" }), true);
+  assert.equal(cosmetics.isDressed({ ...shop.DEFAULT_EQUIPPED, coat: "coat-white" }), false, "the sprite wears it");
+});
+
+// Reads the 160x160 sprite as its 40x40 pixel grid of "#rrggbb" ("" = transparent).
+function readSprite(file) {
+  const png = fs.readFileSync(file);
+  const chunks = [];
+  for (let at = 8; at < png.length;) {
+    const length = png.readUInt32BE(at);
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT") chunks.push(png.subarray(at + 8, at + 8 + length));
+    at += length + 12;
+  }
+  assert.deepEqual([png.readUInt32BE(16), png[24], png[25]], [160, 8, 6], "160px, 8-bit RGBA");
+  const raw = zlib.inflateSync(Buffer.concat(chunks));
+  const stride = 640;
+  let previous = Buffer.alloc(stride);
+  const grid = [];
+  for (let y = 0; y < 160; y += 1) {
+    const filter = raw[y * (stride + 1)];
+    const line = Buffer.from(raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)));
+    for (let i = 0; i < stride; i += 1) {
+      const a = i >= 4 ? line[i - 4] : 0;
+      const b = previous[i];
+      const c = i >= 4 ? previous[i - 4] : 0;
+      const p = a + b - c;
+      const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
+      const paeth = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      line[i] = (line[i] + [0, a, b, (a + b) >> 1, paeth][filter]) & 255;
+    }
+    previous = line;
+    if (y % 4 === 0) {
+      grid.push(Array.from({ length: 40 }, (_, x) =>
+        line[x * 16 + 3] ? `#${line.toString("hex", x * 16, x * 16 + 3)}` : ""));
+    }
+  }
+  return grid;
+}
+
+test("the default cat is the original mascot, undressed", () => {
+  const sprite = readSprite(path.join(__dirname, "..", "assets", "dr-gemma", "idle.png"));
+  cosmetics.HEAD_ROWS.forEach((row, dy) => {
+    const drawn = [...row].map((ch) => (ch === "." ? "" : cosmetics.PALETTE[ch]));
+    assert.deepEqual(drawn, sprite[5 + dy].slice(8, 32), `head row ${dy}`);
+  });
+  for (const slot of ["hat", "glasses", "shirt", "pants", "coat", "shoes", "item", "fx"]) {
+    assert.equal(cosmetics.byId(shop.DEFAULT_EQUIPPED[slot]).svg, "", slot);
+  }
+});
+
+test("every item is drawn on the pixel grid with palette colors", () => {
+  for (const entry of cosmetics.CATALOG) {
+    if (!entry.svg) continue;
+    assert.doesNotMatch(entry.svg, /undefined|NaN|<(circle|ellipse|rect|text)|stroke/, entry.id);
+    for (const [, d] of entry.svg.matchAll(/ d="([^"]+)"/g)) {
+      assert.match(d, /^(M\d+ -?\d+h\d+v1h-\d+z)+$/, entry.id);
+    }
+  }
+});
+
+test("client catalog and Worker catalog hold the same items", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "worker", "src", "index.js"), "utf8");
+  const block = source.slice(source.indexOf("const CAT_CATALOG_BY_SLOT"), source.indexOf("const CAT_DEFAULT_EQUIPPED"));
+  const serverIds = [...block.matchAll(/"([a-z]+-[a-z]+)"/g)].map((m) => m[1]).sort();
+  assert.deepEqual(serverIds, cosmetics.CATALOG.map((e) => e.id).sort());
 });
 
 test("points: correct 2, wrong 1, first answer per day only", () => {
@@ -60,6 +126,61 @@ test("points: upload 10 with daily cap 5", () => {
   for (let i = 0; i < 5; i += 1) assert.equal(shop.awardInState(state, "upload", `u${i}`, {}, now), 10);
   assert.equal(shop.awardInState(state, "upload", "u6", {}, now), 0);
   assert.equal(state.points, 50);
+});
+
+test("history: existing answers, notes and uploads are credited exactly once", () => {
+  const state = shop.defaultState();
+  const now = new Date(2026, 11, 22, 12, 0);
+  const activity = {
+    attempts: {
+      q1: { selected: 0, isCorrect: true, ts: new Date(2026, 10, 1).getTime() },
+      q2: { selected: 1, isCorrect: false, ts: now.getTime() - 1000 },
+    },
+    notes: { q1: 40, q2: 5, q3: 20, q4: 90, q5: 90 },
+    uploads: ["cp_1", "cp_2"],
+  };
+  assert.deepEqual(shop.creditHistoryInState(state, activity, now), { points: 43, answers: 2, notes: 4, uploads: 2 });
+  assert.equal(state.points, 43);
+  assert.equal(state.lifetime, 43);
+  const reloaded = shop.normalizeState(JSON.parse(JSON.stringify(state)));
+  assert.equal(shop.creditHistoryInState(reloaded, activity, now).points, 0);
+  assert.equal(shop.awardInState(reloaded, "answer-correct", "q2", {}, now), 0, "already answered today");
+  assert.equal(shop.awardInState(reloaded, "answer-correct", "q1", {}, now), 2, "a new day pays again, as before");
+});
+
+test("history: live awards are not credited a second time", () => {
+  const state = shop.defaultState();
+  const now = new Date(2026, 11, 22, 12, 0);
+  shop.awardInState(state, "answer-correct", "q1", {}, now);
+  for (const q of ["q1", "q2", "q3", "q4"]) shop.awardInState(state, "note", q, { textLength: 30 }, now);
+  shop.awardInState(state, "upload", "cp_1", {}, now);
+  assert.equal(state.points, 27);
+  const result = shop.creditHistoryInState(state, {
+    attempts: { q1: { isCorrect: true, ts: now.getTime() } },
+    notes: { q1: 30, q2: 30, q3: 30, q4: 30 },
+    uploads: ["cp_1"],
+  }, now);
+  assert.equal(result.points, 0);
+});
+
+test("version 1 state: keeps points, undresses the old default, does not pay twice", () => {
+  const day = shop.todayKey();
+  const state = shop.normalizeState({
+    points: 17, lifetime: 17, owned: ["shirt-tee", "hat-surgical"],
+    equipped: { hat: "hat-surgical", shirt: "shirt-tee", pants: "pants-jeans", coat: "coat-white", shoes: "shoes-sneakers" },
+    rewarded: { day, answers: { q1: true, "note:q2": true }, notes: 1, uploads: 1 },
+    log: [{ action: "answer-correct", ref: "q0", pts: 2 }, { action: "upload", ref: "stem text", pts: 10 }],
+  });
+  assert.deepEqual(state.equipped, { ...shop.DEFAULT_EQUIPPED, hat: "hat-surgical" });
+  const result = shop.creditHistoryInState(state, {
+    attempts: { q0: { isCorrect: true }, q1: { isCorrect: true }, q9: { isCorrect: true } },
+    notes: { q2: 50 },
+    uploads: ["cp_known", "cp_old"],
+  });
+  assert.deepEqual(result, { points: 12, answers: 1, notes: 0, uploads: 1 });
+  state.equipped.coat = "coat-white";
+  const again = shop.normalizeState(JSON.parse(JSON.stringify(state)));
+  assert.equal(again.equipped.coat, "coat-white", "a chosen coat stays on");
 });
 
 test("buy: insufficient, success equips, no double buy", () => {
@@ -120,7 +241,7 @@ test("publishing consent belongs to one identity", () => {
 });
 
 // Runs the real browser code of cat-shop.js against a shared fake localStorage.
-function openTab(store, { userId = "u_a", fetchImpl } = {}) {
+function openTab(store, { userId = "u_a", fetchImpl, activity } = {}) {
   const calls = [];
   const context = {
     console,
@@ -149,6 +270,7 @@ function openTab(store, { userId = "u_a", fetchImpl } = {}) {
   context.addEventListener = () => {};
   context.CatCosmetics = cosmetics;
   context.MikbatzCatContext = () => ({ apiBase: "https://api.test", userId, clientSecret: "secret-123456" });
+  if (activity) context.MikbatzCatActivity = () => activity;
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "cat-shop.js"), "utf8"), context);
   return { cat: context.MikbatzCat, calls };
@@ -189,4 +311,36 @@ test("another identity on the same device is not published", async () => {
   const other = openTab(store, { userId: "u_b" });
   await flush();
   assert.deepEqual(other.calls, []);
+});
+
+test("loading the shop credits existing activity after the queued live awards", () => {
+  const store = new Map([["med_exam_cluster2_cat_queue_v1",
+    JSON.stringify([{ action: "answer-correct", refId: "q1", meta: {}, ts: Date.now() }])]]);
+  const activity = { attempts: { q1: { isCorrect: true, ts: Date.now() } }, notes: {}, uploads: [] };
+  for (let i = 0; i < 30; i += 1) activity.attempts[`old${i}`] = { isCorrect: true, ts: 1 };
+  const { cat } = openTab(store, { activity });
+  assert.equal(JSON.parse(store.get(KEY)).points, 62);
+  assert.equal(shop.levelForLifetime(cat.getState().lifetime).level, 2);
+  assert.equal(cat.syncHistory(), 0);
+  openTab(store, { activity });
+  assert.equal(JSON.parse(store.get(KEY)).points, 62);
+});
+
+test("published outfit leaves empty slots out, so any server version accepts it", async () => {
+  const state = shop.defaultState();
+  shop.setPublicInState(state, "u_a", true);
+  state.owned.push("hat-crown");
+  state.equipped.hat = "hat-crown";
+  const { calls } = openTab(new Map([[KEY, JSON.stringify(state)]]));
+  await flush();
+  assert.deepEqual(calls[0].equipped, { hat: "hat-crown", bg: "bg-clinic" });
+});
+
+test("app.js initializes the progress limits before it loads saved progress", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  const loadAt = source.indexOf("let progress = loadProgress();");
+  for (const name of ["VALID_STUDY_MODES", "MAX_SESSION_ARRAY_LEN", "MAX_SIM_HISTORY_LEN"]) {
+    const at = source.indexOf(`const ${name} =`);
+    assert.ok(at > 0 && at < loadAt, name);
+  }
 });

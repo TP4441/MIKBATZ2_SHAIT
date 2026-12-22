@@ -376,6 +376,11 @@
   let identityNeedsCloudCheck = false;
   let deviceId = loadOrInitDeviceId();
   let userIdentity = loadOrInitIdentity();
+  // loadProgress() uses these, so they must be initialized before it runs;
+  // otherwise it throws and the progress saved on this device is ignored.
+  const VALID_STUDY_MODES = new Set(["practice", "flashcard", "drill"]);
+  const MAX_SESSION_ARRAY_LEN = 2000;
+  const MAX_SIM_HISTORY_LEN = 100;
   let progress = loadProgress();
   const CLOUD_POLL_INTERVAL_MS = 90000; // 90 seconds while active (was 60s)
   const CLOUD_IDLE_POLL_INTERVAL_MS = 300000; // 5 minutes passive read-only check while idle (was 2m)
@@ -632,7 +637,44 @@
     emoji: userIdentity?.emoji || "",
     category: userIdentity?.category || "",
     ensureRegistered: () => ensureIdentityRegisteredInCloud(),
+    refreshUploads: () => loadMySubmissions(false),
   });
+
+  // What the user has already done, for points and level (see cat-shop.js).
+  window.MikbatzCatActivity = () => {
+    const myId = userIdentity?.userId || "";
+    const notes = {};
+    const addNote = (qId, text) => {
+      const length = typeof text === "string" ? text.trim().length : 0;
+      if (length > (notes[qId] || 0)) notes[qId] = length;
+    };
+    Object.entries(progress.notes || {}).forEach(([qId, text]) => addNote(qId, text));
+    const uploads = new Set();
+    if (myId) {
+      Object.entries(communityNotes || {}).forEach(([qId, byUser]) => addNote(qId, byUser?.[myId]?.text));
+      mySubmissionsCache.forEach((item) => {
+        if (item?.id && item.status !== "rejected") uploads.add(item.id);
+      });
+      customQuestions.forEach((item) => {
+        if (item?.id && item.submittedBy?.userId === myId) uploads.add(item.id);
+      });
+    }
+    return { attempts: progress.attempts || {}, notes, uploads: [...uploads] };
+  };
+
+  // Called whenever answers, notes or uploads may have changed.
+  let catHistoryTimer = null;
+  function scheduleCatHistorySync() {
+    if (!window.MikbatzCat?.syncHistory) return; // the module syncs when it loads
+    clearTimeout(catHistoryTimer);
+    catHistoryTimer = setTimeout(() => {
+      try {
+        window.MikbatzCat.syncHistory();
+      } catch {
+        /* cosmetics must never break studying */
+      }
+    }, 1200);
+  }
 
   function initCatShop() {
     const btn = el("btnCatShop");
@@ -657,6 +699,11 @@
     btn.addEventListener("click", openCatShop);
     document.addEventListener("cat-level-up", (event) => {
       showToast(`🎉 עלית לרמה ${event.detail?.level}! פריטים חדשים נפתחו בחנות דוקטור חתול`);
+    });
+    document.addEventListener("cat-history-credited", (event) => {
+      const { points, level, leveledUp } = event.detail || {};
+      if (!leveledUp && !(points >= 20)) return;
+      showToast(`⭐ נוספו ${points} נקודות על פעילות שכבר עשית — דוקטור חתול ברמה ${level}`);
     });
     window.MikbatzLazy?.scheduleIdle("cat");
   }
@@ -750,10 +797,6 @@
     }
     return formatSyncCode(chars);
   }
-
-  const VALID_STUDY_MODES = new Set(["practice", "flashcard", "drill"]);
-  const MAX_SESSION_ARRAY_LEN = 2000;
-  const MAX_SIM_HISTORY_LEN = 100;
 
   function sanitizeStudySession(raw) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -1316,6 +1359,7 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
       if (syncCloud && isCloudApiConfigured()) checkpointProgress();
+      scheduleCatHistorySync();
     } catch {
       showToast("אין מספיק מקום לשמירה במכשיר. השאר את האתר פתוח עד לסנכרון.");
       if (syncCloud && isCloudApiConfigured()) scheduleCloudProgressPush({ immediate: true });
@@ -4439,6 +4483,7 @@
       customQuestions = incomingCustomQuestions;
       saveCustomQuestionsCache();
     }
+    scheduleCatHistorySync();
 
     if (runIdentityCheck && identityNeedsCloudCheck) {
       identityNeedsCloudCheck = false;
@@ -17290,6 +17335,7 @@
     try {
       localStorage.setItem(STORAGE_KEY, afterJson);
     } catch {}
+    scheduleCatHistorySync();
     updateDrillBadge();
 
     const nextActiveSimJson = JSON.stringify(progress.activeSim || null);
@@ -17919,6 +17965,7 @@
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
       } catch {}
+      scheduleCatHistorySync();
 
       pendingSyncPreview = null;
       cloudProgressDirty = false;
@@ -18937,7 +18984,7 @@
       ]);
 
       resetContribSingleForm();
-      awardCatPoints("upload", data.id || data.questionId || stem.slice(0, 80));
+      awardCatPoints("upload", data.items?.[0]?.id || stem.slice(0, 80));
       if (data.autoApproved) {
         showToast("✅ השאלה פורסמה מיד בבנק השאלות!");
         await bootstrapCloudState(false);
@@ -19055,7 +19102,7 @@
     try {
       const data = await submitCustomQuestionsToCloud(validItems);
       for (let i = 0; i < (data.count ?? validItems.length); i += 1) {
-        awardCatPoints("upload", `bulk:${Date.now()}:${i}`);
+        awardCatPoints("upload", data.items?.[i]?.id || `bulk:${Date.now()}:${i}`);
       }
       if (el("contribBulkTextarea")) el("contribBulkTextarea").value = "";
       contribBulkParsedItems = [];
@@ -19075,8 +19122,8 @@
   }
 
   async function loadMySubmissions(showFeedback = false) {
-    if (!isCloudApiConfigured()) return;
-    if (!isFullAdmin() && !(userIdentity && userIdentity.userId && userIdentity.clientSecret)) return;
+    if (!isCloudApiConfigured()) return false;
+    if (!isFullAdmin() && !(userIdentity && userIdentity.userId && userIdentity.clientSecret)) return false;
     try {
       const res = await fetch(`${CLOUD_API_BASE}/api/custom-questions/mine`, {
         headers: getCustomQuestionAuthHeaders(),
@@ -19090,9 +19137,12 @@
         badge.classList.toggle("hidden", mySubmissionsCache.length === 0);
       }
       renderMySubmissionsList();
+      scheduleCatHistorySync();
       if (showFeedback) showToast("🔄 רשימת ההגשות רועננה");
+      return true;
     } catch (err) {
       if (showFeedback) showToast(`❌ ${err?.message || "שגיאה בטעינה"}`);
+      return false;
     }
   }
 

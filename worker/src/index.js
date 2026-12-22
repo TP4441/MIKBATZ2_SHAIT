@@ -26,7 +26,7 @@ const NOTE_IMAGE_META_CACHE_MAX = 500; // Max cached note_images metadata rows
 const VALID_USER_ROLES = new Set(["user", "supervisor"]);
 
 // Bump on every Worker deploy (YYYY.MM.DD.N).
-const WORKER_VERSION = "2026.12.22.1";
+const WORKER_VERSION = "2026.12.22.2";
 const WORKER_SCHEMA_VERSION = 12;
 const MAX_NOTE_IMAGES_PER_NOTE = 3;
 const MAX_NOTE_IMAGE_BYTES = 350 * 1024;
@@ -6359,17 +6359,17 @@ async function handleAdminClearAnnouncement(env) {
 const CAT_CATALOG_BY_SLOT = {
   hat: ["hat-none", "hat-surgical", "hat-santa", "hat-crown", "hat-halo"],
   glasses: ["glasses-none", "glasses-round", "glasses-sun", "glasses-monocle"],
-  shirt: ["shirt-tee", "shirt-scrubs", "shirt-sweater", "shirt-hoodie"],
-  pants: ["pants-jeans", "pants-scrubs", "pants-shorts", "pants-suit"],
-  coat: ["coat-white", "coat-blue", "coat-black", "coat-gold"],
-  shoes: ["shoes-sneakers", "shoes-crocs", "shoes-boots", "shoes-gold"],
+  shirt: ["shirt-none", "shirt-tee", "shirt-scrubs", "shirt-sweater", "shirt-hoodie"],
+  pants: ["pants-none", "pants-jeans", "pants-scrubs", "pants-shorts", "pants-suit"],
+  coat: ["coat-none", "coat-white", "coat-blue", "coat-black", "coat-gold"],
+  shoes: ["shoes-none", "shoes-sneakers", "shoes-crocs", "shoes-boots", "shoes-gold"],
   item: ["item-none", "item-stethoscope", "item-coffee", "item-hammer", "item-syringe"],
   bg: ["bg-clinic", "bg-or", "bg-rooftop", "bg-space"],
   fx: ["fx-none", "fx-sparkles", "fx-hearts"],
 };
 const CAT_DEFAULT_EQUIPPED = {
-  hat: "hat-none", glasses: "glasses-none", shirt: "shirt-tee",
-  pants: "pants-jeans", coat: "coat-white", shoes: "shoes-sneakers",
+  hat: "hat-none", glasses: "glasses-none", shirt: "shirt-none",
+  pants: "pants-none", coat: "coat-none", shoes: "shoes-none",
   item: "item-none", bg: "bg-clinic", fx: "fx-none",
 };
 // Minimum level per item (items not listed are level 1). Mirrors cat-cosmetics.js.
