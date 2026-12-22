@@ -20,8 +20,9 @@
   const DEFAULT_EQUIPPED = {
     hat: "hat-none", glasses: "glasses-none", shirt: "shirt-none",
     pants: "pants-none", coat: "coat-none", shoes: "shoes-none",
-    item: "item-none", bg: "bg-clinic", fx: "fx-none",
+    item: "item-none", bg: "bg-clinic", fx: "fx-none", color: "color-orange",
   };
+  const FREE_COLORS = ["color-black", "color-white"];
   // Free clothes. Until version 2 they were the default outfit.
   const FREE_CLOTHES = {
     shirt: "shirt-tee", pants: "pants-jeans", coat: "coat-white", shoes: "shoes-sneakers",
@@ -50,7 +51,7 @@
       : LEVEL_THRESHOLDS[LEVEL_THRESHOLDS.length - 1] + (level - LEVEL_THRESHOLDS.length + 1) * 1500;
     return { level, currentAt, nextAt, intoLevel: pts - currentAt, levelSpan: nextAt - currentAt };
   }
-  const DEFAULT_OWNED = [...Object.values(DEFAULT_EQUIPPED), ...Object.values(FREE_CLOTHES)];
+  const DEFAULT_OWNED = [...Object.values(DEFAULT_EQUIPPED), ...Object.values(FREE_CLOTHES), ...FREE_COLORS];
   const RARITY_LABELS = { default: "ברירת מחדל", common: "רגיל", rare: "נדיר", epic: "אפי", legendary: "אגדי" };
   const ACTION_LABELS = {
     "answer-correct": "מענה נכון", "answer-wrong": "מענה", note: "הערה לקהילה", upload: "העלאת שאלה",
@@ -292,7 +293,7 @@
 
   let state = loadState();
   let tryOn = null; // {slot, id} preview not yet bought/equipped
-  let activeSlot = "hat";
+  let activeSlot = "color";
   let modalEl = null;
   let lastFocused = null;
 
@@ -508,10 +509,11 @@
     }
   }
 
-  // Empty slots are left out: the server fills them in, and a server that does
-  // not know the "-none" clothes yet would reject the whole outfit.
+  // Empty slots and the original fur color are left out: the server fills them
+  // in, and a server that does not know them yet would reject the whole outfit.
   function wornItems(equipped) {
-    return Object.fromEntries(Object.entries(equipped).filter(([, id]) => !id.endsWith("-none")));
+    return Object.fromEntries(Object.entries(equipped)
+      .filter(([, id]) => !id.endsWith("-none") && id !== DEFAULT_EQUIPPED.color));
   }
 
   // Reports the balance so the site admin can see it, and applies corrections.

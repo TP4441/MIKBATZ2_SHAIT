@@ -182,7 +182,83 @@
 
   const item = (id, slot, name, rarity, price, level, svg) => ({ id, slot, name, rarity, price, level, svg });
 
+  // ---- Fur colors ----
+  // A color item draws nothing of its own: it repaints the four fur letters of
+  // the palette (o fur, O stripes, c muzzle/belly, C cheeks) pixel by pixel.
+  const FUR_KEYS = new Map(["o", "O", "c", "C"].map((key) => [PALETTE[key], key]));
+  const solid = (o, O, c, C) => {
+    const colors = { o, O, c, C };
+    return (key) => colors[key];
+  };
+  const furColor = (id, name, rarity, price, level, paint) =>
+    ({ ...item(id, "color", name, rarity, price, level, ""), paint });
+
+  // Lighter diagonal stripes over the gold fur.
+  const goldBase = solid("#f2c230", "#c08a12", "#fff3c4", "#ffdd75");
+  const goldShine = solid("#ffe98a", "#e3ae24", "#fffbe6", "#ffedae");
+  const gold = (key, x, y) => ((x + y) % 11 < 2 ? goldShine : goldBase)(key);
+
+  // Scattered stars over a night-sky coat.
+  const nebula = solid("#4b3a8f", "#33276d", "#c3b4f0", "#8069c6");
+  const galaxy = (key, x, y) => {
+    const star = (key === "o" || key === "O") && (x * 7 + y * 11) % 17 === 0;
+    return star ? ((x + y) % 4 ? "#ffffff" : "#fef3a5") : nebula(key);
+  };
+
+  // Horizontal bands from the ears (row 5) down to the feet.
+  const banded = (height, bands) => (key, x, y) =>
+    bands[Math.min(bands.length - 1, Math.max(0, Math.floor((y - 5) / height)))](key);
+  const lava = banded(6, [
+    solid("#7c1d1d", "#541313", "#f3c9bd", "#b8574a"),
+    solid("#a9271f", "#771a17", "#fbd2bf", "#dd735c"),
+    solid("#d9411e", "#a12c14", "#ffe0c2", "#f59a63"),
+    solid("#f27a1a", "#bd5610", "#ffecc4", "#ffbb6a"),
+    solid("#fbb414", "#c9850a", "#fff6c9", "#ffdb6b"),
+  ]);
+  const rainbow = banded(5, [
+    solid("#ef4b4b", "#bd2f36", "#ffe3e3", "#ffaaaa"),
+    solid("#fb8c2a", "#c9661a", "#ffedd9", "#ffc48a"),
+    solid("#f7cf24", "#c29c10", "#fff8d1", "#ffe784"),
+    solid("#4cbf63", "#31914a", "#e2f8e5", "#a4e5ae"),
+    solid("#3f8fe8", "#2a68b8", "#e0efff", "#a3cbfa"),
+    solid("#9a5fe0", "#723fb4", "#f0e5ff", "#c9a8f5"),
+  ]);
+
+  // Repaints the fur paths of an already drawn cat (never the background).
+  function recolorFur(markup, paint) {
+    return markup.replace(/<path fill="(#[0-9a-f]{6})" d="([^"]+)"\/>/g, (path, fill, d) => {
+      const key = FUR_KEYS.get(fill);
+      if (!key) return path;
+      const paths = new Map();
+      for (const match of d.matchAll(/M(\d+) (-?\d+)h(\d+)v1h-\d+z/g)) {
+        const [x, y, length] = match.slice(1).map(Number);
+        for (let start = x; start < x + length;) {
+          const color = paint(key, start, y);
+          let width = 1;
+          while (start + width < x + length && paint(key, start + width, y) === color) width += 1;
+          paths.set(color, `${paths.get(color) || ""}M${start} ${y}h${width}v1h-${width}z`);
+          start += width;
+        }
+      }
+      return [...paths].map(([color, runs]) => `<path fill="${color}" d="${runs}"/>`).join("");
+    });
+  }
+
   const CATALOG = [
+    // fur colors
+    furColor("color-orange", "ג׳ינג׳י (המקורי)", "default", 0, 1, null),
+    furColor("color-black", "שחור", "default", 0, 1, solid("#4a5064", "#373c4d", "#7a8298", "#5d6479")),
+    furColor("color-white", "לבן", "default", 0, 1, solid("#f5f7fb", "#d3d9e5", "#ffffff", "#fbdde2")),
+    furColor("color-blue", "כחול", "common", 80, 2, solid("#4a90e2", "#2f6cc0", "#e3f1ff", "#a9d0f7")),
+    furColor("color-red", "אדום", "common", 80, 2, solid("#e0524d", "#b03236", "#ffe9e4", "#f7aaa0")),
+    furColor("color-pink", "ורוד", "common", 80, 2, solid("#f78fb8", "#dc5e93", "#fff0f6", "#ffc4da")),
+    furColor("color-turquoise", "טורקיז", "rare", 150, 3, solid("#2ec4b6", "#178f87", "#e2fbf6", "#9ce8df")),
+    furColor("color-purple", "סגול", "rare", 150, 3, solid("#9b6ade", "#7443b8", "#f3eaff", "#cdb2f2")),
+    furColor("color-lava", "לבה", "epic", 400, 5, lava),
+    furColor("color-galaxy", "גלקסיה", "epic", 400, 5, galaxy),
+    furColor("color-gold", "זהב", "legendary", 1000, 8, gold),
+    furColor("color-rainbow", "קשת בענן", "legendary", 1000, 8, rainbow),
+
     // hats
     item("hat-none", "hat", "בלי כובע", "default", 0, 1, ""),
     item("hat-surgical", "hat", "כובע מנתחים", "common", 50, 1, free(
@@ -556,6 +632,7 @@
   ];
 
   const SLOTS = [
+    { id: "color", label: "צבע חתול" },
     { id: "hat", label: "כובעים" },
     { id: "glasses", label: "משקפיים" },
     { id: "shirt", label: "חולצות" },
@@ -623,9 +700,11 @@
       else parts.push(entry.svg);
     }
     const label = escapeAttr(options.label || "דוקטור חתול");
+    const paint = byId(eq.color)?.paint;
+    const figure = paint ? recolorFur(parts.join(""), paint) : parts.join("");
     const cat = options.noBackground
-      ? parts.join("")
-      : `${scenery}<g transform="translate(0 ${HEADROOM * CELL})">${parts.join("")}</g>`;
+      ? figure
+      : `${scenery}<g transform="translate(0 ${HEADROOM * CELL})">${figure}</g>`;
     return `<svg class="cat-svg" viewBox="0 0 400 400" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg">${cat}</svg>`;
   }
 

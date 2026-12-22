@@ -6685,6 +6685,8 @@ async function handleAdminClearAnnouncement(env) {
 // The catalog below mirrors cat-cosmetics.js; the Worker never trusts the
 // client: every item id must exist and belong to its slot.
 const CAT_CATALOG_BY_SLOT = {
+  color: ["color-orange", "color-black", "color-white", "color-blue", "color-red", "color-pink",
+    "color-turquoise", "color-purple", "color-lava", "color-galaxy", "color-gold", "color-rainbow"],
   hat: ["hat-none", "hat-surgical", "hat-santa", "hat-crown", "hat-halo"],
   glasses: ["glasses-none", "glasses-round", "glasses-sun", "glasses-monocle"],
   shirt: ["shirt-none", "shirt-tee", "shirt-scrubs", "shirt-sweater", "shirt-hoodie"],
@@ -6698,10 +6700,12 @@ const CAT_CATALOG_BY_SLOT = {
 const CAT_DEFAULT_EQUIPPED = {
   hat: "hat-none", glasses: "glasses-none", shirt: "shirt-none",
   pants: "pants-none", coat: "coat-none", shoes: "shoes-none",
-  item: "item-none", bg: "bg-clinic", fx: "fx-none",
+  item: "item-none", bg: "bg-clinic", fx: "fx-none", color: "color-orange",
 };
 // Minimum level per item (items not listed are level 1). Mirrors cat-cosmetics.js.
 const CAT_ITEM_MIN_LEVEL = {
+  "color-blue": 2, "color-red": 2, "color-pink": 2, "color-turquoise": 3, "color-purple": 3,
+  "color-lava": 5, "color-galaxy": 5, "color-gold": 8, "color-rainbow": 8,
   "hat-santa": 2, "hat-crown": 5, "hat-halo": 8,
   "glasses-sun": 3, "glasses-monocle": 5,
   "shirt-scrubs": 2, "shirt-sweater": 3, "shirt-hoodie": 5,

@@ -29,6 +29,22 @@ test("renderCatSvg composes extreme combination", () => {
   assert.ok(svg.length > 2000);
 });
 
+test("fur color repaints the cat only, and black and white are free", () => {
+  const eq = { ...shop.DEFAULT_EQUIPPED, bg: "bg-rooftop" }; // its sky uses a fur color
+  const orange = cosmetics.renderCatSvg(eq);
+  const backdrop = cosmetics.byId("bg-rooftop").svg;
+  for (const entry of cosmetics.CATALOG.filter((e) => e.slot === "color")) {
+    const svg = cosmetics.renderCatSvg({ ...eq, color: entry.id });
+    assert.doesNotMatch(svg, /undefined|NaN/, entry.id);
+    assert.ok(svg.includes(backdrop), `${entry.id} keeps the background`);
+    if (entry.id === eq.color) assert.equal(svg, orange);
+    else assert.ok(!svg.replace(backdrop, "").includes(cosmetics.PALETTE.o), `${entry.id} repaints the fur`);
+  }
+  const state = shop.defaultState();
+  assert.ok(["color-orange", "color-black", "color-white"].every((id) => state.owned.includes(id)));
+  assert.ok(!state.owned.includes("color-rainbow"));
+});
+
 test("chat cat: every mood has a face and the backdrop is the chosen background", () => {
   const eq = shop.DEFAULT_EQUIPPED;
   const plain = cosmetics.renderCatSvg(eq, { noBackground: true });
