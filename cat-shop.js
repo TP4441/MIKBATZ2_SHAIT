@@ -956,6 +956,7 @@
     award,
     pointsReport,
     applyPointsAck,
+    syncProfile: scheduleCatSync,
     syncHistory,
     openShop,
     closeShop,

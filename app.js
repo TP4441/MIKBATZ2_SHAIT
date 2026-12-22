@@ -8,7 +8,10 @@
   const SIM_CONTINUOUS_VIEW_KEY = "med_exam_sim_continuous_v1";
   const PRACTICE_CONTINUOUS_VIEW_KEY = "med_exam_practice_continuous_v1";
   const PRACTICE_CONTINUOUS_PAGE_SIZE = 20;
-  const IDENTITY_KEY = "med_exam_user_identity_v1";
+  const IDENTITY_KEY = "med_exam_cluster2_identity_v1";
+  // Cluster 1 is served from the same origin and uses this key with its own
+  // server, so it is only read here (and seeded once for brand new visitors).
+  const SHARED_IDENTITY_KEY = "med_exam_user_identity_v1";
   const DEVICE_ID_KEY = "med_exam_device_id_v1";
   const ONBOARDING_SEEN_KEY = "med_exam_cluster2_onboarding_v1_seen";
   // Loaded by index.html immediately before app.js (same pattern as topics.js).
@@ -2008,7 +2011,8 @@
 
   function loadOrInitIdentity() {
     try {
-      const raw = localStorage.getItem(IDENTITY_KEY);
+      const ownRaw = localStorage.getItem(IDENTITY_KEY);
+      const raw = ownRaw || localStorage.getItem(SHARED_IDENTITY_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         const match = resolveIdentityCatalogMatch(parsed?.name);
@@ -2042,7 +2046,7 @@
             cloudRegistered,
             locked: true,
           };
-          if (!parsed.clientSecret || !validSyncCode) {
+          if (!ownRaw || !parsed.clientSecret || !validSyncCode) {
             try {
               localStorage.setItem(IDENTITY_KEY, JSON.stringify(loaded));
             } catch {}
@@ -2066,6 +2070,9 @@
     identityNeedsCloudCheck = true;
     try {
       localStorage.setItem(IDENTITY_KEY, JSON.stringify(created));
+      if (!localStorage.getItem(SHARED_IDENTITY_KEY)) {
+        localStorage.setItem(SHARED_IDENTITY_KEY, JSON.stringify(created));
+      }
     } catch {}
     return created;
   }
@@ -4230,7 +4237,12 @@
         saveUserIdentity();
         return registerIdentityPing(true);
       }
+      if (res.status === 403 && /clientSecret mismatch/.test(data.error || "")) {
+        setDeviceRejected(true);
+        return false;
+      }
       if (res.ok) {
+        setDeviceRejected(false);
         handleUserBlockedState(false);
         markCloudIdentityRegistered();
         if (data.identity) {
@@ -4248,6 +4260,61 @@
       }
     } catch {}
     return false;
+  }
+
+  // The server does not accept this browser's key: nothing is backed up until
+  // the user reconnects. Never done silently, because a device that was
+  // disconnected on purpose gets the same answer.
+  let deviceRejectedDismissed = false;
+
+  function setDeviceRejected(rejected) {
+    el("deviceRejectedBanner")?.classList.toggle("hidden", !rejected || deviceRejectedDismissed);
+  }
+
+  function dismissDeviceRejected() {
+    deviceRejectedDismissed = true;
+    setDeviceRejected(false);
+  }
+
+  async function reconnectThisDevice() {
+    const btn = el("btnReconnectDevice");
+    const textEl = el("deviceRejectedText");
+    const { userId, clientSecret, syncCode } = userIdentity;
+    if (btn) btn.disabled = true;
+    try {
+      const preview = await fetchSyncPreview(syncCode);
+      if (preview.identity.userId !== userId) throw new Error("other-profile");
+      // The current key is registered, so open tabs stay valid. "replace" only
+      // reads cloud progress; the regular save below merges both sides.
+      const res = await fetch(`${CLOUD_API_BASE}/api/sync/link`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          syncCode,
+          newClientSecret: clientSecret,
+          deviceLabel: getDeviceLabel(),
+          mode: "replace",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.identity) throw new Error(data.error || "link-failed");
+      userIdentity = { ...userIdentity, syncCodeRegistered: true };
+      syncCodeRegisterState = "registered";
+      syncCodeRegisterError = "";
+      saveUserIdentity();
+      markCloudIdentityRegistered();
+      setDeviceRejected(false);
+      cloudProgressDirty = true;
+      await pushCloudProgress();
+      window.MikbatzCat?.syncProfile?.();
+      showToast("✅ המכשיר חובר מחדש לענן.");
+    } catch {
+      if (textEl) {
+        textEl.textContent = "החיבור מחדש לא הצליח. ההתקדמות שמורה בדפדפן; אל תמחקו את נתוני האתר ופנו למנהל האתר.";
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   function updateOnlineUsersState(users, { loaded = true, serverTime = 0 } = {}) {
@@ -13065,6 +13132,8 @@
     });
 
     el("btnResumeSim")?.addEventListener("click", () => resumeSavedSimulation());
+    el("btnReconnectDevice")?.addEventListener("click", () => void reconnectThisDevice());
+    el("btnDismissReconnect")?.addEventListener("click", dismissDeviceRejected);
     el("btnDiscardSim")?.addEventListener("click", () => {
       if (confirm("למחוק את הסימולציה השמורה? פעולה זו תמחק אותה בכל המכשירים המחוברים.")) {
         clearActiveSimulation({ syncCloud: true, immediateCloud: true });

@@ -276,6 +276,17 @@
   <main class="main-container">
     <div class="workspace-grid" id="workspaceGrid">
       <div class="workspace-primary">
+    <section class="resume-sim-banner card hidden" id="deviceRejectedBanner" role="alert">
+      <div class="resume-sim-info">
+        <span class="resume-sim-icon" aria-hidden="true">⚠️</span>
+        <span class="resume-sim-text" id="deviceRejectedText">המכשיר הזה לא מגובה לענן כרגע, וההתקדמות נשמרת רק בדפדפן. אם לא ניתקתם אותו בכוונה, חברו אותו מחדש.</span>
+      </div>
+      <div class="resume-sim-actions">
+        <button type="button" class="btn-primary btn-sm" id="btnReconnectDevice">חברו מחדש</button>
+        <button type="button" class="btn-ghost btn-sm" id="btnDismissReconnect">לא עכשיו</button>
+      </div>
+    </section>
+
     <!-- Home dashboard (rendered by home-dashboard.js) -->
     <section id="homeView" class="home-view" aria-labelledby="modeTab-home">
       <h1 class="sr-only">מבחני עבר – מקבץ 2</h1>
@@ -2655,7 +2666,7 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script defer src="asset-versions.js?v=23cca41386"></script>
+  <script defer src="asset-versions.js?v=489339c525"></script>
   <script defer src="questions_data.js?v=32f5d9e383"></script>
   <script defer src="dialog-controls.js?v=195df32154"></script>
   <script defer src="recall-groups.js?v=a8e1b516be"></script>
@@ -2666,6 +2677,6 @@
   <script defer src="lazy-loader.js?v=f73e34ee87"></script>
   <script defer src="shared-constants.js?v=7435170808"></script>
   <script defer src="home-dashboard.js?v=c8e6b93fbf"></script>
-  <script defer src="app.js?v=0247aa6f3d"></script>
+  <script defer src="app.js?v=35c1ea2561"></script>
 </body>
 </html>
