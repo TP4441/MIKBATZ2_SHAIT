@@ -370,7 +370,19 @@
   let communityProblems = loadCommunityProblemsCache(); // { qId: { userId: { type, text, author, emoji, category, updatedAt } } }
   let communityProblemFlags = loadCommunityProblemFlagsCache(); // { qId: { problemUserId: { flaggerUserId: { author, emoji, category, createdAt } } } }
   let questionOverrides = loadQuestionOverridesCache(); // { qId: { hidden, stem, options, correct, allAccepted, appealNote, subject, updatedAt } }
-  let customQuestions = loadCustomQuestionsCache(); // [ { id, kind, examName, subject, topic, stem, options, correct, ... } ]
+  let customQuestions = []; // [ { id, kind, examName, subject, topic, stem, options, correct, ... } ]
+  // Community questions are stored in IndexedDB and downloaded only when their
+  // version changes (see custom-questions-store.js).
+  const CUSTOM_QUESTIONS_REFRESH_MS = 10 * 60 * 1000;
+  const CUSTOM_QUESTIONS_STARTUP_WAIT_MS = 1000;
+  let customQuestionsVersion = 0; // version of what this device holds
+  let customQuestionsFetchedAt = 0;
+  let customQuestionsLatest = 0; // newest version the server mentioned
+  let customQuestionsForce = false; // after the user's own upload or approval
+  let customQuestionsFetch = null;
+  let pendingCustomQuestions = null; // held back while an exam is running
+  let studyViewsStarted = false;
+  let serverSyncFeatures = false; // the Worker understands sync headers
   let simSourceFilter = "all"; // 'all' | 'exams' | 'practice'
   let simTopicsFolded = true;
   let takenNamesMap = loadTakenNamesCache(); // { name: userId }
@@ -397,8 +409,8 @@
   const CLOUD_IDLE_POLL_INTERVAL_MS = 300000; // 5 minutes passive read-only check while idle (was 2m)
   const USER_IDLE_TIMEOUT_MS = 180000;
   const VISIBILITY_POLL_COOLDOWN_MS = 30000; // 30 seconds on tab return / focus (was 10s)
-  const CLOUD_PROGRESS_DEBOUNCE_MS = 60000;
-  const CLOUD_PROGRESS_MAX_WAIT_MS = 120000; // Guarantee cloud flush within 2m during continuous activity
+  const CLOUD_PROGRESS_DEBOUNCE_MS = 120000;
+  const CLOUD_PROGRESS_MAX_WAIT_MS = 180000; // Guarantee cloud flush within 3m during continuous activity
   const KEEPALIVE_SAFE_BODY_BYTES = 60 * 1024; // Safety cap below browser 64 KB fetch keepalive limit
   let cloudProgressSyncState = isCloudApiConfigured() ? "synced" : "offline";
   let cloudProgressDirty = false;
@@ -649,6 +661,8 @@
     category: userIdentity?.category || "",
     emojiFor: (name) => getFullIdentityCatalog().find((item) => item.name === name)?.emoji || "",
     ensureRegistered: () => ensureIdentityRegisteredInCloud(),
+    // A progress save is on its way, so a points report can ride along with it.
+    progressPending: () => cloudProgressDirty && isCloudApiConfigured() && !userBlockedInfo.blocked,
     refreshUploads: () => loadMySubmissions(false),
   });
 
@@ -1585,21 +1599,92 @@
     } catch {}
   }
 
-  function loadCustomQuestionsCache() {
-    try {
-      const raw = localStorage.getItem(CUSTOM_QUESTIONS_CACHE_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed.filter((q) => q && typeof q.id === "string" && q.stem) : [];
-    } catch {
-      return [];
+  function useCustomQuestions(items) {
+    if (simState.active) {
+      pendingCustomQuestions = items; // applied when the exam ends
+      return;
+    }
+    pendingCustomQuestions = null;
+    const next = items.filter((q) => q && typeof q.id === "string" && q.stem);
+    if (JSON.stringify(next) === JSON.stringify(customQuestions)) return;
+    customQuestions = next;
+    rebuildEffectiveQuestions({ render: studyViewsStarted });
+    if (studyViewsStarted) {
+      scheduleCatHistorySync();
+      scheduleHomeRefresh();
     }
   }
 
-  function saveCustomQuestionsCache() {
+  async function loadStoredCustomQuestions() {
     try {
-      localStorage.setItem(CUSTOM_QUESTIONS_CACHE_KEY, JSON.stringify(customQuestions));
+      const record = await window.ExamCustomQuestionsStore.load({
+        storage: localStorage,
+        legacyKey: CUSTOM_QUESTIONS_CACHE_KEY,
+      });
+      // Skip it if the server already answered.
+      if (!record || customQuestionsFetchedAt > (record.fetchedAt || 0)) return;
+      customQuestionsVersion = Number(record.version) || 0;
+      customQuestionsFetchedAt = Number(record.fetchedAt) || 0;
+      useCustomQuestions(record.items);
     } catch {}
+  }
+
+  function storeCustomQuestions(items) {
+    void window.ExamCustomQuestionsStore.save({
+      version: customQuestionsVersion,
+      fetchedAt: customQuestionsFetchedAt,
+      items,
+    });
+  }
+
+  function noteCustomQuestionsVersion(version) {
+    const next = Number(version) || 0;
+    if (next <= 0) return Promise.resolve(true);
+    serverSyncFeatures = true;
+    customQuestionsLatest = next;
+    return refreshCustomQuestions();
+  }
+
+  // Own upload or approval: download without waiting for the 10 minute limit.
+  function noteOwnCustomQuestionChange(data) {
+    if (!Number(data?.customQuestionsVersion)) return;
+    customQuestionsForce = true;
+    void noteCustomQuestionsVersion(data.customQuestionsVersion);
+  }
+
+  function refreshCustomQuestions() {
+    if (customQuestionsFetch) return customQuestionsFetch;
+    customQuestionsFetch = (async () => {
+      await customQuestionsLoaded;
+      if (!customQuestionsLatest || customQuestionsLatest === customQuestionsVersion) return true;
+      if (
+        !customQuestionsForce &&
+        customQuestionsVersion > 0 &&
+        Date.now() - customQuestionsFetchedAt < CUSTOM_QUESTIONS_REFRESH_MS
+      ) {
+        return true;
+      }
+      const since = customQuestionsVersion;
+      const query = since > 0 ? `v=${customQuestionsLatest}&since=${since}` : `v=${customQuestionsLatest}`;
+      const res = await fetch(`${CLOUD_API_BASE}/api/custom-questions/public?${query}`);
+      if (!res.ok) return false; // keep what we have and try at the next check
+      const data = await res.json();
+      if (!data?.ok || !Array.isArray(data.items)) return false;
+      const items = data.since
+        ? window.ExamCustomQuestionsStore.merge(pendingCustomQuestions || customQuestions, data)
+        : data.items;
+      customQuestionsVersion = Number(data.version) || 0;
+      customQuestionsFetchedAt = Date.now();
+      if (customQuestionsVersion >= customQuestionsLatest) customQuestionsForce = false;
+      useCustomQuestions(items);
+      storeCustomQuestions(items);
+      return true;
+    })()
+      .catch(() => false)
+      .finally(() => {
+        customQuestionsFetch = null;
+      });
+    return customQuestionsFetch;
   }
 
   function getFullIdentityCatalog() {
@@ -4358,7 +4443,7 @@
   async function fetchBootstrapPayload() {
     if (isCloudApiConfigured()) {
       try {
-        const res = await fetch(`${CLOUD_API_BASE}/api/bootstrap`, { cache: "no-store" });
+        const res = await fetch(`${CLOUD_API_BASE}/api/bootstrap?cq=1`, { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
           if (typeof data?.noteImagesBaseUrl === "string") {
@@ -4377,6 +4462,7 @@
             problemFlags: data?.problemFlags && typeof data.problemFlags === "object" ? data.problemFlags : {},
             overrides: data?.overrides && typeof data.overrides === "object" ? data.overrides : {},
             customQuestions: Array.isArray(data?.customQuestions) ? data.customQuestions : null,
+            customQuestionsVersion: Number(data?.customQuestionsVersion) || 0,
             takenNames: data?.takenNames && typeof data.takenNames === "object" ? data.takenNames : {},
             customIdentities: Array.isArray(data?.customIdentities) ? data.customIdentities : null,
             onlineUsers: Array.isArray(data?.onlineUsers) ? data.onlineUsers : null,
@@ -4442,7 +4528,6 @@
     if (!hasCommunityData) return;
 
     const prevOverridesJson = JSON.stringify(questionOverrides);
-    const prevCustomQJson = JSON.stringify(customQuestions);
 
     if (notes && typeof notes === "object") {
       mergeCloudIntoLocal({ version: 1, notes });
@@ -4499,13 +4584,6 @@
       questionOverrides = overrides;
       saveQuestionOverridesCache();
     }
-    if (Array.isArray(incomingCustomQuestions)) {
-      customQuestions = incomingCustomQuestions;
-      saveCustomQuestionsCache();
-    }
-    scheduleCatHistorySync();
-    scheduleHomeRefresh();
-
     if (runIdentityCheck && identityNeedsCloudCheck) {
       identityNeedsCloudCheck = false;
       const hasMyContent =
@@ -4526,6 +4604,23 @@
       }
     }
 
+    // Only an old Worker (or the local server) still sends the questions inline.
+    if (Array.isArray(incomingCustomQuestions) && JSON.stringify(incomingCustomQuestions) !== JSON.stringify(customQuestions)) {
+      customQuestionsVersion = 0;
+      customQuestionsFetchedAt = Date.now();
+      useCustomQuestions(incomingCustomQuestions);
+      storeCustomQuestions(incomingCustomQuestions);
+    }
+
+    refreshAfterCommunityChange({
+      overridesChanged: prevOverridesJson !== JSON.stringify(questionOverrides),
+      mirrorToLocalServer,
+    });
+  }
+
+  function refreshAfterCommunityChange({ overridesChanged, mirrorToLocalServer }) {
+    scheduleCatHistorySync();
+    scheduleHomeRefresh();
     if (pendingDirtyQIds.size === 0) noteSyncState = "synced";
     if (pendingProblemDirtyQIds.size === 0) problemSyncState = "synced";
 
@@ -4557,10 +4652,8 @@
       }).catch(() => {});
     }
 
-    const nextOverridesJson = JSON.stringify(questionOverrides);
-    const nextCustomQJson = JSON.stringify(customQuestions);
     const isTypingDrHatulEdit = Boolean(document.activeElement?.classList?.contains("dr-hatul-note-textarea"));
-    if (prevOverridesJson !== nextOverridesJson || prevCustomQJson !== nextCustomQJson) {
+    if (overridesChanged) {
       rebuildEffectiveQuestions({ render: true });
     } else {
       if (!isTypingDrHatulEdit) {
@@ -4579,6 +4672,101 @@
       ) {
         renderAdminModerationTab();
       }
+    }
+  }
+
+  function applyCommunityDelta(delta, version) {
+    // Something newer arrived while this request was in flight: skip it, the
+    // next check asks again from where we are now.
+    if (delta.since !== lastCommunityVersion) return;
+    lastCommunityVersion = version;
+    const prevOverridesJson = JSON.stringify(questionOverrides);
+    window.ExamCommunityDelta.apply(
+      {
+        notes: communityNotes,
+        noteReplies: communityNoteReplies,
+        problems: communityProblems,
+        problemFlags: communityProblemFlags,
+        overrides: questionOverrides,
+      },
+      delta,
+      {
+        userId: userIdentity.userId,
+        noteQIds: pendingDirtyQIds,
+        replyOps: pendingReplyDirtyOps,
+        problemQIds: pendingProblemDirtyQIds,
+        flagKeys: pendingProblemFlagDirtyKeys,
+      },
+      { hasNoteContent, isValidProblem: isValidProblemEntry }
+    );
+    saveCommunityNotesCache();
+    saveCommunityNoteRepliesCache();
+    saveCommunityProblemsCache();
+    saveCommunityProblemFlagsCache();
+    saveQuestionOverridesCache();
+    cloudCommunityLoaded = true;
+
+    // Own content deleted elsewhere also leaves this device's progress.
+    const mine = userIdentity.userId;
+    let progressReconciled = false;
+    for (const [qId, byUser] of Object.entries(delta.notes || {})) {
+      if (byUser[mine] === null && !pendingDirtyQIds.has(qId) && progress.notes?.[qId] !== undefined) {
+        delete progress.notes[qId];
+        progressReconciled = true;
+      }
+    }
+    for (const [qId, byUser] of Object.entries(delta.problems || {})) {
+      if (byUser[mine] === null && !pendingProblemDirtyQIds.has(qId) && progress.flags?.[qId]?.problem) {
+        delete progress.flags[qId].problem;
+        if (Object.keys(progress.flags[qId]).length === 0) delete progress.flags[qId];
+        progressReconciled = true;
+      }
+    }
+    if (progressReconciled) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+      } catch {}
+    }
+
+    refreshAfterCommunityChange({
+      overridesChanged: prevOverridesJson !== JSON.stringify(questionOverrides),
+      mirrorToLocalServer: true,
+    });
+  }
+
+  // The community part of a poll, or of a progress save that carried `sync`.
+  function applyCommunityResponse(data, requestStartedAt) {
+    if (Array.isArray(data.onlineUsers)) {
+      updateOnlineUsersState(data.onlineUsers, {
+        loaded: true,
+        serverTime: Number(data.serverTime) || 0,
+      });
+    }
+    void noteCustomQuestionsVersion(data.customQuestionsVersion);
+
+    // A note written after the request left may be missing from the answer.
+    if (data.communityChanged && lastNoteMutationAt < requestStartedAt) {
+      if (data.communityDelta) {
+        applyCommunityDelta(data.communityDelta, Number(data.communityVersion) || 0);
+      } else if (data.notes && typeof data.notes === "object") {
+        applyCloudCommunityPayload({
+          notes: data.notes,
+          noteReplies: data.noteReplies && typeof data.noteReplies === "object" ? data.noteReplies : {},
+          problems: data.problems && typeof data.problems === "object" ? data.problems : {},
+          problemFlags: data.problemFlags && typeof data.problemFlags === "object" ? data.problemFlags : {},
+          overrides: data.overrides && typeof data.overrides === "object" ? data.overrides : {},
+          customQuestions: Array.isArray(data.customQuestions) ? data.customQuestions : null,
+          communityVersion: Number(data.communityVersion) || 0,
+          mirrorToLocalServer: true,
+          fromCloud: true,
+        });
+      }
+    } else if (!data.communityChanged && Number(data.communityVersion) > 0) {
+      lastCommunityVersion = Number(data.communityVersion);
+    }
+
+    if (data.announcementChanged) {
+      applyServerAnnouncementUpdate(data.announcement || null);
     }
   }
 
@@ -4605,6 +4793,8 @@
       if (data.source === "cloud") {
         applyServerAnnouncementUpdate(data.announcement || null);
       }
+      // Waited for, so a position synced from another device finds its question.
+      await noteCustomQuestionsVersion(data.customQuestionsVersion);
       if (showFeedback) showToast("🔄 הנתונים המשותפים רועננו מהענן!");
       return true;
     } catch {
@@ -17388,6 +17578,8 @@
   }
 
   async function openSyncModal() {
+    // The user is about to move to another device: save now.
+    if (cloudProgressDirty) scheduleCloudProgressPush({ immediate: true });
     const errEl = el("syncConnectError");
     if (errEl) {
       errEl.classList.add("hidden");
@@ -17707,6 +17899,23 @@
     const sentUser = userIdentity.userId;
     const sentSecret = userIdentity.clientSecret;
     const snapshotJson = JSON.stringify(progress);
+    // One request instead of three: the answer to this save also carries what a
+    // poll would return, and the body carries the Dr. Cat points report. A
+    // signed-in admin keeps polling, because the session is checked there.
+    const points = window.MikbatzCat?.pointsReport?.() || null;
+    const fullSync = !keepalive && !replace && !adminState.authenticated && lastCommunityVersion > 0;
+    const sync = fullSync
+      ? {
+          communityVersion: lastCommunityVersion,
+          announcementId: lastKnownAnnouncementId || "",
+          cq: 1,
+          delta: 1,
+          ...(points ? { points } : {}),
+        }
+      : points
+        ? { light: true, points }
+        : null;
+    const requestStartedAt = Date.now();
     const requestBody = JSON.stringify({
       userId: userIdentity.userId,
       clientSecret: userIdentity.clientSecret,
@@ -17717,6 +17926,7 @@
       },
       progress,
       replace,
+      ...(sync ? { sync } : {}),
     });
     const useKeepalive = Boolean(keepalive) && getUtf8ByteLength(requestBody) <= KEEPALIVE_SAFE_BODY_BYTES;
 
@@ -17773,6 +17983,16 @@
         cloudProgressSyncState = "synced";
         updateSyncStatusUI();
         markCloudIdentityRegistered();
+        if (data.sync) {
+          if (data.sync.points?.ok) window.MikbatzCat?.applyPointsAck?.(data.sync.points.adjustTotal);
+          if (data.sync.communityVersion) {
+            handleUserBlockedState(false);
+            if (data.sync.identity) applyServerIdentityUpdate(data.sync.identity);
+            applyCommunityResponse(data.sync, requestStartedAt);
+            lastCloudPollAt = Date.now();
+            lastPeriodicPollAt = Date.now();
+          }
+        }
         if (!useKeepalive && !userIdentity.syncCodeRegistered) {
           ensureSyncCodeRegistered();
         }
@@ -17858,12 +18078,12 @@
           }
         }
 
-        const params = new URLSearchParams({
+        const state = {
           communityVersion: String(lastCommunityVersion || 0),
           progressVersion: String(lastSyncedProgressVersion || 0),
           announcementId: lastKnownAnnouncementId || "",
           touchPresence: canAuthIdentity && touchPresence ? "1" : "0",
-        });
+        };
         const pollHeaders = {};
         if (canAuthIdentity) {
           pollHeaders["X-User-Id"] = userIdentity.userId;
@@ -17872,7 +18092,23 @@
         if (adminState.authenticated && adminState.token) {
           pollHeaders.Authorization = `Bearer ${adminState.token}`;
         }
-        const res = await fetch(`${CLOUD_API_BASE}/api/poll?${params.toString()}`, {
+        // Signed-in polls need a CORS preflight anyway: a fixed URL lets the
+        // browser reuse it. Anonymous polls stay preflight-free with a query.
+        let pollUrl = `${CLOUD_API_BASE}/api/poll`;
+        if (serverSyncFeatures && Object.keys(pollHeaders).length > 0) {
+          Object.assign(pollHeaders, {
+            "X-Community-Version": state.communityVersion,
+            "X-Progress-Version": state.progressVersion,
+            "X-Announcement-Id": encodeURIComponent(state.announcementId),
+            "X-Touch-Presence": state.touchPresence,
+            "X-Custom-Questions": "1",
+            "X-Delta": "1",
+          });
+        } else {
+          pollUrl += `?${new URLSearchParams({ ...state, cq: "1", delta: "1" })}`;
+        }
+        const requestStartedAt = Date.now();
+        const res = await fetch(pollUrl, {
           method: "GET",
           headers: pollHeaders,
           cache: "no-store",
@@ -17900,13 +18136,6 @@
           closeAdminDashboardModal();
           closeAdminQuestionModal();
           showToast("🔒 חיבור המנהל פג או נותק מרחוק.");
-        }
-
-        if (Array.isArray(data.onlineUsers)) {
-          updateOnlineUsersState(data.onlineUsers, {
-            loaded: true,
-            serverTime: Number(data.serverTime) || 0,
-          });
         }
 
         if (data.progressStatus === 403) {
@@ -17942,28 +18171,11 @@
           }
         }
 
-        if (data.communityChanged) {
-          applyCloudCommunityPayload({
-            notes: data.notes && typeof data.notes === "object" ? data.notes : {},
-            noteReplies: data.noteReplies && typeof data.noteReplies === "object" ? data.noteReplies : {},
-            problems: data.problems && typeof data.problems === "object" ? data.problems : {},
-            problemFlags: data.problemFlags && typeof data.problemFlags === "object" ? data.problemFlags : {},
-            overrides: data.overrides && typeof data.overrides === "object" ? data.overrides : {},
-            customQuestions: Array.isArray(data.customQuestions) ? data.customQuestions : null,
-            communityVersion: Number(data.communityVersion) || 0,
-            mirrorToLocalServer: true,
-            fromCloud: true,
-          });
-        } else if (Number(data.communityVersion) > 0) {
-          lastCommunityVersion = Number(data.communityVersion);
-        }
-
-        if (data.announcementChanged) {
-          applyServerAnnouncementUpdate(data.announcement || null);
-        }
+        applyCommunityResponse(data, requestStartedAt);
 
         return true;
       } catch {
+        serverSyncFeatures = false; // retry the next one in the old form
         cloudProgressSyncState = "offline";
         updateSyncStatusUI();
         return false;
@@ -18767,21 +18979,33 @@
   initDrawBoardBridge();
   initMedGemmaChatBridge();
   initCatShop();
-  if (progress.studySession) {
-    applyStudySessionState(progress.studySession, { showToastInfo: false, fromOtherDevice: false });
-  } else {
-    applyFilters();
-  }
-  // Filters and position are restored; the site opens on the dashboard.
-  switchMode("home", { persist: false });
-  syncDrawBoardAvailability();
-  renderResumeSimBanner();
-  checkServer();
-
-  // A sync link opens its own flow first.
-  if (!initialMagicSyncCode) maybeShowWhatsNew();
+  const customQuestionsLoaded = loadStoredCustomQuestions();
 
   (async () => {
+    // Stored community questions go in before the position, filters and a
+    // paused exam are restored, so nothing that refers to them is dropped.
+    await Promise.race([
+      customQuestionsLoaded,
+      new Promise((resolve) => setTimeout(resolve, CUSTOM_QUESTIONS_STARTUP_WAIT_MS)),
+    ]);
+    studyViewsStarted = true;
+    renderFilterChips();
+    initExamSetup();
+    updateDrillBadge();
+    if (progress.studySession) {
+      applyStudySessionState(progress.studySession, { showToastInfo: false, fromOtherDevice: false });
+    } else {
+      applyFilters();
+    }
+    // Filters and position are restored; the site opens on the dashboard.
+    switchMode("home", { persist: false });
+    syncDrawBoardAvailability();
+    renderResumeSimBanner();
+    checkServer();
+
+    // A sync link opens its own flow first.
+    if (!initialMagicSyncCode) maybeShowWhatsNew();
+
     await bootstrapCloudState(false);
     const linkedMagic = initialMagicSyncCode ? await handleMagicSyncOnStartup(initialMagicSyncCode) : false;
     if (!linkedMagic && hasCloudRegistrationEligibility()) {
@@ -19254,6 +19478,7 @@
 
       resetContribSingleForm();
       awardCatPoints("upload", data.items?.[0]?.id || stem.slice(0, 80));
+      noteOwnCustomQuestionChange(data);
       if (data.autoApproved) {
         showToast("✅ השאלה פורסמה מיד בבנק השאלות!");
         await bootstrapCloudState(false);
@@ -19376,6 +19601,7 @@
       if (el("contribBulkTextarea")) el("contribBulkTextarea").value = "";
       contribBulkParsedItems = [];
       renderBulkPreviewList();
+      noteOwnCustomQuestionChange(data);
       if (data.autoApproved) {
         showToast(`✅ פורסמו ${data.count} שאלות חדשות בבנק השאלות!`);
         await bootstrapCloudState(false);
@@ -19667,10 +19893,12 @@
         if (prompted === null) return;
         reviewNote = prompted.trim();
       }
-      await moderatorFetch(`/api/admin/custom-questions/${encodeURIComponent(item.id)}`, {
-        method: "PUT",
-        body: JSON.stringify({ status: nextStatus, reviewNote }),
-      });
+      noteOwnCustomQuestionChange(
+        await moderatorFetch(`/api/admin/custom-questions/${encodeURIComponent(item.id)}`, {
+          method: "PUT",
+          body: JSON.stringify({ status: nextStatus, reviewNote }),
+        })
+      );
       showToast(nextStatus === "approved" ? "✅ השאלה אושרה ופורסמה!" : "❌ השאלה נדחתה");
       await loadAdminCustomQuestions(false);
       if (nextStatus === "approved" || item.status === "approved") {
@@ -19684,9 +19912,11 @@
   async function deleteAdminCustomQuestion(item) {
     if (!window.confirm("למחוק את השאלה הזו לצמיתות?")) return;
     try {
-      await moderatorFetch(`/api/admin/custom-questions/${encodeURIComponent(item.id)}`, {
-        method: "DELETE",
-      });
+      noteOwnCustomQuestionChange(
+        await moderatorFetch(`/api/admin/custom-questions/${encodeURIComponent(item.id)}`, {
+          method: "DELETE",
+        })
+      );
       showToast("🗑️ השאלה נמחקה");
       await loadAdminCustomQuestions(false);
       if (!item.status || item.status === "approved") {
@@ -19801,10 +20031,12 @@
     try {
       const editedQId = activeAdminEditCustomQId;
       const existingItem = findCustomQuestionById(editedQId);
-      await moderatorFetch(`/api/admin/custom-questions/${encodeURIComponent(editedQId)}`, {
-        method: "PUT",
-        body: JSON.stringify(payload),
-      });
+      noteOwnCustomQuestionChange(
+        await moderatorFetch(`/api/admin/custom-questions/${encodeURIComponent(editedQId)}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        })
+      );
       if (targetStatus !== "rejected" && (targetStatus === "approved" || existingItem?.status === "approved")) {
         try {
           const ovData = await questionOverrideFetch(`/api/admin/overrides/${encodeURIComponent(editedQId)}`, {
@@ -20026,10 +20258,12 @@
       if (!pendingIds.length) return;
       if (!window.confirm(`לאשר ולפרסם מיד את כל ${pendingIds.length} השאלות הממתינות?`)) return;
       try {
-        await moderatorFetch("/api/admin/custom-questions/bulk-action", {
-          method: "POST",
-          body: JSON.stringify({ action: "approve", qIds: pendingIds }),
-        });
+        noteOwnCustomQuestionChange(
+          await moderatorFetch("/api/admin/custom-questions/bulk-action", {
+            method: "POST",
+            body: JSON.stringify({ action: "approve", qIds: pendingIds }),
+          })
+        );
         showToast(`✅ אושרו ופורסמו ${pendingIds.length} שאלות!`);
         await loadAdminCustomQuestions(false);
         await bootstrapCloudState(false);
@@ -20085,6 +20319,7 @@
   });
 
   setInterval(() => {
+    if (pendingCustomQuestions && !simState.active) useCustomQuestions(pendingCustomQuestions);
     if (document.visibilityState === "hidden") return;
     const now = Date.now();
     const active = now - lastUserActivityAt <= USER_IDLE_TIMEOUT_MS;

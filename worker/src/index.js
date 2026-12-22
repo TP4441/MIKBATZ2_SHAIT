@@ -26,8 +26,11 @@ const NOTE_IMAGE_META_CACHE_MAX = 500; // Max cached note_images metadata rows
 const VALID_USER_ROLES = new Set(["user", "supervisor"]);
 
 // Bump on every Worker deploy (YYYY.MM.DD.N).
-const WORKER_VERSION = "2026.12.22.2";
-const WORKER_SCHEMA_VERSION = 12;
+const WORKER_VERSION = "2026.12.22.3";
+const WORKER_SCHEMA_VERSION = 14;
+const DELTA_MAX_CHANGES = 200; // above this a full payload is cheaper and safer
+const CHANGE_LOG_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const CHANGE_LOG_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const MAX_NOTE_IMAGES_PER_NOTE = 3;
 const MAX_NOTE_IMAGE_BYTES = 350 * 1024;
 const NOTE_IMAGE_UPLOAD_LIMIT_PER_HOUR = 30;
@@ -36,7 +39,7 @@ const GITHUB_REPO_OWNER = "TP4441";
 const GITHUB_REPO_NAME = "MIKBATZ2_SHAIT";
 const DEFAULT_CF_ACCOUNT_ID = "e612e80b92d2545210e838c4825c5ca0";
 // Fallback for Cloudflare metrics queries only; the runtime D1 binding is defined in wrangler.toml. Verify before changing.
-const DEFAULT_D1_DATABASE_ID = "60baa58e-1b62-4a62-9d03-999465bbc05a";
+const DEFAULT_D1_DATABASE_ID = "cdb84971-6667-4879-bac6-9e6e27146b97";
 const TELEMETRY_FLUSH_INTERVAL_MS = 180 * 1000; // 3 minutes (was 60s)
 const TELEMETRY_FLUSH_REQUESTS = 100; // 100 requests (was 25)
 const EXTERNAL_METRICS_CACHE_TTL_MS = 60 * 1000;
@@ -81,6 +84,8 @@ let cfAnalyticsCache = { fetchedAt: 0, data: null };
 // Never share pending Promises across requests (Cloudflare handle_cross_request_promise_resolution).
 let communityCache = { version: 0, data: null };
 let communityInvalidationEpoch = 0;
+let customQuestionsCache = { version: 0, items: null };
+let lastChangeLogPruneAt = 0;
 
 let leaderboardCache = { entries: null, fetchedAt: 0 };
 let leaderboardInvalidationEpoch = 0;
@@ -173,7 +178,7 @@ function deleteCachedNoteImageMeta(imageIds) {
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-User-Id, X-Client-Secret, X-Question-Id, X-Image-Width, X-Image-Height",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-User-Id, X-Client-Secret, X-Question-Id, X-Image-Width, X-Image-Height, X-Community-Version, X-Progress-Version, X-Announcement-Id, X-Touch-Presence, X-Custom-Questions, X-Delta",
   "Access-Control-Max-Age": "86400",
 };
 
@@ -1322,21 +1327,25 @@ function parseSiteAnnouncement(rawJson, now = Date.now(), { includeExpired = fal
 }
 
 async function getSyncMetaState(db, now = Date.now()) {
+  // customQuestionsVersion 0 means migration 0017 has not run: keep sending
+  // the questions inline, exactly as before.
+  const read = (columns) => db.prepare(`SELECT ${columns} FROM sync_meta WHERE id = 1`).first();
+  let row;
   try {
-    const row = await db.prepare("SELECT community_version, announcement_json FROM sync_meta WHERE id = 1").first();
-    return {
-      communityVersion: Number(row?.community_version) || 1,
-      announcement: parseSiteAnnouncement(row?.announcement_json, now),
-      rawAnnouncement: parseSiteAnnouncement(row?.announcement_json, now, { includeExpired: true }),
-    };
+    row = await read("community_version, announcement_json, custom_questions_version");
   } catch {
-    const row = await db.prepare("SELECT community_version FROM sync_meta WHERE id = 1").first();
-    return {
-      communityVersion: Number(row?.community_version) || 1,
-      announcement: null,
-      rawAnnouncement: null,
-    };
+    try {
+      row = await read("community_version, announcement_json");
+    } catch {
+      row = await read("community_version");
+    }
   }
+  return {
+    communityVersion: Number(row?.community_version) || 1,
+    customQuestionsVersion: Number(row?.custom_questions_version) || 0,
+    announcement: parseSiteAnnouncement(row?.announcement_json, now),
+    rawAnnouncement: parseSiteAnnouncement(row?.announcement_json, now, { includeExpired: true }),
+  };
 }
 
 async function getCachedSyncMetaState(db, now = Date.now()) {
@@ -1351,6 +1360,7 @@ async function getCachedSyncMetaState(db, now = Date.now()) {
         : null;
     return {
       communityVersion: syncMetaCache.data.communityVersion,
+      customQuestionsVersion: syncMetaCache.data.customQuestionsVersion,
       announcement: activeAnnouncement,
       rawAnnouncement,
     };
@@ -1361,6 +1371,7 @@ async function getCachedSyncMetaState(db, now = Date.now()) {
     syncMetaCache = {
       data: {
         communityVersion: data.communityVersion,
+        customQuestionsVersion: data.customQuestionsVersion,
         rawAnnouncement: data.rawAnnouncement,
       },
       fetchedAt: Date.now(),
@@ -1374,20 +1385,95 @@ async function getCommunityVersion(db) {
   return meta.communityVersion;
 }
 
-async function bumpCommunityVersion(db, now = Date.now()) {
-  await db
+// `changes` lists what was touched: [{ kind: "note"|"problem"|"override"|"custom", qId, owner }].
+// Omit it for wide edits (rename, block, import); clients then get everything.
+async function writeVersionBump(db, now, changes, custom) {
+  const list =
+    Array.isArray(changes) && changes.length > 0 && changes.length <= DELTA_MAX_CHANGES
+      ? changes
+      : [{ kind: "full" }];
+  const upsert = db
     .prepare(
-      `INSERT INTO sync_meta (id, community_version, updated_at)
-       VALUES (1, 2, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         community_version = community_version + 1,
-         updated_at = excluded.updated_at`
+      custom
+        ? `INSERT INTO sync_meta (id, community_version, custom_questions_version, updated_at)
+           VALUES (1, 2, 2, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             community_version = community_version + 1,
+             custom_questions_version = custom_questions_version + 1,
+             updated_at = excluded.updated_at`
+        : `INSERT INTO sync_meta (id, community_version, updated_at)
+           VALUES (1, 2, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             community_version = community_version + 1,
+             updated_at = excluded.updated_at`
     )
-    .bind(now)
-    .run();
+    .bind(now);
+  // One statement for all rows: the free plan limits queries per request.
+  const statements = [
+    upsert,
+    db
+      .prepare(
+        `INSERT INTO community_changes (version, custom_version, kind, q_id, owner_user_id, created_at)
+         SELECT s.community_version, ${custom ? "s.custom_questions_version" : "0"},
+                json_extract(j.value, '$.kind'),
+                COALESCE(json_extract(j.value, '$.qId'), ''),
+                COALESCE(json_extract(j.value, '$.owner'), ''),
+                ?
+         FROM sync_meta s, json_each(?) j
+         WHERE s.id = 1`
+      )
+      .bind(now, JSON.stringify(list)),
+  ];
+  if (now - lastChangeLogPruneAt > CHANGE_LOG_PRUNE_INTERVAL_MS) {
+    lastChangeLogPruneAt = now;
+    statements.push(db.prepare("DELETE FROM community_changes WHERE created_at < ?").bind(now - CHANGE_LOG_TTL_MS));
+  }
+  try {
+    await db.batch(statements);
+  } catch {
+    // Migration 0018 (or 0017) not applied yet: still move the versions. The
+    // gap this leaves in the log makes clients fetch everything.
+    try {
+      await upsert.run();
+    } catch {
+      await db
+        .prepare(
+          `INSERT INTO sync_meta (id, community_version, updated_at)
+           VALUES (1, 2, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             community_version = community_version + 1,
+             updated_at = excluded.updated_at`
+        )
+        .bind(now)
+        .run();
+    }
+  }
+}
+
+async function bumpCommunityVersion(db, changes = null, now = Date.now()) {
+  await writeVersionBump(db, now, changes, false);
   invalidateCommunityCache();
   invalidateSyncMetaCache();
 }
+
+// For approved community questions. Also moves community_version, so clients
+// that predate custom_questions_version still refresh.
+async function bumpCustomQuestionsVersion(db, qIds, now = Date.now()) {
+  await writeVersionBump(
+    db,
+    now,
+    qIds.map((qId) => ({ kind: "custom", qId })),
+    true
+  );
+  invalidateCommunityCache();
+  invalidateSyncMetaCache();
+  const meta = await getSyncMetaState(db, now).catch(() => null);
+  return meta?.customQuestionsVersion || null;
+}
+
+const noteChange = (qId, owner) => [{ kind: "note", qId, owner }];
+const problemChange = (qId, owner) => [{ kind: "problem", qId, owner }];
+const overrideChange = (qId) => [{ kind: "override", qId }];
 
 async function syncDeletionToUserProgress(db, userId, qId, kind, now = Date.now()) {
   if (!userId || !qId) return;
@@ -1726,46 +1812,67 @@ async function cleanupOrphanNoteImages(env, now = Date.now()) {
   }
 }
 
+const NOTE_COLUMNS = "q_id, user_id, author, emoji, category, text, images_json, updated_at";
+const REPLY_COLUMNS =
+  "reply_id, q_id, note_user_id, parent_reply_id, reply_to_author, user_id, author, emoji, category, text, created_at, updated_at";
+const PROBLEM_COLUMNS = "q_id, user_id, type, text, author, emoji, category, updated_at";
+const FLAG_COLUMNS = "q_id, problem_user_id, flagger_user_id, author, emoji, category, created_at";
+const OVERRIDE_COLUMNS =
+  "q_id, hidden, stem, options_json, correct_json, all_accepted, appeal_note, subject, topic, updated_at, updated_by_user_id, updated_by_name, updated_by_emoji, updated_by_role";
+const CUSTOM_PUBLIC_COLUMNS = `q_id, kind, exam_name, subject, topic, difficulty, stem, options_json, correct_json, all_accepted, appeal_note, explanation, images_json,
+  submitted_by_user_id, submitted_by_name, submitted_by_emoji, submitted_by_category, created_at, updated_at`;
+const APPROVED_CUSTOM_SQL = `SELECT ${CUSTOM_PUBLIC_COLUMNS} FROM custom_questions WHERE status = 'approved' ORDER BY created_at ASC`;
+
+const noteFromRow = (r) => ({
+  author: r.author,
+  emoji: r.emoji,
+  category: r.category,
+  text: r.text,
+  images: parseNoteImagesJson(r.images_json),
+  updatedAt: Number(r.updated_at) || 0,
+});
+const replyFromRow = (r) => ({
+  replyId: r.reply_id,
+  parentReplyId: r.parent_reply_id || null,
+  replyToAuthor: r.reply_to_author || "",
+  userId: r.user_id,
+  author: r.author,
+  emoji: r.emoji,
+  category: r.category,
+  text: r.text,
+  createdAt: Number(r.created_at) || 0,
+  updatedAt: Number(r.updated_at) || 0,
+});
+const problemFromRow = (r) => ({
+  type: r.type,
+  text: r.text,
+  author: r.author,
+  emoji: r.emoji,
+  category: r.category,
+  updatedAt: Number(r.updated_at) || 0,
+});
+const flagFromRow = (r) => ({
+  author: r.author,
+  emoji: r.emoji,
+  category: r.category,
+  createdAt: Number(r.created_at) || 0,
+});
+const customFromRow = (r) => formatCustomQuestionRow(r, { publicOnly: true });
+
+// Everything except community questions, which have their own version and cache.
 async function fetchCommunityData(db) {
-  const [notesRes, noteRepliesRes, probsRes, problemFlagsRes, overridesRes, customQuestionsRes] = await Promise.all([
-    db.prepare("SELECT q_id, user_id, author, emoji, category, text, images_json, updated_at FROM community_notes").all(),
-    db
-      .prepare(
-        `SELECT reply_id, q_id, note_user_id, parent_reply_id, reply_to_author, user_id, author, emoji, category, text, created_at, updated_at
-         FROM note_replies
-         ORDER BY created_at ASC`
-      )
-      .all(),
-    db.prepare("SELECT q_id, user_id, type, text, author, emoji, category, updated_at FROM community_problems").all(),
-    db
-      .prepare("SELECT q_id, problem_user_id, flagger_user_id, author, emoji, category, created_at FROM problem_flags")
-      .all(),
-    db.prepare(
-      "SELECT q_id, hidden, stem, options_json, correct_json, all_accepted, appeal_note, subject, topic, updated_at, updated_by_user_id, updated_by_name, updated_by_emoji, updated_by_role FROM question_overrides"
-    ).all(),
-    db
-      .prepare(
-        `SELECT q_id, kind, exam_name, subject, topic, difficulty, stem, options_json, correct_json, all_accepted, appeal_note, explanation, images_json,
-                submitted_by_user_id, submitted_by_name, submitted_by_emoji, submitted_by_category, created_at, updated_at
-         FROM custom_questions
-         WHERE status = 'approved'
-         ORDER BY created_at ASC`
-      )
-      .all()
-      .catch(() => ({ results: [] })),
+  const [notesRes, noteRepliesRes, probsRes, problemFlagsRes, overridesRes] = await Promise.all([
+    db.prepare(`SELECT ${NOTE_COLUMNS} FROM community_notes`).all(),
+    db.prepare(`SELECT ${REPLY_COLUMNS} FROM note_replies ORDER BY created_at ASC`).all(),
+    db.prepare(`SELECT ${PROBLEM_COLUMNS} FROM community_problems`).all(),
+    db.prepare(`SELECT ${FLAG_COLUMNS} FROM problem_flags`).all(),
+    db.prepare(`SELECT ${OVERRIDE_COLUMNS} FROM question_overrides`).all(),
   ]);
 
   const notes = {};
   for (const r of notesRes.results || []) {
     if (!notes[r.q_id]) notes[r.q_id] = {};
-    notes[r.q_id][r.user_id] = {
-      author: r.author,
-      emoji: r.emoji,
-      category: r.category,
-      text: r.text,
-      images: parseNoteImagesJson(r.images_json),
-      updatedAt: Number(r.updated_at) || 0,
-    };
+    notes[r.q_id][r.user_id] = noteFromRow(r);
   }
 
   const noteReplies = {};
@@ -1773,31 +1880,13 @@ async function fetchCommunityData(db) {
     if (!notes[r.q_id]?.[r.note_user_id]) continue;
     if (!noteReplies[r.q_id]) noteReplies[r.q_id] = {};
     if (!noteReplies[r.q_id][r.note_user_id]) noteReplies[r.q_id][r.note_user_id] = [];
-    noteReplies[r.q_id][r.note_user_id].push({
-      replyId: r.reply_id,
-      parentReplyId: r.parent_reply_id || null,
-      replyToAuthor: r.reply_to_author || "",
-      userId: r.user_id,
-      author: r.author,
-      emoji: r.emoji,
-      category: r.category,
-      text: r.text,
-      createdAt: Number(r.created_at) || 0,
-      updatedAt: Number(r.updated_at) || 0,
-    });
+    noteReplies[r.q_id][r.note_user_id].push(replyFromRow(r));
   }
 
   const problems = {};
   for (const r of probsRes.results || []) {
     if (!problems[r.q_id]) problems[r.q_id] = {};
-    problems[r.q_id][r.user_id] = {
-      type: r.type,
-      text: r.text,
-      author: r.author,
-      emoji: r.emoji,
-      category: r.category,
-      updatedAt: Number(r.updated_at) || 0,
-    };
+    problems[r.q_id][r.user_id] = problemFromRow(r);
   }
 
   const problemFlags = {};
@@ -1805,12 +1894,7 @@ async function fetchCommunityData(db) {
     if (!problems[r.q_id]?.[r.problem_user_id]) continue;
     if (!problemFlags[r.q_id]) problemFlags[r.q_id] = {};
     if (!problemFlags[r.q_id][r.problem_user_id]) problemFlags[r.q_id][r.problem_user_id] = {};
-    problemFlags[r.q_id][r.problem_user_id][r.flagger_user_id] = {
-      author: r.author,
-      emoji: r.emoji,
-      category: r.category,
-      createdAt: Number(r.created_at) || 0,
-    };
+    problemFlags[r.q_id][r.problem_user_id][r.flagger_user_id] = flagFromRow(r);
   }
 
   const overrides = {};
@@ -1818,9 +1902,102 @@ async function fetchCommunityData(db) {
     overrides[r.q_id] = formatOverrideRow(r);
   }
 
-  const customQuestions = (customQuestionsRes.results || []).map((r) => formatCustomQuestionRow(r, { publicOnly: true }));
+  return { notes, noteReplies, problems, problemFlags, overrides };
+}
 
-  return { notes, noteReplies, problems, problemFlags, overrides, customQuestions };
+async function getCachedCustomQuestions(db, version) {
+  const safeVersion = Number(version) || 0;
+  if (safeVersion > 0 && customQuestionsCache.version === safeVersion && customQuestionsCache.items) {
+    return customQuestionsCache.items;
+  }
+  const epochBefore = communityInvalidationEpoch;
+  const res = await db.prepare(APPROVED_CUSTOM_SQL).all().catch(() => null);
+  if (!res) return [];
+  const items = (res.results || []).map(customFromRow);
+  if (safeVersion > 0 && epochBefore === communityInvalidationEpoch) {
+    customQuestionsCache = { version: safeVersion, items };
+  }
+  return items;
+}
+
+// Only what changed between `since` and `current`; null means "send everything".
+// An entry that is null was deleted.
+async function buildCommunityDelta(db, since, current) {
+  if (!(since > 0) || current <= since || current - since > DELTA_MAX_CHANGES) return null;
+  const log = await db
+    .prepare(
+      `SELECT version, kind, q_id, owner_user_id FROM community_changes
+       WHERE version > ? AND version <= ? LIMIT ${DELTA_MAX_CHANGES + 1}`
+    )
+    .bind(since, current)
+    .all()
+    .catch(() => null);
+  const rows = log?.results || [];
+  if (rows.length === 0 || rows.length > DELTA_MAX_CHANGES) return null;
+  if (rows.some((r) => r.kind === "full")) return null;
+  // Every version in the range must be logged (old Worker, pruning, failed write).
+  if (new Set(rows.map((r) => Number(r.version))).size !== current - since) return null;
+
+  const pairs = (kind) => [
+    ...new Map(
+      rows.filter((r) => r.kind === kind).map((r) => [JSON.stringify([r.q_id, r.owner_user_id]), [r.q_id, r.owner_user_id]])
+    ).values(),
+  ];
+  const notePairs = pairs("note");
+  const problemPairs = pairs("problem");
+  const overrideIds = [...new Set(rows.filter((r) => r.kind === "override").map((r) => r.q_id))];
+  const byPair = (table, columns, ownerColumn, list, order = "") =>
+    list.length === 0
+      ? Promise.resolve([])
+      : db
+          .prepare(
+            `SELECT ${columns} FROM ${table}
+             WHERE (q_id, ${ownerColumn}) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))${order}`
+          )
+          .bind(JSON.stringify(list))
+          .all()
+          .then((res) => res.results || []);
+
+  const [noteRows, replyRows, problemRows, flagRows, overrideRows] = await Promise.all([
+    byPair("community_notes", NOTE_COLUMNS, "user_id", notePairs),
+    byPair("note_replies", REPLY_COLUMNS, "note_user_id", notePairs, " ORDER BY created_at ASC"),
+    byPair("community_problems", PROBLEM_COLUMNS, "user_id", problemPairs),
+    byPair("problem_flags", FLAG_COLUMNS, "problem_user_id", problemPairs),
+    overrideIds.length === 0
+      ? Promise.resolve([])
+      : db
+          .prepare(`SELECT ${OVERRIDE_COLUMNS} FROM question_overrides WHERE q_id IN (SELECT value FROM json_each(?))`)
+          .bind(JSON.stringify(overrideIds))
+          .all()
+          .then((res) => res.results || []),
+  ]);
+
+  const delta = { since, notes: {}, noteReplies: {}, problems: {}, problemFlags: {}, overrides: {} };
+  const put = (target, qId, owner, value) => {
+    (target[qId] || (target[qId] = {}))[owner] = value;
+  };
+  for (const [qId, owner] of notePairs) {
+    const note = noteRows.find((r) => r.q_id === qId && r.user_id === owner);
+    put(delta.notes, qId, owner, note ? noteFromRow(note) : null);
+    const thread = note ? replyRows.filter((r) => r.q_id === qId && r.note_user_id === owner).map(replyFromRow) : [];
+    put(delta.noteReplies, qId, owner, thread.length ? thread : null);
+  }
+  for (const [qId, owner] of problemPairs) {
+    const problem = problemRows.find((r) => r.q_id === qId && r.user_id === owner);
+    put(delta.problems, qId, owner, problem ? problemFromRow(problem) : null);
+    const flags = {};
+    if (problem) {
+      for (const r of flagRows) {
+        if (r.q_id === qId && r.problem_user_id === owner) flags[r.flagger_user_id] = flagFromRow(r);
+      }
+    }
+    put(delta.problemFlags, qId, owner, Object.keys(flags).length ? flags : null);
+  }
+  for (const qId of overrideIds) {
+    const row = overrideRows.find((r) => r.q_id === qId);
+    delta.overrides[qId] = row ? formatOverrideRow(row) : null;
+  }
+  return delta;
 }
 
 async function getCachedCommunityData(db, version) {
@@ -1836,7 +2013,8 @@ async function getCachedCommunityData(db, version) {
   return data;
 }
 
-async function handleBootstrap(env) {
+async function handleBootstrap(env, request = null) {
+  const wantsSlim = request ? new URL(request.url).searchParams.get("cq") === "1" : false;
   const now = Date.now();
   const [syncMeta, takenNames, onlineUsers, customIdentities, r2Status] = await Promise.all([
     getCachedSyncMetaState(env.DB, now),
@@ -1846,12 +2024,18 @@ async function handleBootstrap(env) {
     getCachedR2QuotaStatus(env.DB, now),
   ]);
   const communityVersion = syncMeta.communityVersion;
-  const communityData = await getCachedCommunityData(env.DB, communityVersion);
+  const customQuestionsVersion = syncMeta.customQuestionsVersion;
+  const slim = wantsSlim && customQuestionsVersion > 0;
+  const [communityData, customQuestions] = await Promise.all([
+    getCachedCommunityData(env.DB, communityVersion),
+    slim ? Promise.resolve(null) : getCachedCustomQuestions(env.DB, customQuestionsVersion),
+  ]);
 
   return jsonResponse({
     ok: true,
     communityVersion,
     ...communityData,
+    ...(slim ? { customQuestionsVersion } : { customQuestions }),
     noteImagesBaseUrl: getNoteImagesBaseUrl(env),
     r2QuotaBlocked: Boolean(r2Status?.blocked),
     r2QuotaReason: r2Status?.blockedReason || "",
@@ -1863,13 +2047,78 @@ async function handleBootstrap(env) {
   });
 }
 
+function formatPollIdentity(identity) {
+  return {
+    userId: identity.user_id,
+    name: identity.name,
+    emoji: identity.emoji,
+    category: identity.category,
+    adminRenamedAt: Number(identity.admin_renamed_at) || 0,
+    role: normalizeUserRole(identity.role),
+    hasSyncCode: Boolean(identity.sync_code_hash),
+  };
+}
+
+// The shared part of /api/poll and of a progress save that carries `sync`.
+// announcementId null means the client did not say which one it shows.
+async function buildSyncPayload(env, syncMeta, client, now) {
+  const serverCommunityVersion = syncMeta.communityVersion;
+  const communityChanged = serverCommunityVersion !== client.communityVersion;
+  const activeAnn = syncMeta.announcement;
+  const activeAnnId = activeAnn ? activeAnn.id : "";
+  const announcementChanged = client.announcementId === null || activeAnnId !== client.announcementId;
+  const slim = client.slimCustom && syncMeta.customQuestionsVersion > 0;
+
+  const payload = {
+    ok: true,
+    serverTime: now,
+    communityVersion: serverCommunityVersion,
+    communityChanged,
+    announcementId: activeAnnId,
+    announcementChanged,
+    onlineUsers: await getCachedOnlineUsersList(env.DB, now),
+  };
+  if (slim) payload.customQuestionsVersion = syncMeta.customQuestionsVersion;
+  if (announcementChanged) payload.announcement = activeAnn;
+  if (!communityChanged) return payload;
+
+  const delta = client.delta && slim
+    ? await buildCommunityDelta(env.DB, client.communityVersion, serverCommunityVersion)
+    : null;
+  if (delta) {
+    payload.communityDelta = delta;
+    return payload;
+  }
+  const [data, customQuestions] = await Promise.all([
+    getCachedCommunityData(env.DB, serverCommunityVersion),
+    slim ? Promise.resolve(null) : getCachedCustomQuestions(env.DB, syncMeta.customQuestionsVersion),
+  ]);
+  Object.assign(payload, data);
+  if (!slim) payload.customQuestions = customQuestions;
+  return payload;
+}
+
+function parseClientVersion(raw) {
+  return Math.max(0, Number.parseInt(String(raw ?? "0"), 10) || 0);
+}
+
 async function handlePoll(request, env) {
   const url = new URL(request.url);
-  const clientCommunityVersion = Math.max(0, Number.parseInt(url.searchParams.get("communityVersion") || "0", 10) || 0);
-  const clientProgressVersion = Math.max(0, Number.parseInt(url.searchParams.get("progressVersion") || "0", 10) || 0);
-  const hasAnnouncementIdParam = url.searchParams.has("announcementId");
-  const clientAnnouncementId = String(url.searchParams.get("announcementId") || "").trim();
-  const touchPresence = url.searchParams.get("touchPresence") !== "0";
+  // New clients send these as headers so the URL, and with it the browser's
+  // CORS preflight cache entry, stays the same. Older clients use the query.
+  const param = (header, query) => {
+    const value = request.headers.get(header);
+    return value !== null ? value : url.searchParams.get(query);
+  };
+  const clientProgressVersion = parseClientVersion(param("X-Progress-Version", "progressVersion"));
+  const rawAnnouncementId = param("X-Announcement-Id", "announcementId");
+  const client = {
+    communityVersion: parseClientVersion(param("X-Community-Version", "communityVersion")),
+    announcementId: rawAnnouncementId === null ? null : String(rawAnnouncementId).trim(),
+    slimCustom: param("X-Custom-Questions", "cq") === "1",
+    delta: param("X-Delta", "delta") === "1",
+  };
+  const touchPresence = param("X-Touch-Presence", "touchPresence") !== "0";
 
   const userId = String(request.headers.get("X-User-Id") || "").trim();
   const clientSecret = String(request.headers.get("X-Client-Secret") || "");
@@ -1883,15 +2132,8 @@ async function handlePoll(request, env) {
     hasAdminAuthHeader ? verifyAdminToken(request, env, { touchPresence }) : Promise.resolve(null),
   ]);
 
-  const serverCommunityVersion = syncMeta.communityVersion;
-  const communityChanged = serverCommunityVersion !== clientCommunityVersion;
-  const activeAnn = syncMeta.announcement;
-  const activeAnnId = activeAnn ? activeAnn.id : "";
-  const announcementChanged = !hasAnnouncementIdParam || activeAnnId !== clientAnnouncementId;
-
-  const [onlineUsers, communityData, progressRow] = await Promise.all([
-    getCachedOnlineUsersList(env.DB, now),
-    communityChanged ? getCachedCommunityData(env.DB, serverCommunityVersion) : Promise.resolve(null),
+  const [payload, progressRow] = await Promise.all([
+    buildSyncPayload(env, syncMeta, client, now),
     auth && auth.ok
       ? env.DB
           .prepare(
@@ -1907,34 +2149,12 @@ async function handlePoll(request, env) {
       : Promise.resolve(null),
   ]);
 
-  const payload = {
-    ok: true,
-    serverTime: now,
-    communityVersion: serverCommunityVersion,
-    communityChanged,
-    announcementId: activeAnnId,
-    announcementChanged,
-    onlineUsers,
-  };
-  if (announcementChanged) {
-    payload.announcement = activeAnn;
-  }
-
   if (hasAdminAuthHeader && adminAuth) {
     payload.adminSessionValid = Boolean(adminAuth.valid);
     if (adminAuth.valid) {
       payload.adminSessionId = adminAuth.sessionId || null;
       payload.adminExpiresAt = adminAuth.expiresAt || 0;
     }
-  }
-
-  if (communityChanged && communityData) {
-    payload.notes = communityData.notes;
-    payload.noteReplies = communityData.noteReplies;
-    payload.problems = communityData.problems;
-    payload.problemFlags = communityData.problemFlags;
-    payload.overrides = communityData.overrides;
-    payload.customQuestions = communityData.customQuestions || [];
   }
 
   if (hasAuthHeaders && auth) {
@@ -1958,15 +2178,7 @@ async function handlePoll(request, env) {
       }
     } else {
       if (auth.identity) {
-        payload.identity = {
-          userId: auth.identity.user_id,
-          name: auth.identity.name,
-          emoji: auth.identity.emoji,
-          category: auth.identity.category,
-          adminRenamedAt: Number(auth.identity.admin_renamed_at) || 0,
-          role: normalizeUserRole(auth.identity.role),
-          hasSyncCode: Boolean(auth.identity.sync_code_hash),
-        };
+        payload.identity = formatPollIdentity(auth.identity);
       }
       if (!progressRow) {
         payload.progressStatus = 200;
@@ -1990,6 +2202,59 @@ async function handlePoll(request, env) {
   }
 
   return jsonResponse(payload);
+}
+
+// Public, header-free and versioned in the URL so the browser can cache it.
+async function handlePublicCustomQuestions(request, env) {
+  const url = new URL(request.url);
+  const wanted = parseClientVersion(url.searchParams.get("v"));
+  const since = parseClientVersion(url.searchParams.get("since"));
+  const readVersion = env.DB.prepare("SELECT custom_questions_version FROM sync_meta WHERE id = 1");
+  const reply = (version, body) => {
+    const res = jsonResponse({ ok: true, version, ...body });
+    res.headers.set("Cache-Control", wanted > 0 && wanted === version ? "public, max-age=31536000, immutable" : "no-store");
+    return res;
+  };
+
+  // Version and questions are read in one batch (a transaction), so old
+  // content can never be stored under a newer version.
+  if (since > 0) {
+    try {
+      const [meta, log, changed] = await env.DB.batch([
+        readVersion,
+        env.DB
+          .prepare(
+            `SELECT custom_version, kind, q_id FROM community_changes
+             WHERE custom_version > ? ORDER BY custom_version LIMIT ${DELTA_MAX_CHANGES + 1}`
+          )
+          .bind(since),
+        env.DB
+          .prepare(
+            `SELECT ${CUSTOM_PUBLIC_COLUMNS} FROM custom_questions
+             WHERE status = 'approved'
+               AND q_id IN (SELECT q_id FROM community_changes WHERE custom_version > ? AND kind = 'custom')`
+          )
+          .bind(since),
+      ]);
+      const version = Number(meta.results?.[0]?.custom_questions_version) || 0;
+      const rows = log.results || [];
+      const continuous =
+        version > since &&
+        rows.length <= DELTA_MAX_CHANGES &&
+        !rows.some((r) => r.kind === "full") &&
+        new Set(rows.map((r) => Number(r.custom_version))).size === version - since;
+      if (continuous) {
+        const items = (changed.results || []).map(customFromRow);
+        const kept = new Set(items.map((q) => q.id));
+        const removed = [...new Set(rows.map((r) => r.q_id))].filter((id) => !kept.has(id));
+        return reply(version, { since, items, removed });
+      }
+    } catch {
+      /* no change log yet: fall through to the full list */
+    }
+  }
+  const [meta, all] = await env.DB.batch([readVersion, env.DB.prepare(APPROVED_CUSTOM_SQL)]);
+  return reply(Number(meta.results?.[0]?.custom_questions_version) || 0, { items: (all.results || []).map(customFromRow) });
 }
 
 async function handleOnlineUsers(env) {
@@ -2434,7 +2699,7 @@ async function handleIdentityChangeName(request, env) {
       (batchRes[4]?.meta?.changes ?? 0);
 
     if (communityChanges > 0) {
-      await bumpCommunityVersion(env.DB, now);
+      await bumpCommunityVersion(env.DB, null, now);
     }
 
     const progRow = await env.DB
@@ -2700,7 +2965,7 @@ async function handlePutNote(request, env, qId) {
       await deleteNoteImagesByIds(env, existingImages.map((img) => img.id), request.url);
     }
     if ((delRes?.meta?.changes ?? 0) > 0 || (delRepliesRes?.meta?.changes ?? 0) > 0) {
-      await bumpCommunityVersion(env.DB, now);
+      await bumpCommunityVersion(env.DB, noteChange(qId, userId), now);
       await syncDeletionToUserProgress(env.DB, userId, qId, "note", now);
       if ((delRes?.meta?.changes ?? 0) > 0 && wasCounted) {
         adjustLeaderboardNotesInCache(userId, -1, null, now);
@@ -2782,7 +3047,7 @@ async function handlePutNote(request, env, qId) {
     await deleteNoteImagesByIds(env, removedIds, request.url);
   }
 
-  await bumpCommunityVersion(env.DB, updatedAt);
+  await bumpCommunityVersion(env.DB, noteChange(qId, userId), updatedAt);
   const willCount = Boolean(trimmed || finalImages.length > 0);
   const noteDelta = (willCount ? 1 : 0) - (wasCounted ? 1 : 0);
   if (noteDelta !== 0) {
@@ -2827,7 +3092,7 @@ async function handleDeleteNote(request, env, qId) {
     if (existingImages.length > 0) {
       await deleteNoteImagesByIds(env, existingImages.map((img) => img.id), request.url);
     }
-    await bumpCommunityVersion(env.DB, now);
+    await bumpCommunityVersion(env.DB, noteChange(qId, userId), now);
     await syncDeletionToUserProgress(env.DB, userId, qId, "note", now);
     if (wasCounted) {
       adjustLeaderboardNotesInCache(userId, -1, null, now);
@@ -2932,7 +3197,7 @@ async function handleCreateNoteReply(request, env, qId, noteUserId) {
     )
     .bind(replyId, qId, noteUserId, parentReplyId, replyToAuthor, userId, finalAuthor, emoji, category, text, now, now)
     .run();
-  await bumpCommunityVersion(env.DB, now);
+  await bumpCommunityVersion(env.DB, noteChange(qId, noteUserId), now);
 
   return jsonResponse({
     ok: true,
@@ -2984,7 +3249,7 @@ async function handlePutNoteReply(request, env, replyId) {
     )
     .bind(finalAuthor, emoji, category, text, now, replyId)
     .run();
-  await bumpCommunityVersion(env.DB, now);
+  await bumpCommunityVersion(env.DB, noteChange(existing.q_id, existing.note_user_id), now);
 
   return jsonResponse({
     ok: true,
@@ -3025,7 +3290,7 @@ async function handleDeleteNoteReply(request, env, replyId) {
   for (let idx = 0; idx < stmts.length; idx += 50) {
     await env.DB.batch(stmts.slice(idx, idx + 50));
   }
-  await bumpCommunityVersion(env.DB, Date.now());
+  await bumpCommunityVersion(env.DB, noteChange(existing.q_id, existing.note_user_id));
   return jsonResponse({ ok: true, deletedIds: idsToDelete });
 }
 
@@ -3078,7 +3343,7 @@ async function handlePutProblemFlag(request, env, qId, problemUserId) {
     )
     .bind(qId, problemUserId, userId, author || "אנונימי", emoji, category, createdAt)
     .run();
-  await bumpCommunityVersion(env.DB, createdAt);
+  await bumpCommunityVersion(env.DB, problemChange(qId, problemUserId), createdAt);
 
   return jsonResponse({
     ok: true,
@@ -3103,7 +3368,7 @@ async function handleDeleteProblemFlag(request, env, qId, problemUserId) {
     .run();
   const deleted = (delRes?.meta?.changes ?? 0) > 0;
   if (deleted) {
-    await bumpCommunityVersion(env.DB, now);
+    await bumpCommunityVersion(env.DB, problemChange(qId, problemUserId), now);
   }
 
   return jsonResponse({ ok: true, deleted });
@@ -3159,7 +3424,7 @@ async function handlePutProblem(request, env, qId) {
     )
     .bind(qId, userId, type, text, author || "אנונימי", emoji, category, updatedAt)
     .run();
-  await bumpCommunityVersion(env.DB, updatedAt);
+  await bumpCommunityVersion(env.DB, problemChange(qId, userId), updatedAt);
 
   return jsonResponse({
     ok: true,
@@ -3188,7 +3453,7 @@ async function handleDeleteProblem(request, env, qId) {
       env.DB.prepare("DELETE FROM community_problems WHERE q_id = ? AND user_id = ?").bind(qId, userId),
       env.DB.prepare("DELETE FROM problem_flags WHERE q_id = ? AND problem_user_id = ?").bind(qId, userId),
     ]);
-    await bumpCommunityVersion(env.DB, now);
+    await bumpCommunityVersion(env.DB, problemChange(qId, userId), now);
     await syncDeletionToUserProgress(env.DB, userId, qId, "problem", now);
   }
 
@@ -3284,10 +3549,43 @@ async function handlePutProgress(request, env) {
     return authFailureResponse(auth);
   }
 
-  return persistProgress(env.DB, userId, auth.identity, incomingProgress, replace);
+  // Computed first and attached to whatever the save returns, so points are
+  // recorded even when the progress itself did not change.
+  let extra = null;
+  if (body.sync && typeof body.sync === "object") {
+    extra = await buildProgressSync(env, userId, auth.identity, body.sync).catch(() => null);
+  }
+  return persistProgress(env.DB, userId, auth.identity, incomingProgress, replace, extra);
 }
 
-async function persistProgress(db, userId, identity, incomingProgress, replace) {
+// What a separate poll and points report would have returned.
+async function buildProgressSync(env, userId, identity, sync) {
+  let points = null;
+  if (sync.points && typeof sync.points === "object" && identity) {
+    // A points failure must never fail the progress save.
+    points = await saveCatPoints(env.DB, userId, sync.points).catch(() => ({ ok: false }));
+  }
+  let payload = null;
+  if (!sync.light) {
+    const now = Date.now();
+    payload = await buildSyncPayload(
+      env,
+      await getCachedSyncMetaState(env.DB, now),
+      {
+        communityVersion: parseClientVersion(sync.communityVersion),
+        announcementId: typeof sync.announcementId === "string" ? sync.announcementId.trim() : null,
+        slimCustom: sync.cq === 1,
+        delta: sync.delta === 1,
+      },
+      now
+    ).catch(() => null);
+    if (payload && identity) payload.identity = formatPollIdentity(identity);
+  }
+  return { ...(payload || {}), ...(points ? { points } : {}) };
+}
+
+async function persistProgress(db, userId, identity, incomingProgress, replace, extra = null) {
+  const sync = extra ? { sync: extra } : {};
   for (let attempt = 0; attempt < 4; attempt++) {
     const existingRow = await db
       .prepare("SELECT progress_json, version, updated_at FROM user_progress WHERE user_id = ?")
@@ -3317,6 +3615,7 @@ async function persistProgress(db, userId, identity, incomingProgress, replace) 
         updatedAt: Number(existingRow.updated_at) || Date.now(),
         version: Number(existingRow.version) || 1,
         unchanged: true,
+        ...sync,
       });
     }
 
@@ -3342,6 +3641,7 @@ async function persistProgress(db, userId, identity, incomingProgress, replace) 
       progress: merged,
       updatedAt: now,
       version: nextVersion,
+      ...sync,
     });
   }
   return errorResponse("Progress changed during save. Retry the request.", 503);
@@ -3768,7 +4068,7 @@ async function handleSyncLink(request, env) {
           for (let idx = 0; idx < stmts.length; idx += CHUNK_SIZE) {
             await env.DB.batch(stmts.slice(idx, idx + CHUNK_SIZE));
           }
-          await bumpCommunityVersion(env.DB, now);
+          await bumpCommunityVersion(env.DB, null, now);
           invalidateLeaderboardCache();
         }
       }
@@ -4264,7 +4564,7 @@ async function handleAdminRenameUser(request, env, userId) {
     (batchRes[4]?.meta?.changes ?? 0);
 
   if (communityChanges > 0) {
-    await bumpCommunityVersion(env.DB, now);
+    await bumpCommunityVersion(env.DB, null, now);
   }
 
   const progRow = await env.DB
@@ -4372,7 +4672,7 @@ async function handleAdminBlockUser(request, env, userId) {
     await env.DB.batch(catAccountRemovalStatements(env.DB, userId));
     const contentChanged = res.slice(existing ? 3 : 1).some((r) => (r?.meta?.changes ?? 0) > 0);
     if (contentChanged) {
-      await bumpCommunityVersion(env.DB, now);
+      await bumpCommunityVersion(env.DB, null, now);
     }
   }
   invalidateLeaderboardCache();
@@ -4766,7 +5066,7 @@ async function handleAdminPutOverride(request, env, qId, actorAuth = null) {
       actor.role
     )
     .run();
-  await bumpCommunityVersion(env.DB, updatedAt);
+  await bumpCommunityVersion(env.DB, overrideChange(qId), updatedAt);
 
   const savedRow = await env.DB
     .prepare(
@@ -4829,7 +5129,7 @@ async function handleAdminPutDrHatulNote(request, env, qId) {
     )
     .run();
 
-  const communityVersion = await bumpCommunityVersion(env.DB, updatedAt);
+  await bumpCommunityVersion(env.DB, noteChange(safeQId, DR_HATUL_NOTE_USER_ID), updatedAt);
   if (!wasCounted) {
     adjustLeaderboardNotesInCache(
       DR_HATUL_NOTE_USER_ID,
@@ -4847,7 +5147,6 @@ async function handleAdminPutDrHatulNote(request, env, qId) {
     ok: true,
     qId: safeQId,
     userId: DR_HATUL_NOTE_USER_ID,
-    communityVersion,
     note: {
       author: DR_HATUL_NOTE_AUTHOR,
       emoji: DR_HATUL_NOTE_EMOJI,
@@ -4960,7 +5259,7 @@ async function handleAdminImportLegacy(request, env) {
     await env.DB.batch(statements.slice(i, i + CHUNK_SIZE));
   }
   if (notesImported > 0 || problemsImported > 0) {
-    await bumpCommunityVersion(env.DB, now);
+    await bumpCommunityVersion(env.DB, null, now);
     invalidateLeaderboardCache();
   } else if (seenUsers.size > 0) {
     invalidateLeaderboardCache();
@@ -5422,9 +5721,9 @@ async function handleSubmitCustomQuestions(request, env) {
     }
   }
 
-  let communityVersion = null;
+  let customQuestionsVersion = null;
   if (autoApprove) {
-    communityVersion = await bumpCommunityVersion(env.DB, now);
+    customQuestionsVersion = await bumpCustomQuestionsVersion(env.DB, createdItems.map((item) => item.id), now);
   }
 
   return jsonResponse({
@@ -5432,7 +5731,7 @@ async function handleSubmitCustomQuestions(request, env) {
     count: createdItems.length,
     autoApproved: autoApprove,
     status,
-    communityVersion,
+    customQuestionsVersion,
     items: createdItems,
   });
 }
@@ -5595,15 +5894,15 @@ async function handleAdminUpdateCustomQuestion(request, env, qId, actorAuth) {
     await env.DB.batch(imgStmts).catch(() => {});
   }
 
-  let communityVersion = null;
+  let customQuestionsVersion = null;
   if (existing.status === "approved" || nextStatus === "approved") {
-    communityVersion = await bumpCommunityVersion(env.DB, now);
+    customQuestionsVersion = await bumpCustomQuestionsVersion(env.DB, [qId], now);
   }
 
   const updated = await env.DB.prepare("SELECT * FROM custom_questions WHERE q_id = ?").bind(qId).first();
   return jsonResponse({
     ok: true,
-    communityVersion,
+    customQuestionsVersion,
     item: formatCustomQuestionRow(updated),
   });
 }
@@ -5651,8 +5950,8 @@ async function handleAdminBulkCustomQuestions(request, env, actorAuth) {
     await env.DB.batch(stmts.slice(idx, idx + 30));
   }
 
-  const communityVersion = await bumpCommunityVersion(env.DB, now);
-  return jsonResponse({ ok: true, action, count: qIds.length, communityVersion });
+  const customQuestionsVersion = await bumpCustomQuestionsVersion(env.DB, qIds, now);
+  return jsonResponse({ ok: true, action, count: qIds.length, customQuestionsVersion });
 }
 
 async function handleAdminDeleteCustomQuestion(env, qId) {
@@ -5664,11 +5963,11 @@ async function handleAdminDeleteCustomQuestion(env, qId) {
     return errorResponse("השאלה לא נמצאה", 404);
   }
   await env.DB.prepare("DELETE FROM custom_questions WHERE q_id = ?").bind(qId).run();
-  let communityVersion = null;
+  let customQuestionsVersion = null;
   if (existing.status === "approved") {
-    communityVersion = await bumpCommunityVersion(env.DB, Date.now());
+    customQuestionsVersion = await bumpCustomQuestionsVersion(env.DB, [qId]);
   }
-  return jsonResponse({ ok: true, deletedId: qId, communityVersion });
+  return jsonResponse({ ok: true, deletedId: qId, customQuestionsVersion });
 }
 
 function getUtcDayKey(ts = Date.now()) {
@@ -5710,8 +6009,15 @@ function wrapTrackedStatement(rawStmt) {
     bind(...args) {
       return wrapTrackedStatement(rawStmt.bind(...args));
     },
-    first(...args) {
-      return rawStmt.first(...args);
+    // D1's first() hides the row counts, so go through all() to meter it.
+    async first(column) {
+      const res = await wrapResult(rawStmt.all());
+      const row = res?.results?.[0] ?? null;
+      if (column === undefined || row === null) return row;
+      if (!Object.prototype.hasOwnProperty.call(row, column)) {
+        throw new Error(`D1_COLUMN_NOTFOUND: ${column}`);
+      }
+      return row[column];
     },
     all(...args) {
       return wrapResult(rawStmt.all(...args));
@@ -5753,7 +6059,7 @@ function wrapTrackedDb(rawDb) {
   };
 }
 
-function recordTelemetry(path, status) {
+function recordTelemetry(path, status, { preflight = false } = {}) {
   const now = Date.now();
   const day = getUtcDayKey(now);
   if (telemetryState.dayUtc && telemetryState.dayUtc !== day) {
@@ -5766,7 +6072,7 @@ function recordTelemetry(path, status) {
   if (status >= 400 && status < 500) telemetryState.errors4xx += 1;
   else if (status >= 500) telemetryState.errors5xx += 1;
 
-  const bucket = classifyEndpointBucket(path);
+  const bucket = preflight ? "preflight" : classifyEndpointBucket(path);
   telemetryState.endpoints[bucket] = (telemetryState.endpoints[bucket] || 0) + 1;
 }
 
@@ -6018,6 +6324,8 @@ async function fetchCloudflareOfficialAnalytics(env, forceRefresh = false) {
       workerRequestsToday: workerSum.requests || 0,
       workerErrorsToday: workerSum.errors || 0,
       workerSubrequestsToday: workerSum.subrequests || 0,
+      cpuTimeP50: workerGroups.reduce((mx, g) => Math.max(mx, Number(g?.quantiles?.cpuTimeP50) || 0), 0),
+      cpuTimeP99: workerGroups.reduce((mx, g) => Math.max(mx, Number(g?.quantiles?.cpuTimeP99) || 0), 0),
       d1ReadQueriesToday: d1Sum.readQueries || 0,
       d1WriteQueriesToday: d1Sum.writeQueries || 0,
       d1RowsReadToday: d1Sum.rowsRead || 0,
@@ -6582,13 +6890,19 @@ async function handlePutMyCatPoints(request, env) {
   if (!body) return errorResponse("Invalid JSON", 400);
   const auth = await authenticateCatRequest(request, env);
   if (!auth.ok) return authFailureResponse(auth);
-  const points = validateCatPoints(body.points);
-  const lifetime = validateCatPoints(body.lifetime);
-  const applied = Number.isInteger(body.applied) && Math.abs(body.applied) <= CAT_MAX_POINTS ? body.applied : null;
-  if (points === null || lifetime === null || applied === null) return errorResponse("Invalid points", 400);
+  const saved = await saveCatPoints(env.DB, auth.userId, body);
+  if (!saved.ok) return errorResponse("Invalid points", 400);
+  return jsonResponse(saved);
+}
+
+async function saveCatPoints(db, userId, report) {
+  const points = validateCatPoints(report.points);
+  const lifetime = validateCatPoints(report.lifetime);
+  const applied = Number.isInteger(report.applied) && Math.abs(report.applied) <= CAT_MAX_POINTS ? report.applied : null;
+  if (points === null || lifetime === null || applied === null) return { ok: false };
 
   // Unchanged values are not written again.
-  await env.DB
+  await db
     .prepare(
       `INSERT INTO cat_points (user_id, points, lifetime, adjust_total, applied_total, updated_at)
        VALUES (?, ?, ?, 0, ?, ?)
@@ -6598,13 +6912,13 @@ async function handlePutMyCatPoints(request, env) {
        WHERE cat_points.points != excluded.points OR cat_points.lifetime != excluded.lifetime
          OR cat_points.applied_total != excluded.applied_total`
     )
-    .bind(auth.userId, points, lifetime, applied, Date.now())
+    .bind(userId, points, lifetime, applied, Date.now())
     .run();
-  const row = await env.DB
+  const row = await db
     .prepare("SELECT adjust_total FROM cat_points WHERE user_id = ?")
-    .bind(auth.userId)
+    .bind(userId)
     .first();
-  return jsonResponse({ ok: true, adjustTotal: Number(row?.adjust_total) || 0 });
+  return { ok: true, adjustTotal: Number(row?.adjust_total) || 0 };
 }
 
 async function handleAdminSetCatPoints(request, env, userId) {
@@ -6784,6 +7098,8 @@ async function handleLikeCat(request, env, catId) {
 export default {
   async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") {
+      recordTelemetry("", 204, { preflight: true });
+      ctx?.waitUntil?.(flushTelemetry(env.DB, false));
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
@@ -6817,7 +7133,7 @@ export default {
       }
 
       if (method === "GET" && path === "/api/bootstrap") {
-        return finalize(await handleBootstrap(trackedEnv));
+        return finalize(await handleBootstrap(trackedEnv, request));
       }
 
       if (method === "GET" && path === "/api/poll") {
@@ -6916,6 +7232,10 @@ export default {
         if (method === "DELETE") return finalize(await handleDeleteProblemFlag(request, trackedEnv, qId, problemUserId));
       }
 
+      if (method === "GET" && path === "/api/custom-questions/public") {
+        return finalize(await handlePublicCustomQuestions(request, trackedEnv));
+      }
+
       if (method === "POST" && path === "/api/custom-questions/submit") {
         return finalize(await handleSubmitCustomQuestions(request, trackedEnv));
       }
@@ -6988,7 +7308,7 @@ export default {
         }
         const delRes = await trackedEnv.DB.prepare("DELETE FROM question_overrides WHERE q_id = ?").bind(qId).run();
         if ((delRes?.meta?.changes ?? 1) > 0) {
-          await bumpCommunityVersion(trackedEnv.DB);
+          await bumpCommunityVersion(trackedEnv.DB, overrideChange(qId));
         }
         return finalize(jsonResponse({ ok: true, reset: qId }));
       }
@@ -7016,7 +7336,7 @@ export default {
           await deleteNoteImagesByIds(trackedEnv, existingAdminImages.map((img) => img.id), request.url);
         }
         if ((delRes?.meta?.changes ?? 0) > 0 || (delRepliesRes?.meta?.changes ?? 0) > 0) {
-          await bumpCommunityVersion(trackedEnv.DB, now);
+          await bumpCommunityVersion(trackedEnv.DB, noteChange(qId, userId), now);
           await syncDeletionToUserProgress(trackedEnv.DB, userId, qId, "note", now);
           if ((delRes?.meta?.changes ?? 0) > 0 && wasCounted) {
             adjustLeaderboardNotesInCache(userId, -1, null, now);
@@ -7045,7 +7365,7 @@ export default {
           for (let idx = 0; idx < stmts.length; idx += 50) {
             await trackedEnv.DB.batch(stmts.slice(idx, idx + 50));
           }
-          await bumpCommunityVersion(trackedEnv.DB, Date.now());
+          await bumpCommunityVersion(trackedEnv.DB, noteChange(existing.q_id, existing.note_user_id));
         }
         return finalize(jsonResponse({ ok: true, replyId, deletedIds }));
       }
@@ -7064,7 +7384,7 @@ export default {
           trackedEnv.DB.prepare("DELETE FROM problem_flags WHERE q_id = ? AND problem_user_id = ?").bind(qId, userId),
         ]);
         if ((delRes?.meta?.changes ?? 0) > 0 || (delFlagsRes?.meta?.changes ?? 0) > 0) {
-          await bumpCommunityVersion(trackedEnv.DB, now);
+          await bumpCommunityVersion(trackedEnv.DB, problemChange(qId, userId), now);
           await syncDeletionToUserProgress(trackedEnv.DB, userId, qId, "problem", now);
         }
         return finalize(jsonResponse({ ok: true, qId, userId }));
@@ -7084,7 +7404,7 @@ export default {
           .bind(qId, problemUserId)
           .run();
         if ((delRes?.meta?.changes ?? 0) > 0) {
-          await bumpCommunityVersion(trackedEnv.DB, now);
+          await bumpCommunityVersion(trackedEnv.DB, problemChange(qId, problemUserId), now);
         }
         return finalize(jsonResponse({ ok: true, qId, problemUserId }));
       }
@@ -7241,6 +7561,9 @@ export default {
 
 export {
   adjustLeaderboardNotesInCache,
+  buildCommunityDelta,
+  bumpCommunityVersion,
+  wrapTrackedDb,
   fetchLeaderboardBaseEntries,
   handleLeaderboard,
   invalidateLeaderboardCache,

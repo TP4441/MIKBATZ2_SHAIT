@@ -20,6 +20,8 @@ const ASSETS = [
   "recall-groups.js",
   "topics.js",
   "custom-questions.js",
+  "custom-questions-store.js",
+  "community-delta.js",
   "lazy-loader.js",
   "shared-constants.js",
   "home-dashboard.js",

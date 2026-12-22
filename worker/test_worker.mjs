@@ -50,7 +50,7 @@ async function run() {
     const onlineRes = await req("/api/online");
     assert.equal(onlineRes.status, 200);
     assert.equal(onlineRes.data.ok, true);
-    assert.equal(onlineRes.data.windowMs, 300000);
+    assert.equal(onlineRes.data.windowMs, 900000);
     assert.ok(Array.isArray(onlineRes.data.onlineUsers));
 
     const lbInitRes = await req("/api/leaderboard");

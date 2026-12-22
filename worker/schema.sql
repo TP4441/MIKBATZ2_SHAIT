@@ -207,8 +207,23 @@ CREATE TABLE IF NOT EXISTS sync_meta (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   community_version INTEGER NOT NULL DEFAULT 1,
   updated_at INTEGER NOT NULL DEFAULT 0,
-  announcement_json TEXT NOT NULL DEFAULT ''
+  announcement_json TEXT NOT NULL DEFAULT '',
+  custom_questions_version INTEGER NOT NULL DEFAULT 1
 );
+
+-- Change log behind partial community updates (migration 0018).
+CREATE TABLE IF NOT EXISTS community_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  version INTEGER NOT NULL,
+  custom_version INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL,
+  q_id TEXT NOT NULL DEFAULT '',
+  owner_user_id TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_community_changes_version ON community_changes(version);
+CREATE INDEX IF NOT EXISTS idx_community_changes_custom_version ON community_changes(custom_version);
+CREATE INDEX IF NOT EXISTS idx_community_changes_created_at ON community_changes(created_at);
 
 CREATE TABLE IF NOT EXISTS user_feedback (
   feedback_id TEXT PRIMARY KEY,

@@ -11,7 +11,7 @@
     "test:unit": "node --test tests/*.test.cjs",
     "test:ux": "node scripts/ci-run.cjs node test-ux.cjs && npm run test:api",
     "test:api": "node scripts/ci-run.cjs node test-api-override.cjs",
-    "test:worker:unit": "node scripts/ci-run.cjs node worker/test_sync_unit.mjs && node scripts/ci-run.cjs node worker/test_progress_race.mjs && node scripts/ci-run.cjs node worker/test_hard_sync.mjs && node scripts/ci-run.cjs node worker/test_cat_area.mjs",
+    "test:worker:unit": "node scripts/ci-run.cjs node worker/test_sync_unit.mjs && node scripts/ci-run.cjs node worker/test_progress_race.mjs && node scripts/ci-run.cjs node worker/test_hard_sync.mjs && node scripts/ci-run.cjs node worker/test_cat_area.mjs && node scripts/ci-run.cjs node worker/test_load.mjs",
     "test:worker:integration": "node worker/test_worker.mjs",
     "validate:questions": "node scripts/validate-questions.cjs",
     "check:syntax": "node scripts/check-syntax.cjs && npm run check:versions",

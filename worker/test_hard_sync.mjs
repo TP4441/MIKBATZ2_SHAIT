@@ -18,12 +18,12 @@ ${["checkpointProgress","pendingPrefix","pendingKeys","scheduleCloudProgressPush
 let simState={active:false}, currentMode='practice', CLOUD_POLL_INTERVAL_MS=90000;`,ctx);
 const run=code=>vm.runInContext(code,ctx);
 run("checkpointProgress();scheduleCloudProgressPush()");
-assert.equal(deadline,61000);
+assert.equal(deadline,121000);
 const first=Object.keys(storage)[0];
 now+=45000;run("progress.q=2; checkpointProgress();scheduleCloudProgressPush()");
-assert.equal(deadline,106000);
+assert.equal(deadline,166000);
 now+=45000;run("scheduleCloudProgressPush()");
-assert.equal(deadline,121000);
+assert.equal(deadline,181000);
 storage.removeItem(first);
 assert.equal(JSON.parse(storage[Object.keys(storage)[0]]).q,2);
 run("userIdentity={userId:'b'}");

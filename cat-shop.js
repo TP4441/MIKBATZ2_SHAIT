@@ -516,6 +516,50 @@
 
   // Reports the balance so the site admin can see it, and applies corrections.
   let pointsSyncTimer = null;
+  let reportedPoints = ""; // the last report handed out, to know what is still unsent
+
+  function currentPointsReport(userId) {
+    return {
+      points: state.points,
+      lifetime: state.lifetime,
+      applied: state.adminApplied[userId] || 0,
+    };
+  }
+
+  // For a progress save, which carries the report along.
+  function pointsReport() {
+    const ctx = catApiContext();
+    if (!ctx?.apiBase || !ctx.userId || !ctx.clientSecret) return null;
+    refreshState();
+    const report = currentPointsReport(ctx.userId);
+    reportedPoints = JSON.stringify(report);
+    return report;
+  }
+
+  // The server took the report; apply any admin correction it answered with.
+  function applyPointsAck(adjustTotal) {
+    const ctx = catApiContext();
+    if (!ctx?.userId) return;
+    refreshState();
+    if (JSON.stringify(currentPointsReport(ctx.userId)) === reportedPoints) {
+      clearTimeout(pointsSyncTimer);
+      pointsSyncTimer = null;
+    }
+    applyAdjustment(ctx.userId, adjustTotal);
+  }
+
+  function applyAdjustment(userId, adjustTotal) {
+    refreshState();
+    const delta = applyAdminAdjustment(state, userId, adjustTotal);
+    if (!delta) return;
+    saveState();
+    updateBalanceUI(Math.max(0, delta));
+    if (modalEl && !modalEl.classList.contains("hidden")) renderShop();
+    document.dispatchEvent(new CustomEvent("cat-equipped-changed"));
+    scheduleCatSync();
+    schedulePointsSync(); // confirm the correction was applied
+  }
+
   async function pushCatPoints() {
     clearTimeout(pointsSyncTimer);
     pointsSyncTimer = null;
@@ -531,11 +575,7 @@
           "X-User-Id": ctx.userId,
           "X-Client-Secret": ctx.clientSecret,
         },
-        body: JSON.stringify({
-          points: state.points,
-          lifetime: state.lifetime,
-          applied: state.adminApplied[ctx.userId] || 0,
-        }),
+        body: JSON.stringify(currentPointsReport(ctx.userId)),
         cache: "no-store",
         keepalive: true,
       });
@@ -544,21 +584,17 @@
       /* offline: the next point change reports again */
     }
     if (!data) return false;
-    refreshState();
-    const delta = applyAdminAdjustment(state, ctx.userId, data.adjustTotal);
-    if (!delta) return true;
-    saveState();
-    updateBalanceUI(Math.max(0, delta));
-    if (modalEl && !modalEl.classList.contains("hidden")) renderShop();
-    document.dispatchEvent(new CustomEvent("cat-equipped-changed"));
-    scheduleCatSync();
-    schedulePointsSync(1000); // confirm the correction was applied
+    applyAdjustment(ctx.userId, data.adjustTotal);
     return true;
   }
 
-  function schedulePointsSync(delayMs = 10000) {
+  function schedulePointsSync(delayMs = 60000) {
     clearTimeout(pointsSyncTimer);
-    pointsSyncTimer = setTimeout(() => { void pushCatPoints(); }, delayMs);
+    pointsSyncTimer = setTimeout(() => {
+      // Never a request of its own while a progress save can carry the report.
+      if (catApiContext()?.progressPending?.()) schedulePointsSync();
+      else void pushCatPoints();
+    }, delayMs);
   }
 
   async function pushCatProfile() {
@@ -899,10 +935,12 @@
   if (!state.uploadsChecked[catApiContext()?.userId]) void refreshUploads();
   updateBalanceUI();
   scheduleCatSync(); // re-sync outfit/level, or retry a pending removal
-  schedulePointsSync(3000);
+  schedulePointsSync();
   // Leaving the page: send a report that is still waiting.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && pointsSyncTimer) void pushCatPoints();
+    if (document.visibilityState === "hidden" && pointsSyncTimer && !catApiContext()?.progressPending?.()) {
+      void pushCatPoints();
+    }
   });
   renderSiteCat();
   document.addEventListener("cat-equipped-changed", renderSiteCat);
@@ -916,6 +954,8 @@
 
   window.MikbatzCat = {
     award,
+    pointsReport,
+    applyPointsAck,
     syncHistory,
     openShop,
     closeShop,
