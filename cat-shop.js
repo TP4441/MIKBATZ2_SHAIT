@@ -23,6 +23,9 @@
     item: "item-none", bg: "bg-clinic", fx: "fx-none", color: "color-orange",
   };
   const FREE_COLORS = ["color-black", "color-white"];
+  // When the update that undressed those cats went live. Older cats get the
+  // clothes back; cats born later stay undressed.
+  const UNDRESSED_AT = Date.parse("2026-12-22T12:10:00Z");
   // Free clothes. Until version 2 they were the default outfit.
   const FREE_CLOTHES = {
     shirt: "shirt-tee", pants: "pants-jeans", coat: "coat-white", shoes: "shoes-sneakers",
@@ -70,6 +73,7 @@
       lifetime: 0,
       owned: [...DEFAULT_OWNED],
       equipped: { ...DEFAULT_EQUIPPED },
+      outfitRestored: false,
       rewarded: { day: todayKey(), answers: {}, notes: 0, uploads: 0 },
       log: [],
       credited: { answers: {}, notes: {}, uploads: {}, unknownUploads: 0 },
@@ -94,8 +98,6 @@
       for (const slot of Object.keys(DEFAULT_EQUIPPED)) {
         const id = raw.equipped[slot];
         if (typeof id !== "string" || !state.owned.includes(id)) continue;
-        // Version 1 dressed every cat in these; nobody chose them.
-        if (!(raw.version >= 2) && FREE_CLOTHES[slot] === id) continue;
         state.equipped[slot] = id;
       }
     }
@@ -126,7 +128,23 @@
         if (Number.isInteger(total)) state.adminApplied[userId] = total;
       }
     }
+    // Saved by the first release, or with points earned in its time.
+    if (raw.outfitRestored === true) state.outfitRestored = true;
+    else if (!(raw.version >= 2) || state.log.some((entry) => entry?.ts < UNDRESSED_AT)) {
+      restoreOriginalOutfit(state);
+    }
     return state;
+  }
+
+  // Dresses the empty slots in the original clothes, once: afterwards the
+  // owner can take them off and they stay off.
+  function restoreOriginalOutfit(state) {
+    if (state.outfitRestored) return false;
+    for (const [slot, id] of Object.entries(FREE_CLOTHES)) {
+      if (state.equipped[slot] === DEFAULT_EQUIPPED[slot]) state.equipped[slot] = id;
+    }
+    state.outfitRestored = true;
+    return true;
   }
 
   function flagMap(raw) {
@@ -614,7 +632,21 @@
         equipped: wornItems(state.equipped),
         level: levelForLifetime(state.lifetime).level,
       });
-      return Boolean(res?.ok);
+      if (!res?.ok) return false;
+      // The server knows the cat is older than the update even when this
+      // device's records no longer show it.
+      let data = null;
+      try { data = await res.json(); } catch { /* published all the same */ }
+      if (data?.wasDressed) {
+        refreshState();
+        if (restoreOriginalOutfit(state)) {
+          saveState();
+          announceEquipped();
+          if (modalEl && !modalEl.classList.contains("hidden")) renderShop();
+          scheduleCatSync();
+        }
+      }
+      return true;
     }
     if (!state.pendingRemovals[ctx.userId]) return true;
     const res = await sendCatProfile(ctx, { visible: false });

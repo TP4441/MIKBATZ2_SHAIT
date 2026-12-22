@@ -201,7 +201,7 @@ test("history: live awards are not credited a second time", () => {
   assert.equal(result.points, 0);
 });
 
-test("version 1 state: keeps points, undresses the old default, does not pay twice", () => {
+test("version 1 state: keeps points and its outfit, does not pay twice", () => {
   const day = shop.todayKey();
   const state = shop.normalizeState({
     points: 17, lifetime: 17, owned: ["shirt-tee", "hat-surgical"],
@@ -209,16 +209,28 @@ test("version 1 state: keeps points, undresses the old default, does not pay twi
     rewarded: { day, answers: { q1: true, "note:q2": true }, notes: 1, uploads: 1 },
     log: [{ action: "answer-correct", ref: "q0", pts: 2 }, { action: "upload", ref: "stem text", pts: 10 }],
   });
-  assert.deepEqual(state.equipped, { ...shop.DEFAULT_EQUIPPED, hat: "hat-surgical" });
+  assert.deepEqual(state.equipped, { ...shop.DEFAULT_EQUIPPED, ...shop.FREE_CLOTHES, hat: "hat-surgical" });
   const result = shop.creditHistoryInState(state, {
     attempts: { q0: { isCorrect: true }, q1: { isCorrect: true }, q9: { isCorrect: true } },
     notes: { q2: 50 },
     uploads: ["cp_known", "cp_old"],
   });
   assert.deepEqual(result, { points: 12, answers: 1, notes: 0, uploads: 1 });
-  state.equipped.coat = "coat-white";
+  state.equipped.coat = "coat-none";
   const again = shop.normalizeState(JSON.parse(JSON.stringify(state)));
-  assert.equal(again.equipped.coat, "coat-white", "a chosen coat stays on");
+  assert.equal(again.equipped.coat, "coat-none", "a coat taken off stays off");
+});
+
+test("undressed cats: older ones get the first clothes back, newer ones do not", () => {
+  const stored = (ts) => ({
+    version: 2, points: 2, lifetime: 2, owned: ["coat-blue"], equipped: { coat: "coat-blue" },
+    log: [{ ts, action: "answer-correct", ref: "q1", pts: 2 }],
+  });
+  const old = shop.normalizeState(stored(Date.parse("2026-12-22T12:00:00Z")));
+  assert.deepEqual(old.equipped, { ...shop.DEFAULT_EQUIPPED, ...shop.FREE_CLOTHES, coat: "coat-blue" });
+  const born = shop.normalizeState(stored(Date.parse("2026-12-22T13:00:00Z")));
+  assert.deepEqual(born.equipped, { ...shop.DEFAULT_EQUIPPED, coat: "coat-blue" });
+  assert.deepEqual(shop.normalizeState(null).equipped, shop.DEFAULT_EQUIPPED);
 });
 
 test("buy: insufficient, success equips, no double buy", () => {
@@ -377,6 +389,27 @@ test("published outfit leaves empty slots out, so any server version accepts it"
   const { calls } = openTab(new Map([[KEY, JSON.stringify(state)]]));
   await flush();
   assert.deepEqual(calls[0].equipped, { hat: "hat-crown", bg: "bg-clinic" });
+});
+
+test("a published cat the server knows as older is dressed once and republished", async () => {
+  const state = shop.defaultState();
+  shop.setPublicInState(state, "u_a", true);
+  const store = new Map([[KEY, JSON.stringify(state)]]);
+  const tab = openTab(store, {
+    fetchImpl: () => ({ ok: true, status: 200, json: async () => ({ wasDressed: true }) }),
+  });
+  for (let i = 0; i < 5; i += 1) await flush();
+  assert.deepEqual(tab.calls.map((call) => call.equipped), [
+    { bg: "bg-clinic" },
+    { ...shop.FREE_CLOTHES, bg: "bg-clinic" },
+  ]);
+  assert.equal(JSON.parse(store.get(KEY)).outfitRestored, true);
+});
+
+test("client and Worker agree on when the cats were undressed", () => {
+  const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+  const stamp = /UNDRESSED_AT = Date\.parse\("([^"]+)"\)/;
+  assert.equal(read("cat-shop.js").match(stamp)[1], read("worker/src/index.js").match(stamp)[1]);
 });
 
 test("the shop reports the balance and applies an admin correction once", async () => {

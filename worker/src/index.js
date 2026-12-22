@@ -6717,6 +6717,8 @@ const CAT_ITEM_MIN_LEVEL = {
   "fx-sparkles": 3, "fx-hearts": 5,
 };
 const CAT_MAX_LIST_OFFSET = 10000;
+// Mirrors UNDRESSED_AT in cat-shop.js: older cats get their first clothes back.
+const CAT_UNDRESSED_AT = Date.parse("2026-12-22T12:10:00Z");
 const CAT_WRITE_LIMIT_PER_HOUR = 30;
 const CAT_LIKE_LIMIT_PER_DAY = 50;
 
@@ -6859,7 +6861,7 @@ function catOrphanRemovalStatements(db) {
 }
 
 const CAT_SELECT_SQL = `
-  SELECT p.user_id, p.cat_id, i.name AS nickname, i.emoji AS emoji, p.equipped_json, p.level, p.likes_count, p.updated_at
+  SELECT p.user_id, p.cat_id, i.name AS nickname, i.emoji AS emoji, p.equipped_json, p.level, p.likes_count, p.created_at, p.updated_at
   FROM cat_profiles p JOIN identities i ON i.user_id = p.user_id`;
 const CAT_VISIBLE_SQL =
   "COALESCE(i.blocked, 0) = 0 AND p.user_id NOT IN (SELECT user_id FROM blocked_users)";
@@ -6982,7 +6984,12 @@ async function handlePutMyCat(request, env) {
     .prepare(`${CAT_SELECT_SQL} WHERE p.user_id = ?`)
     .bind(auth.userId)
     .first();
-  return jsonResponse({ ok: true, visible: true, cat: publicCatRow(row, { isMine: true }) });
+  return jsonResponse({
+    ok: true,
+    visible: true,
+    wasDressed: Number(row.created_at) < CAT_UNDRESSED_AT,
+    cat: publicCatRow(row, { isMine: true }),
+  });
 }
 
 async function handleDeleteMyCat(request, env) {
