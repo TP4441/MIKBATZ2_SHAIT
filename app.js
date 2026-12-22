@@ -644,6 +644,7 @@
     name: userIdentity?.name || "",
     emoji: userIdentity?.emoji || "",
     category: userIdentity?.category || "",
+    emojiFor: (name) => getFullIdentityCatalog().find((item) => item.name === name)?.emoji || "",
     ensureRegistered: () => ensureIdentityRegisteredInCloud(),
     refreshUploads: () => loadMySubmissions(false),
   });
@@ -12614,6 +12615,7 @@
     el("filterPanel").classList.toggle("hidden", !isStudy);
     el("statusFilterRow")?.classList.toggle("hidden", mode === "drill");
     el("homeView").classList.toggle("hidden", mode !== "home");
+    if (mode !== "home") window.MikbatzHome?.exitLayoutEdit();
     el("studyView").classList.toggle("hidden", !isStudy);
     el("examView").classList.toggle("hidden", mode !== "exam");
     el("analyticsView").classList.toggle("hidden", mode !== "analytics");
@@ -18322,7 +18324,8 @@
         html: `
           <ul class="tour-points">
             <li>זה עמוד הכניסה: <strong>המשך מאיפה שעצרת</strong>, וכניסה לתרגול, לסימולציה ולתיקון טעויות.</li>
-            <li>בהמשך העמוד: <strong>מוכנות לפי מקצוע</strong>, השבוע שלך, הקהילה (כולל <strong>מחוברים עכשיו</strong>) ו<strong>דוקטור חתול</strong> עם הרמה, הנקודות והחנות.</li>
+            <li>בהמשך העמוד: <strong>מוכנות לפי מקצוע</strong>, השבוע שלך, הקהילה ו<strong>דוקטור חתול</strong> עם הרמה, הנקודות והחנות.</li>
+            <li><strong>עריכת סדר הבלוקים</strong> מסדרת את הדף לפי הנוחות שלך. מספר ה<strong>מחוברים עכשיו</strong> נמצא בסרגל העליון, ולחיצה עליו מציגה את השמות.</li>
           </ul>
         `,
       },

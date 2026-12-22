@@ -65,6 +65,11 @@
     return days === 1 ? "אתמול" : `לפני ${days} ימים`;
   }
 
+  // Public cats are shown by the nickname emoji only, never by name.
+  function catEmoji(cat) {
+    return cat.emoji || deps.apiContext()?.emojiFor?.(cat.nickname) || "🐱";
+  }
+
   async function apiFetch(path, options = {}) {
     const ctx = deps.apiContext();
     if (!ctx?.apiBase) throw new Error("no-api");
@@ -163,12 +168,12 @@
       const preview = document.createElement("button");
       preview.type = "button";
       preview.className = "cat-area-preview";
-      preview.setAttribute("aria-label", `החתול של ${cat.nickname}`);
-      preview.innerHTML = deps.cosmetics.renderCatSvg(cat.equipped, { label: `החתול של ${cat.nickname}` });
+      preview.setAttribute("aria-label", `החתול של ${catEmoji(cat)}`);
+      preview.innerHTML = deps.cosmetics.renderCatSvg(cat.equipped, { label: `החתול של ${catEmoji(cat)}` });
       preview.addEventListener("click", () => showDetail(cat));
       const name = document.createElement("div");
       name.className = "cat-area-name";
-      name.textContent = cat.nickname + (cat.isMine ? " (אני)" : "");
+      name.textContent = catEmoji(cat) + (cat.isMine ? " (אני)" : "");
       const meta = document.createElement("div");
       meta.className = "cat-area-meta muted";
       meta.textContent = `רמה ${cat.level}${cat.updatedAt ? ` · ${timeAgo(cat.updatedAt)}` : ""}`;
@@ -179,7 +184,7 @@
       likeBtn.disabled = Boolean(cat.isMine || cat.likedToday);
       likeBtn.setAttribute(
         "aria-label",
-        cat.isMine ? "אי אפשר לתת לב לחתול של עצמך" : cat.likedToday ? "כבר נתת לב היום" : `תן לב לחתול של ${cat.nickname}`
+        cat.isMine ? "אי אפשר לתת לב לחתול של עצמך" : cat.likedToday ? "כבר נתת לב היום" : `תן לב לחתול של ${catEmoji(cat)}`
       );
       likeBtn.addEventListener("click", () => void likeCat(cat, likeBtn));
       card.append(preview, name, meta, likeBtn);
@@ -191,7 +196,7 @@
     const detail = modalEl.querySelector(".cat-area-detail");
     detail.classList.remove("hidden");
     detail.innerHTML = `
-      <div class="cat-area-detail-stage">${deps.cosmetics.renderCatSvg(cat.equipped, { label: `החתול של ${cat.nickname}` })}</div>
+      <div class="cat-area-detail-stage">${deps.cosmetics.renderCatSvg(cat.equipped, { label: `החתול של ${catEmoji(cat)}` })}</div>
       <div class="cat-area-detail-info">
         <strong class="cat-area-detail-name"></strong>
         <span class="muted cat-area-detail-meta"></span>
@@ -201,7 +206,7 @@
           <button type="button" class="btn-secondary btn-sm cat-area-detail-back">חזרה לכל החתולים</button>
         </div>
       </div>`;
-    detail.querySelector(".cat-area-detail-name").textContent = cat.nickname + (cat.isMine ? " (אני)" : "");
+    detail.querySelector(".cat-area-detail-name").textContent = catEmoji(cat) + (cat.isMine ? " (אני)" : "");
     detail.querySelector(".cat-area-detail-meta").textContent =
       `רמה ${cat.level}${cat.updatedAt ? ` · עודכן ${timeAgo(cat.updatedAt)}` : ""}`;
     const likeBtn = detail.querySelector(".cat-area-detail-like");
@@ -212,8 +217,8 @@
     });
     detail.querySelector(".cat-area-detail-share").addEventListener("click", () => {
       void deps.shareSvg(
-        deps.cosmetics.renderCatSvg(cat.equipped, { label: `החתול של ${cat.nickname}` }),
-        `הדוקטור חתול של ${cat.nickname}`,
+        deps.cosmetics.renderCatSvg(cat.equipped, { label: `החתול של ${catEmoji(cat)}` }),
+        `הדוקטור חתול של ${catEmoji(cat)}`,
         `רמה ${cat.level} · ❤️ ${cat.likes} · מקבץ 2`
       );
     });

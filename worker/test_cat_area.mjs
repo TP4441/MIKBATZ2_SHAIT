@@ -143,6 +143,7 @@ register(sqlite, bob, "בננה");
   const data = await res.json();
   assert.equal(data.ok, true);
   assert.equal(data.cat.nickname, "תפוח");
+  assert.equal(data.cat.emoji, "🐱", "the public cat carries the registered emoji");
   assert.equal(data.cat.equipped.hat, "hat-santa");
   assert.equal(data.cat.level, 3);
   assert.ok(data.cat.catId.startsWith("cat_"));

@@ -695,7 +695,7 @@
         </div>
         <label class="cat-shop-public">
           <input type="checkbox" class="cat-shop-public-toggle" />
-          <span>הצג את החתול שלי לכולם באזור החתולים <span class="muted">(מוצגים הכינוי, הלבוש והרמה; אפשר לכבות בכל רגע)</span></span>
+          <span>הצג את החתול שלי לכולם באזור החתולים <span class="muted">(מוצגים האימוג׳י של הכינוי, הלבוש והרמה; אפשר לכבות בכל רגע)</span></span>
         </label>
         <div class="cat-shop-tabs" role="tablist" aria-label="קטגוריות קוסמטיקס"></div>
         <div class="cat-shop-grid" role="list"></div>

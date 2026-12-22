@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=c73447cb8b" />
+  <link rel="stylesheet" href="styles.css?v=6b31d76c9d" />
 </head>
 <body>
   <header class="topbar">
@@ -201,47 +201,6 @@
               <polyline points="6 9 12 15 18 9" />
             </svg>
           </button>
-          <button type="button" class="admin-pill-btn hidden" id="btnAdminPanel" title="לוח בקרה למנהל" aria-label="לוח בקרה למנהל">
-            <span id="btnAdminPanelIcon" aria-hidden="true">🛡️</span>
-            <span id="btnAdminPanelLabel">מנהל</span>
-          </button>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        class="icon-btn topbar-restore-btn hidden"
-        id="btnRestoreTopbar"
-        title="הצג סרגל עליון (H)"
-        aria-label="הצג סרגל עליון"
-        aria-expanded="false"
-      >
-        <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <line x1="5" y1="5" x2="19" y2="5" />
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
-        <span class="topbar-restore-label">הצג סרגל</span>
-      </button>
-    </div>
-  </header>
-
-  <main class="main-container">
-    <div class="workspace-grid" id="workspaceGrid">
-      <div class="workspace-primary">
-    <!-- Home dashboard (rendered by home-dashboard.js) -->
-    <section id="homeView" class="home-view" aria-labelledby="modeTab-home">
-      <h1 class="sr-only">מבחני עבר – מקבץ 2</h1>
-      <div id="homeHero"></div>
-      <div id="homeEntries"></div>
-      <div class="home-cols">
-        <div class="home-col">
-          <div id="homeSubjects"></div>
-          <div id="homeWeek"></div>
-        </div>
-        <div class="home-col">
-          <section class="card home-card">
-            <h2>הקהילה</h2>
-            <div id="homeRanking"></div>
           <div class="online-users-wrap" id="onlineUsersWrap">
             <button
               type="button"
@@ -260,7 +219,6 @@
                 <path d="M16 3.13a4 4 0 0 1 0 7.75" />
               </svg>
               <span class="online-count-num tabular-text" id="onlineUsersCount">—</span>
-              <span>מחוברים עכשיו</span>
             </button>
             <div
               class="online-popover card hidden"
@@ -291,9 +249,55 @@
               <ul class="online-users-list" id="onlineUsersList"></ul>
             </div>
           </div>
+          <button type="button" class="admin-pill-btn hidden" id="btnAdminPanel" title="לוח בקרה למנהל" aria-label="לוח בקרה למנהל">
+            <span id="btnAdminPanelIcon" aria-hidden="true">🛡️</span>
+            <span id="btnAdminPanelLabel">מנהל</span>
+          </button>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        class="icon-btn topbar-restore-btn hidden"
+        id="btnRestoreTopbar"
+        title="הצג סרגל עליון (H)"
+        aria-label="הצג סרגל עליון"
+        aria-expanded="false"
+      >
+        <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="5" y1="5" x2="19" y2="5" />
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+        <span class="topbar-restore-label">הצג סרגל</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <div class="workspace-grid" id="workspaceGrid">
+      <div class="workspace-primary">
+    <!-- Home dashboard (rendered by home-dashboard.js) -->
+    <section id="homeView" class="home-view" aria-labelledby="modeTab-home">
+      <h1 class="sr-only">מבחני עבר – מקבץ 2</h1>
+      <div class="home-toolbar">
+        <p class="home-edit-status" id="homeEditStatus" role="status" aria-live="polite"></p>
+        <button type="button" class="btn-ghost btn-sm hidden" id="btnHomeReset">סדר ברירת מחדל</button>
+        <button type="button" class="btn-ghost btn-sm" id="btnHomeEdit" aria-pressed="false">✎ עריכת סדר הבלוקים</button>
+      </div>
+      <div class="home-grid" id="homeGrid">
+        <div class="home-block is-wide" data-block="hero"><div class="home-block-body" id="homeHero"></div></div>
+        <div class="home-block is-wide" data-block="entries"><div class="home-block-body" id="homeEntries"></div></div>
+        <div class="home-block" data-block="subjects"><div class="home-block-body" id="homeSubjects"></div></div>
+        <div class="home-block" data-block="community"><div class="home-block-body">
+          <section class="card home-card">
+            <h2>הקהילה</h2>
+            <div id="homeRanking"></div>
             <div class="home-notes" id="homeNotes"></div>
             <button type="button" class="home-link" data-home-action="leaderboard">לידרבורד מלא ←</button>
           </section>
+        </div></div>
+        <div class="home-block" data-block="week"><div class="home-block-body" id="homeWeek"></div></div>
+        <div class="home-block" data-block="cat"><div class="home-block-body">
           <section class="card home-card">
             <h2>דוקטור חתול</h2>
             <div id="homeCat"></div>
@@ -306,7 +310,7 @@
               <button type="button" class="btn-secondary home-btn" data-home-action="cat-area">אזור החתולים</button>
             </div>
           </section>
-        </div>
+        </div></div>
       </div>
     </section>
 
@@ -2629,7 +2633,7 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script defer src="asset-versions.js?v=64ab8d3f44"></script>
+  <script defer src="asset-versions.js?v=d2578e405d"></script>
   <script defer src="questions_data.js?v=32f5d9e383"></script>
   <script defer src="dialog-controls.js?v=195df32154"></script>
   <script defer src="recall-groups.js?v=a8e1b516be"></script>
@@ -2637,7 +2641,7 @@
   <script defer src="custom-questions.js?v=1630a0bf2b"></script>
   <script defer src="lazy-loader.js?v=f73e34ee87"></script>
   <script defer src="shared-constants.js?v=7435170808"></script>
-  <script defer src="home-dashboard.js?v=81dd5b8810"></script>
-  <script defer src="app.js?v=e4e5b2ec7a"></script>
+  <script defer src="home-dashboard.js?v=c8e6b93fbf"></script>
+  <script defer src="app.js?v=04e9124d8c"></script>
 </body>
 </html>

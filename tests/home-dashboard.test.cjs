@@ -100,3 +100,20 @@ test("recent notes are newest first and never carry the note text", () => {
   assert.deepEqual(notes.map((n) => n.qId), ["q3", "q1"]);
   assert.ok(notes.every((n) => !("text" in n)));
 });
+
+test("block order drops unknown ids and appends missing blocks", () => {
+  assert.deepEqual(home.normalizeOrder(null), ["hero", "entries", "subjects", "community", "week", "cat"]);
+  assert.deepEqual(home.normalizeOrder(["cat", "nope", "cat", "hero"]), ["cat", "hero", "entries", "subjects", "community", "week"]);
+});
+
+test("moving a block clamps to the ends", () => {
+  assert.deepEqual(home.moveBlock(["a", "b", "c"], "c", 0), ["c", "a", "b"]);
+  assert.deepEqual(home.moveBlock(["a", "b", "c"], "a", 9), ["b", "c", "a"]);
+  assert.deepEqual(home.moveBlock(["a", "b", "c"], "a", -1), ["a", "b", "c"]);
+});
+
+test("a half block with no partner spans the row, so the grid has no holes", () => {
+  assert.deepEqual(home.wideBlocks(home.normalizeOrder(null)), ["hero", "entries"]);
+  assert.deepEqual(home.wideBlocks(["subjects", "hero", "week", "cat", "community", "entries"]), ["subjects", "hero", "community", "entries"]);
+  assert.deepEqual(home.wideBlocks(["hero", "entries", "cat"]), ["hero", "entries", "cat"]);
+});

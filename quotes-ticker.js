@@ -1,15 +1,13 @@
-/* Lecturer quotes ticker — שורה רצה עם ציטוט אחד של המרצה האחראי (פרופ' מתי וטרמן).
-   ציטוט חדש בכל רענון, ומתחלף כל ~3 דקות (בסוף מעבר מלא של השורה, בלי קפיצה באמצע).
+/* Lecturer quotes — ציטוט אחד של המרצה האחראי (פרופ' מתי וטרמן), בראש כל המסכים.
+   ציטוט חדש בכל רענון ובלחיצה על "ציטוט הבא". החלון פתוח כברירת מחדל וניתן לקיפול.
    הציטוטים עוברים בסבב מעורבב, כך שכולם יופיעו לפני שמשהו חוזר. */
 (function () {
   'use strict';
 
   var ATTRIBUTION = '(מ. וטרמן)';
-  var ROTATE_MS = 3 * 60 * 1000;
-  var SPEED_PX_PER_SEC = 70;
   var QUEUE_KEY = 'lecturerQuotesQueue_v1';
-  var PAUSE_KEY = 'lecturerQuotesPaused_v1';
-  var FOLD_KEY = 'lecturerQuotesFolded_v1';
+  // v2: everyone starts with the window open once; a later fold is remembered.
+  var FOLD_KEY = 'lecturerQuotesFolded_v2';
 
   var QUOTES = [
     // ── הקדמה למערכת העיכול ──
@@ -133,127 +131,56 @@
     var topbar = document.querySelector('header.topbar');
     if (!topbar || document.getElementById('lecturerTicker')) return;
 
-    var bar = document.createElement('div');
-    bar.className = 'lecturer-ticker';
+    function make(tag, cls, text) {
+      var node = document.createElement(tag);
+      node.className = cls;
+      if (text) node.textContent = text;
+      return node;
+    }
+    function mkBtn(cls) {
+      var b = make('button', 'lecturer-ticker-btn ' + cls);
+      b.type = 'button';
+      return b;
+    }
+
+    var bar = make('div', 'lecturer-ticker');
     bar.id = 'lecturerTicker';
     bar.setAttribute('role', 'region');
     bar.setAttribute('aria-label', 'ציטוט מהמרצה');
 
-    var viewport = document.createElement('div');
-    viewport.className = 'lecturer-ticker-viewport';
+    var text = make('p', 'lecturer-ticker-text');
+    text.id = 'lecturerTickerText';
+    text.setAttribute('aria-live', 'polite');
+    var titleEl = make('strong', 'lecturer-ticker-title');
+    var quoteEl = make('span', 'lecturer-ticker-quote');
+    text.appendChild(titleEl);
+    text.appendChild(make('span', 'lecturer-ticker-sep', ' – '));
+    text.appendChild(quoteEl);
+    text.appendChild(make('span', 'lecturer-ticker-by', ' ' + ATTRIBUTION));
 
-    var track = document.createElement('p');
-    track.className = 'lecturer-ticker-track';
-    track.setAttribute('dir', 'rtl');
+    var actions = make('div', 'lecturer-ticker-actions');
+    var nextBtn = mkBtn('lecturer-ticker-next');
+    nextBtn.textContent = 'ציטוט הבא';
+    var foldBtn = mkBtn('lecturer-ticker-fold');
+    foldBtn.setAttribute('aria-controls', 'lecturerTickerText');
+    actions.appendChild(nextBtn);
+    actions.appendChild(foldBtn);
 
-    var titleEl = document.createElement('strong');
-    titleEl.className = 'lecturer-ticker-title';
-    var sepEl = document.createElement('span');
-    sepEl.className = 'lecturer-ticker-sep';
-    sepEl.textContent = ' – ';
-    var quoteEl = document.createElement('span');
-    quoteEl.className = 'lecturer-ticker-quote';
-    var byEl = document.createElement('span');
-    byEl.className = 'lecturer-ticker-by';
-    byEl.textContent = ' ' + ATTRIBUTION;
-
-    track.appendChild(titleEl);
-    track.appendChild(sepEl);
-    track.appendChild(quoteEl);
-    track.appendChild(byEl);
-    viewport.appendChild(track);
-
-    function mkBtn(cls, label, svg) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'lecturer-ticker-btn ' + cls;
-      b.setAttribute('aria-label', label);
-      b.title = label;
-      b.innerHTML = svg;
-      return b;
-    }
-    var pauseBtn = mkBtn('lecturer-ticker-pause', 'עצור את השורה הרצה',
-      '<svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>' +
-      '<svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>');
-    var nextBtn = mkBtn('lecturer-ticker-next', 'ציטוט הבא',
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5.5v13a1 1 0 0 0 1.5.86L16 14.2V18a1 1 0 0 0 2 0V6a1 1 0 0 0-2 0v3.8L7.5 4.64A1 1 0 0 0 6 5.5z" transform="translate(24 0) scale(-1 1)"/></svg>');
-    var foldBtn = mkBtn('lecturer-ticker-fold', 'קפל את הציטוטים',
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="ico-fold" d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path class="ico-unfold" d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>');
-
-    bar.appendChild(viewport);
-    bar.appendChild(pauseBtn);
-    bar.appendChild(nextBtn);
-    bar.appendChild(foldBtn);
+    bar.appendChild(text);
+    bar.appendChild(actions);
     topbar.insertBefore(bar, topbar.firstChild);
-    var shownAt = 0;
-
-    function setPaused(paused) {
-      bar.classList.toggle('is-paused', paused);
-      pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
-      var label = paused ? 'הפעל את השורה הרצה' : 'עצור את השורה הרצה';
-      pauseBtn.setAttribute('aria-label', label);
-      pauseBtn.title = label;
-      if (!paused && !bar.classList.contains('is-folded')) {
-        layout();
-        restartAnimation();
-      }
-    }
 
     function setFolded(folded) {
       bar.classList.toggle('is-folded', folded);
+      foldBtn.textContent = folded ? 'הצג ציטוט מהמרצה' : 'קפל חלון';
       foldBtn.setAttribute('aria-expanded', folded ? 'false' : 'true');
-      var l = folded ? 'הצג את הציטוטים' : 'קפל את הציטוטים';
-      foldBtn.setAttribute('aria-label', l);
-      foldBtn.title = l;
-      if (!folded) layout();
-    }
-
-    function layout() {
-      var vw = viewport.clientWidth;
-      var tw = track.scrollWidth;
-      var dist = vw + tw;
-      track.style.setProperty('--ticker-from', vw + 'px');
-      track.style.setProperty('--ticker-to', (-tw) + 'px');
-      track.style.animationDuration = Math.max(12, dist / SPEED_PX_PER_SEC) + 's';
-    }
-
-    function restartAnimation() {
-      track.classList.remove('is-running');
-      void track.offsetWidth; // reflow so the animation restarts from the beginning
-      track.classList.add('is-running');
     }
 
     function show(idx) {
       var q = QUOTES[idx];
       titleEl.textContent = q[0];
       quoteEl.textContent = '"' + q[1] + '"';
-      bar.title = q[0] + ' – "' + q[1] + '" ' + ATTRIBUTION;
-      shownAt = Date.now();
-      if (!bar.classList.contains('is-paused')) {
-        layout();
-        restartAnimation();
-      }
     }
-
-    // Swap only at the end of a full pass, so the text never jumps mid-scroll.
-    track.addEventListener('animationiteration', function () {
-      if (Date.now() - shownAt >= ROTATE_MS) show(nextIndex());
-    });
-
-    // Reduced-motion users get a static line, so rotate on a plain timer instead.
-    var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
-    setInterval(function () {
-      if (reduceMotion && reduceMotion.matches && !bar.classList.contains('is-paused') &&
-          Date.now() - shownAt >= ROTATE_MS) {
-        show(nextIndex());
-      }
-    }, 15000);
-
-    pauseBtn.addEventListener('click', function () {
-      var paused = !bar.classList.contains('is-paused');
-      setPaused(paused);
-      try { localStorage.setItem(PAUSE_KEY, paused ? '1' : '0'); } catch (e) { /* ignore */ }
-    });
 
     nextBtn.addEventListener('click', function () { show(nextIndex()); });
     foldBtn.addEventListener('click', function () {
@@ -262,25 +189,17 @@
       try { localStorage.setItem(FOLD_KEY, folded ? '1' : '0'); } catch (e) { /* ignore */ }
     });
 
-    var resizeTimer = null;
-    window.addEventListener('resize', function () {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(layout, 150);
-    });
-
-    var storedPaused = true;
-    try {
-      var rawPaused = localStorage.getItem(PAUSE_KEY);
-      if (rawPaused !== null) storedPaused = rawPaused === '1';
-    } catch (e) { /* ignore */ }
-    setPaused(storedPaused);
     var storedFolded = false;
     try { storedFolded = localStorage.getItem(FOLD_KEY) === '1'; } catch (e) { /* ignore */ }
     show(nextIndex());
     setFolded(storedFolded);
 
-    // Heebo may load after first layout; re-measure once fonts are ready.
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
+    // The quote scrolls away with the page while the navigation row stays stuck.
+    function syncHeight() {
+      document.documentElement.style.setProperty('--ticker-h', bar.offsetHeight + 'px');
+    }
+    if (window.ResizeObserver) new ResizeObserver(syncHeight).observe(bar);
+    syncHeight();
   }
 
   if (document.readyState === 'loading') {

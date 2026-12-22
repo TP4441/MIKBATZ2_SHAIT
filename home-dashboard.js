@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  // Home dashboard: pure calculations and HTML rendering.
+  // Home dashboard: pure calculations, HTML rendering and the block order editor.
   // app.js builds the model from the same data and definitions the analytics
   // view uses, and handles the [data-home-action] clicks.
 
@@ -233,7 +233,216 @@
     };
   }
 
+  // ---- Block order ----
+  // The order is kept on this device only. Hero and the entry buttons always take
+  // a full row; the other blocks share a row in pairs.
+  const LAYOUT_KEY = "mikbatz2_home_layout_v1";
+  const DEFAULT_ORDER = ["hero", "entries", "subjects", "community", "week", "cat"];
+  const FULL_BLOCKS = ["hero", "entries"];
+  const BLOCK_NAMES = {
+    hero: "המשך לימוד",
+    entries: "תרגול, סימולציה וטעויות",
+    subjects: "מוכנות לפי מקצוע",
+    community: "הקהילה",
+    week: "השבוע שלי",
+    cat: "דוקטור חתול",
+  };
+
+  // Unknown or repeated ids are dropped, blocks added later are appended.
+  function normalizeOrder(saved) {
+    const known = Array.isArray(saved) ? saved.filter((id, i) => DEFAULT_ORDER.includes(id) && saved.indexOf(id) === i) : [];
+    return known.concat(DEFAULT_ORDER.filter((id) => !known.includes(id)));
+  }
+
+  function moveBlock(order, id, toIndex) {
+    const from = order.indexOf(id);
+    if (from < 0) return order.slice();
+    const next = order.filter((other) => other !== id);
+    next.splice(Math.max(0, Math.min(next.length, toIndex)), 0, id);
+    return next;
+  }
+
+  // Blocks that span the whole row: the fixed ones, and any half with no partner.
+  function wideBlocks(order) {
+    const wide = [];
+    let waiting = null;
+    for (const id of order) {
+      if (FULL_BLOCKS.includes(id)) {
+        if (waiting) wide.push(waiting);
+        waiting = null;
+        wide.push(id);
+      } else waiting = waiting ? null : id;
+    }
+    if (waiting) wide.push(waiting);
+    return wide;
+  }
+
+  let exitLayoutEdit = () => {};
+
+  function initLayoutEditor() {
+    const view = document.getElementById("homeView");
+    const grid = document.getElementById("homeGrid");
+    const editBtn = document.getElementById("btnHomeEdit");
+    const resetBtn = document.getElementById("btnHomeReset");
+    const status = document.getElementById("homeEditStatus");
+    if (!view || !grid || !editBtn || !resetBtn || !status) return;
+
+    const blocks = new Map(
+      Array.from(grid.querySelectorAll(".home-block"), (node) => [/** @type {HTMLElement} */ (node).dataset.block, node])
+    );
+    let order = normalizeOrder(readOrder());
+    let editing = false;
+    let drag = null;
+
+    function readOrder() {
+      try { return JSON.parse(localStorage.getItem(LAYOUT_KEY) || "null"); } catch { return null; }
+    }
+
+    function saveOrder() {
+      try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(order)); } catch { /* storage full or blocked */ }
+    }
+
+    function applyOrder() {
+      const focused = /** @type {HTMLElement | null} */ (document.activeElement);
+      const wide = wideBlocks(order);
+      order.forEach((id, index) => {
+        const node = blocks.get(id);
+        if (!node) return;
+        if (grid.children[index] !== node) grid.insertBefore(node, grid.children[index] || null);
+        node.classList.toggle("is-wide", wide.includes(id));
+      });
+      if (focused && grid.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
+    }
+
+    function announce(id) {
+      status.textContent = `${BLOCK_NAMES[id]} — מקום ${order.indexOf(id) + 1} מתוך ${order.length}`;
+    }
+
+    function move(id, toIndex) {
+      order = moveBlock(order, id, toIndex);
+      applyOrder();
+      announce(id);
+    }
+
+    function toolsFor(id) {
+      const tools = document.createElement("div");
+      tools.className = "home-block-tools";
+      const name = BLOCK_NAMES[id];
+      tools.innerHTML = `<div class="home-block-bar">
+        <span class="home-block-handle" aria-hidden="true">⠿ ${escapeHtml(name)}</span>
+        <button type="button" data-step="-1" aria-label="${escapeHtml(`הקדם את ${name}`)}" title="הקדם">↑</button>
+        <button type="button" data-step="1" aria-label="${escapeHtml(`אחר את ${name}`)}" title="אחר">↓</button>
+      </div>`;
+      tools.addEventListener("click", (event) => {
+        const step = /** @type {HTMLElement} */ (event.target).closest("[data-step]");
+        if (!step) return;
+        move(id, order.indexOf(id) + Number(/** @type {HTMLElement} */ (step).dataset.step));
+        saveOrder();
+      });
+      tools.addEventListener("pointerdown", (event) => startDrag(event, id));
+      return tools;
+    }
+
+    function setEditing(on) {
+      if (on === editing) return;
+      editing = on;
+      endDrag();
+      view.classList.toggle("is-editing", on);
+      for (const [id, node] of blocks) {
+        node.querySelector(".home-block-body").toggleAttribute("inert", on);
+        if (on) node.appendChild(toolsFor(id));
+        else node.querySelector(".home-block-tools")?.remove();
+      }
+      editBtn.textContent = on ? "✓ סיום עריכה" : "✎ עריכת סדר הבלוקים";
+      editBtn.setAttribute("aria-pressed", String(on));
+      resetBtn.classList.toggle("hidden", !on);
+      status.textContent = on ? "גררו בלוק למקום הרצוי, או השתמשו בחצים." : "";
+    }
+
+    // With a mouse the whole block drags; on touch only the handle, so the page still scrolls.
+    function startDrag(event, id) {
+      const target = /** @type {HTMLElement} */ (event.target);
+      if (event.button !== 0 || target.closest("button")) return;
+      if (event.pointerType !== "mouse" && !target.closest(".home-block-handle")) return;
+      event.preventDefault();
+      drag = { id, pointerId: event.pointerId, x: event.clientX, y: event.clientY, over: null, frame: 0 };
+      blocks.get(id).classList.add("is-dragging");
+      window.addEventListener("pointermove", onDragMove);
+      window.addEventListener("pointerup", onDragEnd);
+      window.addEventListener("pointercancel", onDragEnd);
+      drag.frame = requestAnimationFrame(autoScroll);
+    }
+
+    // Live reorder: the dragged block snaps into the grid cell under the pointer.
+    function placeUnderPointer() {
+      const hit = document.elementFromPoint(drag.x, drag.y)?.closest(".home-block");
+      const over = hit && grid.contains(hit) ? /** @type {HTMLElement} */ (hit).dataset.block : null;
+      if (!over || over === drag.id) {
+        drag.over = null;
+        return;
+      }
+      // Stay put until the pointer leaves this block, so a resize cannot bounce it back.
+      if (over === drag.over) return;
+      drag.over = over;
+      move(drag.id, order.indexOf(over));
+    }
+
+    function onDragMove(event) {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      placeUnderPointer();
+    }
+
+    function autoScroll() {
+      if (!drag) return;
+      const edge = 90;
+      const speed = drag.y < edge ? -12 : drag.y > window.innerHeight - edge ? 12 : 0;
+      if (speed) {
+        window.scrollBy(0, speed);
+        placeUnderPointer();
+      }
+      drag.frame = requestAnimationFrame(autoScroll);
+    }
+
+    function onDragEnd(event) {
+      if (drag && event.pointerId === drag.pointerId) endDrag();
+    }
+
+    function endDrag() {
+      if (!drag) return;
+      cancelAnimationFrame(drag.frame);
+      blocks.get(drag.id).classList.remove("is-dragging");
+      window.removeEventListener("pointermove", onDragMove);
+      window.removeEventListener("pointerup", onDragEnd);
+      window.removeEventListener("pointercancel", onDragEnd);
+      drag = null;
+      saveOrder();
+    }
+
+    editBtn.addEventListener("click", () => setEditing(!editing));
+    resetBtn.addEventListener("click", () => {
+      order = DEFAULT_ORDER.slice();
+      try { localStorage.removeItem(LAYOUT_KEY); } catch { /* ignore */ }
+      applyOrder();
+      status.textContent = "הוחזר סדר ברירת המחדל.";
+    });
+    document.addEventListener("keydown", (event) => {
+      if (!editing || event.key !== "Escape") return;
+      event.stopImmediatePropagation();
+      setEditing(false);
+      editBtn.focus();
+    }, true);
+
+    exitLayoutEdit = () => setEditing(false);
+    applyOrder();
+  }
+
   const api = {
+    normalizeOrder,
+    moveBlock,
+    wideBlocks,
+    exitLayoutEdit: () => exitLayoutEdit(),
     escapeHtml,
     lastSevenDays,
     computeStreak,
@@ -245,4 +454,5 @@
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof window === "object") /** @type {any} */ (window).MikbatzHome = api;
+  if (typeof document === "object") initLayoutEditor();
 })();

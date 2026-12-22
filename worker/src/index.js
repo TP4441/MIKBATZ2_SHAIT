@@ -6492,6 +6492,7 @@ function publicCatRow(row, { isMine = false, likedToday = false } = {}) {
   return {
     catId: row.cat_id,
     nickname: catDisplayName(row.nickname),
+    emoji: String(row.emoji || "").slice(0, 16),
     equipped,
     level: Number(row.level) || 1,
     likes: Number(row.likes_count) || 0,
@@ -6546,7 +6547,7 @@ function catOrphanRemovalStatements(db) {
 }
 
 const CAT_SELECT_SQL = `
-  SELECT p.user_id, p.cat_id, i.name AS nickname, p.equipped_json, p.level, p.likes_count, p.updated_at
+  SELECT p.user_id, p.cat_id, i.name AS nickname, i.emoji AS emoji, p.equipped_json, p.level, p.likes_count, p.updated_at
   FROM cat_profiles p JOIN identities i ON i.user_id = p.user_id`;
 const CAT_VISIBLE_SQL =
   "COALESCE(i.blocked, 0) = 0 AND p.user_id NOT IN (SELECT user_id FROM blocked_users)";
