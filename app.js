@@ -19054,7 +19054,7 @@
     }
     try {
       const data = await submitCustomQuestionsToCloud(validItems);
-      for (let i = 0; i < (data.count || validItems.length); i += 1) {
+      for (let i = 0; i < (data.count ?? validItems.length); i += 1) {
         awardCatPoints("upload", `bulk:${Date.now()}:${i}`);
       }
       if (el("contribBulkTextarea")) el("contribBulkTextarea").value = "";

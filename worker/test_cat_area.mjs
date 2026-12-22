@@ -319,4 +319,21 @@ console.log("✓ cat cleanup checks OK");
 }
 console.log("✓ cat catalog parity OK");
 
+// 11. Long Hebrew search works; re-sending an unchanged cat keeps its timestamp
+{
+  const carol = { userId: "u_carol", secret: "carol-secret-789" };
+  const long = "חתולה ארוכה מאוד עם כינוי ארוך";
+  register(sqlite, carol, long);
+  const publish = () =>
+    handlePutMyCat(req("PUT", "/api/cats/me", { ...carol, body: { visible: true, equipped: {}, level: 1 } }), env);
+  await publish();
+  sqlite.prepare("UPDATE cat_profiles SET updated_at = 1000 WHERE user_id = ?").run(carol.userId);
+  await publish();
+  const found = await listCats(env, `?q=${encodeURIComponent(long)}`);
+  assert.equal(found.cats.length, 1);
+  assert.equal(found.cats[0].updatedAt, 1000);
+  assert.equal((await listCats(env, `?q=${encodeURIComponent("100%_")}`)).cats.length, 0);
+}
+console.log("✓ cat long search and timestamp checks OK");
+
 console.log("All cat area unit tests passed.");

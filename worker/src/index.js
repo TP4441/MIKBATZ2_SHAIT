@@ -6562,7 +6562,9 @@ async function handlePutMyCat(request, env) {
        ON CONFLICT(user_id) DO UPDATE SET
          equipped_json = excluded.equipped_json,
          level = excluded.level,
-         updated_at = excluded.updated_at`
+         updated_at = CASE
+           WHEN cat_profiles.equipped_json = excluded.equipped_json AND cat_profiles.level = excluded.level
+           THEN cat_profiles.updated_at ELSE excluded.updated_at END`
     )
     .bind(auth.userId, catId, JSON.stringify(validated.equipped), level, now, now)
     .run();
@@ -6605,14 +6607,14 @@ async function handleListCats(request, env, url) {
     sort === "level" ? "p.level DESC, p.updated_at DESC, p.cat_id"
     : sort === "random" ? "RANDOM()"
     : "p.updated_at DESC, p.cat_id";
-  const search = query ? " AND i.name LIKE ? ESCAPE '\\'" : "";
-  const likePattern = `%${query.replace(/[%_\\]/g, "\\$&")}%`;
+  // instr, not LIKE: D1 limits LIKE patterns to 50 bytes (about 24 Hebrew letters).
+  const search = query ? " AND instr(lower(i.name), lower(?)) > 0" : "";
   // One extra row tells the client whether another page exists.
   const stmt = env.DB.prepare(
     `${CAT_SELECT_SQL} WHERE ${CAT_VISIBLE_SQL}${search} ORDER BY ${orderBy} LIMIT ? OFFSET ?`
   );
   const { results } = query
-    ? await stmt.bind(likePattern, limit + 1, offset).all()
+    ? await stmt.bind(query, limit + 1, offset).all()
     : await stmt.bind(limit + 1, offset).all();
   const hasMore = (results || []).length > limit;
   const rows = (results || []).slice(0, limit);
