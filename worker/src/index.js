@@ -26,7 +26,9 @@ const NOTE_IMAGE_META_CACHE_MAX = 500; // Max cached note_images metadata rows
 const VALID_USER_ROLES = new Set(["user", "supervisor"]);
 
 // Bump on every Worker deploy (YYYY.MM.DD.N).
-const WORKER_VERSION = "2026.12.22.3";
+import catLedger from "../../cat-ledger.js";
+
+const WORKER_VERSION = "2026.12.22.4";
 const WORKER_SCHEMA_VERSION = 14;
 const DELTA_MAX_CHANGES = 200; // above this a full payload is cheaper and safer
 const CHANGE_LOG_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -3565,6 +3567,11 @@ async function buildProgressSync(env, userId, identity, sync) {
     // A points failure must never fail the progress save.
     points = await saveCatPoints(env.DB, userId, sync.points).catch(() => ({ ok: false }));
   }
+  let cat = null;
+  if (sync.cat && typeof sync.cat === "object" && identity) {
+    // Nor must a shop state failure.
+    cat = await saveCatState(env.DB, userId, sync.cat).catch(() => ({ ok: false }));
+  }
   let payload = null;
   if (!sync.light) {
     const now = Date.now();
@@ -3581,7 +3588,7 @@ async function buildProgressSync(env, userId, identity, sync) {
     ).catch(() => null);
     if (payload && identity) payload.identity = formatPollIdentity(identity);
   }
-  return { ...(payload || {}), ...(points ? { points } : {}) };
+  return { ...(payload || {}), ...(points ? { points } : {}), ...(cat ? { cat } : {}) };
 }
 
 async function persistProgress(db, userId, identity, incomingProgress, replace, extra = null) {
@@ -6840,6 +6847,7 @@ function catAccountRemovalStatements(db, userId) {
     ...catProfileRemovalStatements(db, userId),
     db.prepare("DELETE FROM cat_rate_limit WHERE user_id = ?").bind(userId),
     db.prepare("DELETE FROM cat_points WHERE user_id = ?").bind(userId),
+    db.prepare("DELETE FROM cat_state WHERE user_id = ?").bind(userId),
   ];
 }
 
@@ -6854,6 +6862,7 @@ function catOrphanRemovalStatements(db) {
     db.prepare("DELETE FROM cat_profiles WHERE user_id NOT IN (SELECT user_id FROM identities)"),
     db.prepare("DELETE FROM cat_rate_limit WHERE user_id NOT IN (SELECT user_id FROM identities)"),
     db.prepare("DELETE FROM cat_points WHERE user_id NOT IN (SELECT user_id FROM identities)"),
+    db.prepare("DELETE FROM cat_state WHERE user_id NOT IN (SELECT user_id FROM identities)"),
     db.prepare(
       "UPDATE cat_profiles SET likes_count = (SELECT COUNT(*) FROM cat_likes WHERE target_cat_id = cat_profiles.cat_id)"
     ),
@@ -6878,12 +6887,21 @@ const CAT_POINTS_TABLE_SQL = `CREATE TABLE IF NOT EXISTS cat_points (
   applied_total INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL DEFAULT 0
 )`;
+// The shop state shared by a user's devices (see cat-ledger.js).
+const CAT_STATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS cat_state (
+  user_id TEXT PRIMARY KEY,
+  state_json TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL DEFAULT 0
+)`;
+const MAX_CAT_STATE_BYTES = 400 * 1024;
 const catPointsReady = new WeakSet();
 
 // Created on demand, so deploying needs no manual D1 migration step.
 async function ensureCatPointsTable(db) {
   if (!db || catPointsReady.has(db)) return;
   await db.prepare(CAT_POINTS_TABLE_SQL).run();
+  await db.prepare(CAT_STATE_TABLE_SQL).run();
   catPointsReady.add(db);
 }
 
@@ -6907,7 +6925,26 @@ async function saveCatPoints(db, userId, report) {
   const applied = Number.isInteger(report.applied) && Math.abs(report.applied) <= CAT_MAX_POINTS ? report.applied : null;
   if (points === null || lifetime === null || applied === null) return { ok: false };
 
-  // Unchanged values are not written again.
+  // Once devices share a state, a single device's balance is not the truth.
+  if (await hasCatState(db, userId)) return { ok: true, adjustTotal: await catAdjustTotal(db, userId) };
+  await writeCatPoints(db, userId, points, lifetime, applied);
+  return { ok: true, adjustTotal: await catAdjustTotal(db, userId) };
+}
+
+async function hasCatState(db, userId) {
+  return Boolean(await db.prepare("SELECT 1 AS found FROM cat_state WHERE user_id = ?").bind(userId).first());
+}
+
+async function catAdjustTotal(db, userId) {
+  const row = await db
+    .prepare("SELECT adjust_total FROM cat_points WHERE user_id = ?")
+    .bind(userId)
+    .first();
+  return Number(row?.adjust_total) || 0;
+}
+
+// Unchanged values are not written again.
+async function writeCatPoints(db, userId, points, lifetime, applied) {
   await db
     .prepare(
       `INSERT INTO cat_points (user_id, points, lifetime, adjust_total, applied_total, updated_at)
@@ -6920,11 +6957,104 @@ async function saveCatPoints(db, userId, report) {
     )
     .bind(userId, points, lifetime, applied, Date.now())
     .run();
-  const row = await db
-    .prepare("SELECT adjust_total FROM cat_points WHERE user_id = ?")
+}
+
+// Merges what a device sent into the user's shared state, then derives the
+// admin's points row and the public cat from the result.
+async function saveCatState(db, userId, input) {
+  const incoming = catLedger.sanitize(input, { catalogBySlot: CAT_CATALOG_BY_SLOT });
+  if (!incoming) return { ok: false, status: 400, error: "Invalid cat state" };
+  const profile = await db
+    .prepare("SELECT equipped_json, level, created_at FROM cat_profiles WHERE user_id = ?")
     .bind(userId)
     .first();
-  return { ok: true, adjustTotal: Number(row?.adjust_total) || 0 };
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const row = await db
+      .prepare("SELECT state_json, version FROM cat_state WHERE user_id = ?")
+      .bind(userId)
+      .first();
+    const shared = row ? parseJsonSafe(row.state_json, null) : null;
+    const merged = catLedger.merge(shared, incoming);
+    if (!shared && profile) {
+      // A cat published before syncing: what it wears is owned.
+      catLedger.addLegacyOutfit(merged, parseJsonSafe(profile.equipped_json, {}));
+      if (merged.public.at === 0) merged.public = { on: true, at: 0 };
+    }
+    if (profile && Number(profile.created_at) < CAT_UNDRESSED_AT) catLedger.restoreOutfit(merged);
+
+    const serialized = JSON.stringify(merged);
+    if (serialized.length > MAX_CAT_STATE_BYTES) return { ok: false, status: 413, error: "Cat state too large" };
+    if (!row || serialized !== row.state_json) {
+      const write = row
+        ? db.prepare(
+            "UPDATE cat_state SET state_json = ?, version = version + 1, updated_at = ? WHERE user_id = ? AND version = ?"
+          ).bind(serialized, Date.now(), userId, row.version)
+        : db.prepare(
+            "INSERT INTO cat_state (user_id, state_json, version, updated_at) VALUES (?, ?, 1, ?) ON CONFLICT(user_id) DO NOTHING"
+          ).bind(userId, serialized, Date.now());
+      if ((await write.run()).meta.changes === 0) continue;
+    }
+
+    const adjustTotal = await catAdjustTotal(db, userId);
+    const { points, lifetime } = catLedger.totals(merged, adjustTotal);
+    await writeCatPoints(db, userId, points, lifetime, adjustTotal);
+    await publishCat(db, userId, merged, lifetime, profile);
+    return { ok: true, state: merged, adjustTotal };
+  }
+  return { ok: false, status: 503, error: "Cat state changed during save. Retry the request." };
+}
+
+async function publishCat(db, userId, state, lifetime, profile) {
+  if (!state.public.on) {
+    if (profile) await db.batch(catProfileRemovalStatements(db, userId));
+    return;
+  }
+  const equipped = JSON.stringify(catLedger.equippedIds(state));
+  const level = Math.min(100, catLedger.levelForLifetime(lifetime).level);
+  if (profile && profile.equipped_json === equipped && Number(profile.level) === level) return;
+  // Over the limit the public cat waits for a later sync; the state is saved.
+  if (!(await checkCatWriteRate(db, userId))) return;
+  await upsertCatProfile(db, userId, equipped, level, Date.now());
+}
+
+async function upsertCatProfile(db, userId, equippedJson, level, now) {
+  const catId = await catPublicId(userId);
+  await db
+    .prepare(
+      `INSERT INTO cat_profiles (user_id, cat_id, equipped_json, level, likes_count, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 0, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         equipped_json = excluded.equipped_json,
+         level = excluded.level,
+         updated_at = CASE
+           WHEN cat_profiles.equipped_json = excluded.equipped_json AND cat_profiles.level = excluded.level
+           THEN cat_profiles.updated_at ELSE excluded.updated_at END`
+    )
+    .bind(userId, catId, equippedJson, level, now, now)
+    .run();
+}
+
+async function handlePutMyCatState(request, env) {
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse("Invalid JSON", 400);
+  const auth = await authenticateCatRequest(request, env);
+  if (!auth.ok) return authFailureResponse(auth);
+  const saved = await saveCatState(env.DB, auth.userId, body.state);
+  if (!saved.ok) return errorResponse(saved.error, saved.status);
+  return jsonResponse(saved);
+}
+
+// Opting out from a client that does not share state yet.
+async function hideSharedCat(db, userId) {
+  const row = await db.prepare("SELECT state_json FROM cat_state WHERE user_id = ?").bind(userId).first();
+  const state = row ? parseJsonSafe(row.state_json, null) : null;
+  if (!state) return;
+  state.public = { on: false, at: Date.now() };
+  await db
+    .prepare("UPDATE cat_state SET state_json = ?, version = version + 1, updated_at = ? WHERE user_id = ?")
+    .bind(JSON.stringify(state), Date.now(), userId)
+    .run();
 }
 
 async function handleAdminSetCatPoints(request, env, userId) {
@@ -6949,10 +7079,13 @@ async function handlePutMyCat(request, env) {
 
   // Opt-out: delete the public profile entirely. Never rate limited.
   if (body.visible === false) {
+    await hideSharedCat(env.DB, auth.userId);
     await env.DB.batch(catProfileRemovalStatements(env.DB, auth.userId));
     return jsonResponse({ ok: true, visible: false });
   }
   if (body.visible !== true) return errorResponse("visible must be true or false", 400);
+  // An outfit sent by a client with old code must not replace the shared one.
+  if (await hasCatState(env.DB, auth.userId)) return jsonResponse({ ok: true, visible: true });
 
   const validated = validateCatEquipped(body.equipped);
   if (!validated.ok) return errorResponse(validated.error, 400);
@@ -6966,20 +7099,7 @@ async function handlePutMyCat(request, env) {
     return errorResponse("Too many cat updates, try again later", 429);
   }
 
-  const catId = await catPublicId(auth.userId);
-  await env.DB
-    .prepare(
-      `INSERT INTO cat_profiles (user_id, cat_id, equipped_json, level, likes_count, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 0, ?, ?)
-       ON CONFLICT(user_id) DO UPDATE SET
-         equipped_json = excluded.equipped_json,
-         level = excluded.level,
-         updated_at = CASE
-           WHEN cat_profiles.equipped_json = excluded.equipped_json AND cat_profiles.level = excluded.level
-           THEN cat_profiles.updated_at ELSE excluded.updated_at END`
-    )
-    .bind(auth.userId, catId, JSON.stringify(validated.equipped), level, now, now)
-    .run();
+  await upsertCatProfile(env.DB, auth.userId, JSON.stringify(validated.equipped), level, now);
   const row = await env.DB
     .prepare(`${CAT_SELECT_SQL} WHERE p.user_id = ?`)
     .bind(auth.userId)
@@ -6995,6 +7115,7 @@ async function handlePutMyCat(request, env) {
 async function handleDeleteMyCat(request, env) {
   const auth = await authenticateCatRequest(request, env);
   if (!auth.ok) return authFailureResponse(auth);
+  await hideSharedCat(env.DB, auth.userId);
   await env.DB.batch(catProfileRemovalStatements(env.DB, auth.userId));
   return jsonResponse({ ok: true, visible: false });
 }
@@ -7263,6 +7384,9 @@ export default {
 
       if (method === "PUT" && path === "/api/cats/points") {
         return finalize(await handlePutMyCatPoints(request, trackedEnv));
+      }
+      if (method === "PUT" && path === "/api/cats/state") {
+        return finalize(await handlePutMyCatState(request, trackedEnv));
       }
       if (method === "PUT" && path === "/api/cats/me") {
         return finalize(await handlePutMyCat(request, trackedEnv));
@@ -7588,6 +7712,7 @@ export {
   CAT_ITEM_MIN_LEVEL,
   handlePutMyCat,
   handlePutMyCatPoints,
+  handlePutMyCatState,
   handleAdminSetCatPoints,
   handleAdminUsers,
   handleDeleteMyCat,

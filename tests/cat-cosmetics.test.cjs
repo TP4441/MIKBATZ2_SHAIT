@@ -7,6 +7,7 @@ const vm = require("node:vm");
 const zlib = require("node:zlib");
 const cosmetics = require("../cat-cosmetics.js");
 const shop = require("../cat-shop.js");
+const ledger = require("../cat-ledger.js");
 
 test("catalog: every slot has a free default and paid items", () => {
   for (const slot of cosmetics.SLOTS) {
@@ -63,12 +64,14 @@ test("admin corrections are applied once and never leave a negative balance", ()
   const state = shop.defaultState();
   state.points = 40;
   state.lifetime = 90;
-  assert.equal(shop.applyAdminAdjustment(state, "u1", 60), 60);
+  const server = () => ledger.merge(null, shop.toShared(state, "u1"));
+  const first = server();
+  assert.equal(shop.applyShared(state, first, "u1", 60), 60);
   assert.deepEqual([state.points, state.lifetime], [100, 150]);
-  assert.equal(shop.applyAdminAdjustment(state, "u1", 60), 0);
-  assert.equal(shop.applyAdminAdjustment(state, "u1", -500), -560);
+  assert.equal(shop.applyShared(state, first, "u1", 60), 0);
+  assert.equal(shop.applyShared(state, first, "u1", -500), -560);
   assert.deepEqual([state.points, state.lifetime], [0, 0]);
-  assert.equal(shop.applyAdminAdjustment(state, "", 5), 0);
+  assert.equal(shop.applyShared(state, first, "", 5), 0);
   assert.equal(shop.normalizeState(JSON.parse(JSON.stringify(state))).adminApplied.u1, -500);
 });
 
@@ -291,8 +294,7 @@ test("publishing consent belongs to one identity", () => {
 });
 
 // Runs the real browser code of cat-shop.js against a shared fake localStorage.
-function openTab(store, { userId = "u_a", fetchImpl, activity, adjustTotal = 0 } = {}) {
-  const pointCalls = [];
+function openTab(store, { userId = "u_a", fetchImpl, activity, adjustTotal = 0, server = {} } = {}) {
   const calls = [];
   const context = {
     console,
@@ -312,23 +314,23 @@ function openTab(store, { userId = "u_a", fetchImpl, activity, adjustTotal = 0 }
       dispatchEvent() {},
     },
     fetch: async (url, options) => {
-      const body = JSON.parse(options.body);
-      if (url.endsWith("/api/cats/points")) {
-        pointCalls.push(body);
-        return { ok: true, json: async () => ({ adjustTotal }) };
-      }
-      calls.push(body);
-      return fetchImpl ? fetchImpl(body) : { ok: true, status: 200 };
+      assert.ok(url.endsWith("/api/cats/state"), url);
+      const { state } = JSON.parse(options.body);
+      calls.push(state);
+      if (fetchImpl) return fetchImpl(state);
+      server.state = ledger.merge(server.state || null, state);
+      return { ok: true, status: 200, json: async () => ({ state: server.state, adjustTotal }) };
     },
   };
   context.window = context;
   context.addEventListener = () => {};
+  context.CatLedger = ledger;
   context.CatCosmetics = cosmetics;
   context.MikbatzCatContext = () => ({ apiBase: "https://api.test", userId, clientSecret: "secret-123456" });
   if (activity) context.MikbatzCatActivity = () => activity;
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "cat-shop.js"), "utf8"), context);
-  return { cat: context.MikbatzCat, calls, pointCalls };
+  return { cat: context.MikbatzCat, calls };
 }
 const KEY = "med_exam_cluster2_cat_v1";
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -350,12 +352,12 @@ test("a failed removal is retried on the next load until the server confirms", a
 
   const offline = openTab(store, { fetchImpl: () => Promise.reject(new Error("offline")) });
   await flush();
-  assert.deepEqual(offline.calls, [{ visible: false }]);
+  assert.equal(offline.calls[0].public.on, false);
   assert.equal(JSON.parse(store.get(KEY)).pendingRemovals.u_a, true);
 
   const online = openTab(store);
   await flush();
-  assert.deepEqual(online.calls, [{ visible: false }]);
+  assert.equal(online.calls[0].public.on, false);
   assert.equal(JSON.parse(store.get(KEY)).pendingRemovals.u_a, undefined);
 });
 
@@ -365,7 +367,7 @@ test("another identity on the same device is not published", async () => {
   const store = new Map([[KEY, JSON.stringify(state)]]);
   const other = openTab(store, { userId: "u_b" });
   await flush();
-  assert.deepEqual(other.calls, []);
+  assert.ok(other.calls.every((sent) => sent.public.on === false));
 });
 
 test("loading the shop credits existing activity after the queued live awards", () => {
@@ -381,29 +383,16 @@ test("loading the shop credits existing activity after the queued live awards", 
   assert.equal(JSON.parse(store.get(KEY)).points, 62);
 });
 
-test("published outfit leaves empty slots out, so any server version accepts it", async () => {
+test("an outfit worn here reaches the server with the clothes it replaced", async () => {
   const state = shop.defaultState();
   shop.setPublicInState(state, "u_a", true);
   state.owned.push("hat-crown");
   state.equipped.hat = "hat-crown";
   const { calls } = openTab(new Map([[KEY, JSON.stringify(state)]]));
   await flush();
-  assert.deepEqual(calls[0].equipped, { hat: "hat-crown", bg: "bg-clinic" });
-});
-
-test("a published cat the server knows as older is dressed once and republished", async () => {
-  const state = shop.defaultState();
-  shop.setPublicInState(state, "u_a", true);
-  const store = new Map([[KEY, JSON.stringify(state)]]);
-  const tab = openTab(store, {
-    fetchImpl: () => ({ ok: true, status: 200, json: async () => ({ wasDressed: true }) }),
-  });
-  for (let i = 0; i < 5; i += 1) await flush();
-  assert.deepEqual(tab.calls.map((call) => call.equipped), [
-    { bg: "bg-clinic" },
-    { ...shop.FREE_CLOTHES, bg: "bg-clinic" },
-  ]);
-  assert.equal(JSON.parse(store.get(KEY)).outfitRestored, true);
+  assert.equal(calls[0].public.on, true);
+  assert.deepEqual(calls[0].equipped.hat, ["hat-crown", 0]);
+  assert.deepEqual(calls[0].join.prepaid, { "hat-crown": true });
 });
 
 test("client and Worker agree on when the cats were undressed", () => {
@@ -412,19 +401,25 @@ test("client and Worker agree on when the cats were undressed", () => {
   assert.equal(read("cat-shop.js").match(stamp)[1], read("worker/src/index.js").match(stamp)[1]);
 });
 
-test("the shop reports the balance and applies an admin correction once", async () => {
+test("the shop shares its state and applies an admin correction once", async () => {
   const state = shop.defaultState();
   state.points = 10;
   state.lifetime = 10;
   const store = new Map([[KEY, JSON.stringify(state)]]);
-  const first = openTab(store, { adjustTotal: 100 });
+  const server = {};
+  openTab(store, { adjustTotal: 100, server });
   await flush();
   await flush();
-  assert.deepEqual(first.pointCalls[0], { points: 10, lifetime: 10, applied: 0 });
-  assert.deepEqual(first.pointCalls.at(-1), { points: 110, lifetime: 110, applied: 100 });
-  openTab(store, { adjustTotal: 100 });
+  openTab(store, { adjustTotal: 100, server });
+  await flush();
   await flush();
   assert.equal(JSON.parse(store.get(KEY)).points, 110);
+  assert.deepEqual(ledger.totals(server.state, 100), { points: 110, lifetime: 110 });
+});
+
+test("shop files load in dependency order", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "lazy-loader.js"), "utf8");
+  assert.match(source, /"cat-ledger\.js", "cat-cosmetics\.js", "cat-area\.js", "cat-shop\.js"/);
 });
 
 test("app.js initializes the progress limits before it loads saved progress", () => {

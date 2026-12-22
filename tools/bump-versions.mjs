@@ -32,6 +32,7 @@ const ASSETS = [
   "medgemma-skills.js",
   "medgemma-chat.js",
   "quotes-ticker.js",
+  "cat-ledger.js",
   "cat-cosmetics.js",
   "cat-area.js",
   "cat-shop.js",

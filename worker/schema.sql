@@ -310,5 +310,13 @@ CREATE TABLE IF NOT EXISTS cat_points (
   updated_at INTEGER NOT NULL DEFAULT 0
 );
 
+-- Dr. Cat shop state shared by a user's devices (see cat-ledger.js).
+CREATE TABLE IF NOT EXISTS cat_state (
+  user_id TEXT PRIMARY KEY,
+  state_json TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
 INSERT OR IGNORE INTO sync_meta (id, community_version, updated_at)
 VALUES (1, 1, 0);

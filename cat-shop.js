@@ -1,59 +1,36 @@
 (() => {
   "use strict";
-  // Dr. Cat points + cosmetics shop. Points/ownership are local; stage B
-  // syncs only the equipped outfit + level to the Worker for users who
-  // opted in to the public cat area (see cat-area.js).
+  // Dr. Cat points + cosmetics shop. The state lives in localStorage and is
+  // shared between the user's linked devices through the Worker, which merges
+  // it by the rules in cat-ledger.js. Only users who opted in appear in the
+  // public cat area (see cat-area.js).
   // Points: correct answer 2, wrong answer 1, community note 5,
   // uploaded question 10. Anti-farming: first answer per question per day,
   // notes capped at 3 rewarded/day (min length, not editing), uploads
-  // capped at 5 rewarded/day. State lives in localStorage only.
+  // capped at 5 rewarded/day.
   // History: answers, notes and uploads that already exist for the user (made
   // before the shop, in a simulation, or on another device) are credited once
   // each. state.credited remembers what was counted, so nothing counts twice.
-  // Loaded lazily together with cat-cosmetics.js (lazy-loader "cat").
+  // Loaded lazily after cat-ledger.js and cat-cosmetics.js (lazy-loader "cat").
+
+  const Ledger = typeof module !== "undefined" && module.exports
+    ? require("./cat-ledger.js")
+    : window.CatLedger;
+  if (!Ledger) return;
+  const { DEFAULT_EQUIPPED, FREE_COLORS, FREE_CLOTHES, LEVEL_THRESHOLDS, levelForLifetime } = Ledger;
 
   const STORAGE_KEY = "med_exam_cluster2_cat_v1";
   const QUEUE_KEY = "med_exam_cluster2_cat_queue_v1";
+  // Written by app.js when this device is linked to another profile.
+  const LINK_KEY = "med_exam_cluster2_cat_link_v1";
+  const IDENTITY_KEY = "med_exam_cluster2_identity_v1"; // saved by app.js
   const POINTS = { "answer-correct": 2, "answer-wrong": 1, note: 5, upload: 10 };
   const DAILY_CAPS = { note: 3, upload: 5 };
   const NOTE_MIN_LENGTH = 20;
-  const DEFAULT_EQUIPPED = {
-    hat: "hat-none", glasses: "glasses-none", shirt: "shirt-none",
-    pants: "pants-none", coat: "coat-none", shoes: "shoes-none",
-    item: "item-none", bg: "bg-clinic", fx: "fx-none", color: "color-orange",
-  };
-  const FREE_COLORS = ["color-black", "color-white"];
   // When the update that undressed those cats went live. Older cats get the
   // clothes back; cats born later stay undressed.
   const UNDRESSED_AT = Date.parse("2026-12-22T12:10:00Z");
-  // Free clothes. Until version 2 they were the default outfit.
-  const FREE_CLOTHES = {
-    shirt: "shirt-tee", pants: "pants-jeans", coat: "coat-white", shoes: "shoes-sneakers",
-  };
   const STATE_VERSION = 2;
-  // Level curve on lifetime points: fast start (level 2 after one good
-  // session, ~50 pts), then gradually slower. Cumulative thresholds:
-  // L1 0, L2 50, L3 150, L4 300, L5 550, L6 900, L7 1400, L8 2100,
-  // L9 3000, L10 4200; beyond that +1500 per level.
-  const LEVEL_THRESHOLDS = [0, 50, 150, 300, 550, 900, 1400, 2100, 3000, 4200];
-  function levelForLifetime(lifetime) {
-    const pts = Math.max(0, Math.floor(lifetime || 0));
-    let level = 1;
-    for (let i = 1; i < LEVEL_THRESHOLDS.length; i += 1) {
-      if (pts >= LEVEL_THRESHOLDS[i]) level = i + 1;
-    }
-    if (pts >= LEVEL_THRESHOLDS[LEVEL_THRESHOLDS.length - 1]) {
-      level = LEVEL_THRESHOLDS.length +
-        Math.floor((pts - LEVEL_THRESHOLDS[LEVEL_THRESHOLDS.length - 1]) / 1500);
-    }
-    const currentAt = level <= LEVEL_THRESHOLDS.length
-      ? LEVEL_THRESHOLDS[level - 1]
-      : LEVEL_THRESHOLDS[LEVEL_THRESHOLDS.length - 1] + (level - LEVEL_THRESHOLDS.length) * 1500;
-    const nextAt = level < LEVEL_THRESHOLDS.length
-      ? LEVEL_THRESHOLDS[level]
-      : LEVEL_THRESHOLDS[LEVEL_THRESHOLDS.length - 1] + (level - LEVEL_THRESHOLDS.length + 1) * 1500;
-    return { level, currentAt, nextAt, intoLevel: pts - currentAt, levelSpan: nextAt - currentAt };
-  }
   const DEFAULT_OWNED = [...Object.values(DEFAULT_EQUIPPED), ...Object.values(FREE_CLOTHES), ...FREE_COLORS];
   const RARITY_LABELS = { default: "ברירת מחדל", common: "רגיל", rare: "נדיר", epic: "אפי", legendary: "אגדי" };
   const ACTION_LABELS = {
@@ -74,6 +51,14 @@
       owned: [...DEFAULT_OWNED],
       equipped: { ...DEFAULT_EQUIPPED },
       outfitRestored: false,
+      owner: "", // the profile this cat belongs to
+      equippedAt: {}, // slot -> when the user chose it
+      publicAt: {}, // userId -> when the opt-in was last changed
+      // Set by the first sync (see cat-ledger.js); null until then.
+      base: null,
+      prepaid: {},
+      bought: {},
+      paid: {},
       rewarded: { day: todayKey(), answers: {}, notes: 0, uploads: 0 },
       log: [],
       credited: { answers: {}, notes: {}, uploads: {}, unknownUploads: 0 },
@@ -128,6 +113,15 @@
         if (Number.isInteger(total)) state.adminApplied[userId] = total;
       }
     }
+    if (typeof raw.owner === "string") state.owner = raw.owner;
+    state.equippedAt = numberMap(raw.equippedAt);
+    state.publicAt = numberMap(raw.publicAt);
+    if (raw.base && typeof raw.base === "object") {
+      state.base = raw.base;
+      for (const part of ["prepaid", "bought", "paid"]) {
+        if (raw[part] && typeof raw[part] === "object") state[part] = raw[part];
+      }
+    }
     // Saved by the first release, or with points earned in its time.
     if (raw.outfitRestored === true) state.outfitRestored = true;
     else if (!(raw.version >= 2) || state.log.some((entry) => entry?.ts < UNDRESSED_AT)) {
@@ -141,10 +135,18 @@
   function restoreOriginalOutfit(state) {
     if (state.outfitRestored) return false;
     for (const [slot, id] of Object.entries(FREE_CLOTHES)) {
-      if (state.equipped[slot] === DEFAULT_EQUIPPED[slot]) state.equipped[slot] = id;
+      if (state.equipped[slot] === DEFAULT_EQUIPPED[slot] && !state.equippedAt[slot]) state.equipped[slot] = id;
     }
     state.outfitRestored = true;
     return true;
+  }
+
+  function numberMap(raw) {
+    const out = {};
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      for (const [key, value] of Object.entries(raw)) if (Number.isFinite(value)) out[key] = value;
+    }
+    return out;
   }
 
   function flagMap(raw) {
@@ -187,23 +189,28 @@
       // Answered today: the same question must not pay again today.
       if (attempt.ts && todayKey(new Date(attempt.ts)) === today) state.rewarded.answers[qId] = true;
       result.answers += 1;
-      result.points += POINTS[attempt.isCorrect ? "answer-correct" : "answer-wrong"];
+      const value = POINTS[attempt.isCorrect ? "answer-correct" : "answer-wrong"];
+      result.points += value;
+      if (state.base) state.paid[`h:${qId}:${attempt.ts ? todayKey(new Date(attempt.ts)) : "0"}`] = value;
     }
     for (const [qId, textLength] of Object.entries(activity?.notes || {})) {
       if (credited.notes[qId] || !(textLength >= NOTE_MIN_LENGTH)) continue;
       credited.notes[qId] = true;
       result.notes += 1;
       result.points += POINTS.note;
+      if (state.base) state.paid[`n:${qId}`] = POINTS.note;
     }
     for (const id of activity?.uploads || []) {
       if (!id || credited.uploads[id]) continue;
       credited.uploads[id] = true;
       if (credited.unknownUploads > 0) {
         credited.unknownUploads -= 1; // already paid when it was uploaded
+        if (state.base) state.paid[`u:${id}`] = 0;
         continue;
       }
       result.uploads += 1;
       result.points += POINTS.upload;
+      if (state.base) state.paid[`u:${id}`] = POINTS.upload;
     }
     if (result.points > 0) {
       state.points += result.points;
@@ -229,8 +236,9 @@
     return Boolean(userId) && state.publicUsers[userId] === true;
   }
 
-  function setPublicInState(state, userId, enabled) {
+  function setPublicInState(state, userId, enabled, now = Date.now()) {
     if (!userId) return false;
+    state.publicAt[userId] = now;
     if (enabled) {
       state.publicUsers[userId] = true;
       delete state.pendingRemovals[userId];
@@ -241,53 +249,137 @@
     return true;
   }
 
-  // The server sends the running total of admin corrections for this user;
-  // only the part this device has not applied yet changes the balance.
-  function applyAdminAdjustment(state, userId, adjustTotal, now = new Date()) {
-    if (!userId || !Number.isInteger(adjustTotal)) return 0;
+  // What this device sends to the server. Before its first sync that is its
+  // totals, which the server merges by taking the higher side.
+  function toShared(state, userId) {
+    const equipped = {};
+    for (const slot of Object.keys(DEFAULT_EQUIPPED)) {
+      equipped[slot] = [state.equipped[slot], state.equippedAt[slot] || 0];
+    }
+    const common = {
+      v: 1,
+      equipped,
+      public: {
+        on: isPublicFor(state, userId),
+        at: state.publicAt[userId] || (state.pendingRemovals[userId] ? 1 : 0),
+      },
+      rewarded: state.rewarded,
+      log: state.log,
+      outfitRestored: state.outfitRestored,
+    };
+    if (state.base) {
+      return { ...common, base: state.base, prepaid: state.prepaid, bought: state.bought, paid: state.paid };
+    }
+    const applied = state.adminApplied[userId] || 0;
+    const { answers, notes, uploads, unknownUploads } = state.credited;
+    const prepaid = Object.fromEntries(
+      state.owned.filter((id) => Ledger.itemRank(id) === 2).map((id) => [id, true]));
+    return {
+      ...common,
+      join: {
+        lifetime: state.lifetime - applied, balance: state.points - applied,
+        answers, notes, uploads, unknownUploads, prepaid,
+      },
+    };
+  }
+
+  // Merges the server's shared state into this device's. adjustTotal is the
+  // running total of the admin's corrections; returns how much of it is new.
+  function applyShared(state, shared, userId, adjustTotal = 0, now = new Date()) {
+    if (!userId || !shared?.base) return 0;
+    const merged = Ledger.merge(shared, toShared(state, userId));
+    const { base, paid, bought, prepaid } = merged;
+    Object.assign(state, { base, paid, bought, prepaid });
+    state.owned = [...new Set([...state.owned, ...Object.keys(prepaid), ...Object.keys(bought)])];
+    for (const [slot, [id, at]] of Object.entries(merged.equipped)) {
+      state.equipped[slot] = id;
+      if (at) state.equippedAt[slot] = at;
+    }
+    const { credited } = state;
+    Object.assign(credited.answers, base.answers);
+    Object.assign(credited.notes, base.notes);
+    Object.assign(credited.uploads, base.uploads);
+    let consumed = 0;
+    for (const [key, points] of Object.entries(paid)) {
+      const id = key.slice(2);
+      if (key[0] === "a" || key[0] === "h") credited.answers[id.slice(0, id.lastIndexOf(":"))] = true;
+      else if (key[0] === "n") credited.notes[id] = true;
+      else {
+        credited.uploads[id] = true;
+        if (points === 0) consumed += 1;
+      }
+    }
+    credited.unknownUploads = Math.max(0, base.unknownUploads - consumed);
+    if (merged.rewarded.day) state.rewarded = merged.rewarded;
+    state.log = merged.log;
+    state.outfitRestored = merged.outfitRestored;
+    setPublicInState(state, userId, merged.public.on, merged.public.at);
+    delete state.pendingRemovals[userId]; // the server has applied it
+
     const delta = adjustTotal - (state.adminApplied[userId] || 0);
-    if (!delta) return 0;
+    const ref = `adj:${adjustTotal}`;
+    if (delta && !state.log.some((entry) => entry.action === "admin" && entry.ref === ref)) {
+      pushLog(state, { ts: now.getTime(), action: "admin", ref, pts: delta });
+    }
     state.adminApplied[userId] = adjustTotal;
-    state.points = Math.max(0, state.points + delta);
-    state.lifetime = Math.max(state.points, state.lifetime + delta);
-    pushLog(state, { ts: now.getTime(), action: "admin", ref: "", pts: delta });
+    Object.assign(state, Ledger.totals(merged, adjustTotal));
     return delta;
+  }
+
+  // This device's cat moves to another profile. "replace" takes that profile's
+  // cat instead; otherwise the cat goes along and is merged on the next sync.
+  function moveToProfile(state, userId, mode, saved = null) {
+    if (mode === "replace") {
+      const next = saved ? normalizeState(saved) : defaultState();
+      next.owner = userId;
+      return next;
+    }
+    return { ...state, owner: userId, base: null, prepaid: {}, bought: {}, paid: {} };
   }
 
   // Pure award logic (unit-tested): mutates state, returns points granted.
   function awardInState(state, action, refId, meta = {}, now = new Date()) {
     const value = POINTS[action];
     if (!value) return 0;
-    rollDay(state, todayKey(now));
+    const day = todayKey(now);
+    rollDay(state, day);
+    let paidKey = "";
     if (action === "answer-correct" || action === "answer-wrong") {
       const key = String(refId || "");
-      if (!key || state.rewarded.answers[key]) return 0;
+      paidKey = `a:${key}:${day}`;
+      if (!key || state.rewarded.answers[key] || (state.base && paidKey in state.paid)) return 0;
       state.rewarded.answers[key] = true;
       state.credited.answers[key] = true;
     } else if (action === "note") {
       if (meta.isEditing) return 0;
       if ((meta.textLength || 0) < NOTE_MIN_LENGTH) return 0;
-      const key = `note:${String(refId || "")}`;
+      const id = String(refId || "");
+      const key = `note:${id}`;
+      paidKey = `n:${id}`;
       if (state.rewarded.answers[key]) return 0;
       // Marked even when the daily cap refuses it, or history would pay it later.
-      state.credited.notes[String(refId || "")] = true;
+      state.credited.notes[id] = true;
+      // Between shared devices a question's note pays once.
+      if (state.base && (paidKey in state.paid || state.base.notes[id])) return 0;
       if (state.rewarded.notes >= DAILY_CAPS.note) return 0;
       state.rewarded.answers[key] = true;
       state.rewarded.notes += 1;
     } else if (action === "upload") {
       const key = String(refId || "");
-      if (key && state.credited.uploads[key]) return 0;
+      paidKey = `u:${key || now.getTime()}`;
+      if (key && (state.credited.uploads[key] || (state.base && (paidKey in state.paid || state.base.uploads[key])))) return 0;
       if (key) state.credited.uploads[key] = true;
       if (state.rewarded.uploads >= DAILY_CAPS.upload) return 0;
       state.rewarded.uploads += 1;
     }
+    if (state.base) state.paid[paidKey] = value;
     state.points += value;
     state.lifetime += value;
     pushLog(state, { ts: now.getTime(), action, ref: String(refId || ""), pts: value });
     return value;
   }
 
-  function buyInState(state, entry) {
+  function buyInState(state, entry, now = Date.now()) {
     if (!entry || state.owned.includes(entry.id)) return { ok: false, reason: "owned" };
     if ((entry.level || 1) > levelForLifetime(state.lifetime).level) {
       return { ok: false, reason: "level", requiredLevel: entry.level };
@@ -295,11 +387,13 @@
     if (state.points < entry.price) return { ok: false, reason: "insufficient" };
     state.points -= entry.price;
     state.owned.push(entry.id);
+    if (state.base) state.bought[entry.id] = entry.price;
     state.equipped[entry.slot] = entry.id;
+    state.equippedAt[entry.slot] = now;
     return { ok: true };
   }
 
-  const pure = { POINTS, DAILY_CAPS, NOTE_MIN_LENGTH, DEFAULT_EQUIPPED, FREE_CLOTHES, LEVEL_THRESHOLDS, levelForLifetime, todayKey, defaultState, normalizeState, awardInState, creditHistoryInState, buyInState, isPublicFor, setPublicInState, applyAdminAdjustment };
+  const pure = { POINTS, DAILY_CAPS, NOTE_MIN_LENGTH, DEFAULT_EQUIPPED, FREE_CLOTHES, LEVEL_THRESHOLDS, levelForLifetime, todayKey, defaultState, normalizeState, awardInState, creditHistoryInState, buyInState, isPublicFor, setPublicInState, toShared, applyShared, moveToProfile };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = pure;
     return;
@@ -316,6 +410,7 @@
   let lastFocused = null;
 
   let storageBroken = false; // blocked/full storage: keep the in-memory copy
+  claimState();
 
   function loadState() {
     try {
@@ -333,6 +428,43 @@
     } catch {
       /* unreadable: keep the in-memory copy */
     }
+    claimState();
+  }
+
+  // A tab left open while the device moved to another profile.
+  function isStaleTab(userId) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(IDENTITY_KEY) || "null")?.userId;
+      return Boolean(saved) && saved !== userId;
+    } catch {
+      return false;
+    }
+  }
+
+  // Keeps the stored cat matched to the profile that is signed in.
+  function claimState() {
+    const userId = catApiContext()?.userId;
+    if (!userId || isStaleTab(userId)) return;
+    let link = null;
+    try {
+      link = JSON.parse(localStorage.getItem(LINK_KEY) || "null");
+    } catch { /* ignore */ }
+    if (link?.to !== userId) link = null;
+    const owner = state.owner || link?.from || userId;
+    if (state.owner === userId && !link) return;
+    if (owner !== userId) {
+      let saved = null;
+      try {
+        // Nothing is thrown away: the previous profile's cat is kept aside.
+        localStorage.setItem(`${STORAGE_KEY}:${owner}`, JSON.stringify({ ...state, owner }));
+        saved = JSON.parse(localStorage.getItem(`${STORAGE_KEY}:${userId}`) || "null");
+      } catch { /* ignore */ }
+      state = moveToProfile(state, userId, link?.mode, saved);
+    } else {
+      state.owner = userId;
+    }
+    saveState();
+    try { localStorage.removeItem(LINK_KEY); } catch { /* ignore */ }
   }
 
   function saveState() {
@@ -357,13 +489,12 @@
     saveState(); // also when nothing was granted: the action is marked as counted
     if (granted <= 0) return granted;
     updateBalanceUI(granted);
-    schedulePointsSync();
+    scheduleSync();
     if (modalEl && !modalEl.classList.contains("hidden")) renderShop();
     const levelAfter = levelForLifetime(state.lifetime).level;
     if (levelAfter > levelBefore) {
       showShopMessage(`🎉 עלית לרמה ${levelAfter}! פריטים חדשים נפתחו בחנות`);
       document.dispatchEvent(new CustomEvent("cat-level-up", { detail: { level: levelAfter } }));
-      scheduleCatSync();
     }
     return granted;
   }
@@ -387,7 +518,7 @@
     }
     saveState();
     updateBalanceUI(result.points);
-    schedulePointsSync();
+    scheduleSync();
     const level = levelForLifetime(state.lifetime).level;
     if (modalEl && !modalEl.classList.contains("hidden")) {
       renderShop();
@@ -396,7 +527,6 @@
     document.dispatchEvent(new CustomEvent("cat-history-credited", {
       detail: { points: result.points, level, leveledUp: level > levelBefore },
     }));
-    if (level > levelBefore) scheduleCatSync();
     return result.points;
   }
 
@@ -501,8 +631,12 @@
   }
 
 
-  // ---- Stage B: sync equipped outfit to the cat area (opt-in only) ----
-  let catSyncTimer = null;
+  // ---- Sharing the shop state between devices ----
+  const URGENT_SYNC_MS = 800;
+  let syncTimer = null;
+  let sentState = ""; // the last state handed out
+  let syncedState = ""; // the state the server is known to hold
+
   function catApiContext() {
     try {
       return window.MikbatzCatContext?.() || null;
@@ -510,161 +644,95 @@
       return null;
     }
   }
-  async function sendCatProfile(ctx, body) {
-    try {
-      return await fetch(`${ctx.apiBase}/api/cats/me`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          "X-User-Id": ctx.userId,
-          "X-Client-Secret": ctx.clientSecret,
-        },
-        body: JSON.stringify(body),
-        cache: "no-store",
-      });
-    } catch {
-      return null; // API unavailable: local features keep working, retry later
-    }
-  }
 
-  // Empty slots and the original fur color are left out: the server fills them
-  // in, and a server that does not know them yet would reject the whole outfit.
-  function wornItems(equipped) {
-    return Object.fromEntries(Object.entries(equipped)
-      .filter(([, id]) => !id.endsWith("-none") && id !== DEFAULT_EQUIPPED.color));
-  }
-
-  // Reports the balance so the site admin can see it, and applies corrections.
-  let pointsSyncTimer = null;
-  let reportedPoints = ""; // the last report handed out, to know what is still unsent
-
-  function currentPointsReport(userId) {
-    return {
-      points: state.points,
-      lifetime: state.lifetime,
-      applied: state.adminApplied[userId] || 0,
-    };
-  }
-
-  // For a progress save, which carries the report along.
-  function pointsReport() {
+  function signedIn() {
     const ctx = catApiContext();
-    if (!ctx?.apiBase || !ctx.userId || !ctx.clientSecret) return null;
-    refreshState();
-    const report = currentPointsReport(ctx.userId);
-    reportedPoints = JSON.stringify(report);
-    return report;
+    return ctx?.apiBase && ctx.userId && ctx.clientSecret ? ctx : null;
   }
 
-  // The server took the report; apply any admin correction it answered with.
-  function applyPointsAck(adjustTotal) {
-    const ctx = catApiContext();
-    if (!ctx?.userId) return;
+  // For a progress save, which carries the state along.
+  function syncReport() {
+    const ctx = signedIn();
+    if (!ctx) return null;
     refreshState();
-    if (JSON.stringify(currentPointsReport(ctx.userId)) === reportedPoints) {
-      clearTimeout(pointsSyncTimer);
-      pointsSyncTimer = null;
-    }
-    applyAdjustment(ctx.userId, adjustTotal);
+    if (state.owner !== ctx.userId) return null;
+    const body = JSON.stringify(toShared(state, ctx.userId));
+    if (body === syncedState) return null;
+    sentState = body;
+    return JSON.parse(body);
   }
 
-  function applyAdjustment(userId, adjustTotal) {
+  // The server's answer: the merged state of all the user's devices.
+  function applySyncAck(data) {
+    const ctx = signedIn();
+    if (!ctx || !data?.state) return;
     refreshState();
-    const delta = applyAdminAdjustment(state, userId, adjustTotal);
-    if (!delta) return;
+    if (state.owner !== ctx.userId) return;
+    const changedInFlight = JSON.stringify(toShared(state, ctx.userId)) !== sentState;
+    const view = () => JSON.stringify([state.points, state.lifetime, state.equipped, state.owned]);
+    const before = view();
+    const pointsBefore = state.points;
+    applyShared(state, data.state, ctx.userId, data.adjustTotal || 0);
     saveState();
-    updateBalanceUI(Math.max(0, delta));
+    syncedState = changedInFlight ? "" : JSON.stringify(toShared(state, ctx.userId));
+    if (changedInFlight) {
+      scheduleSync();
+    } else {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+    if (view() === before) return;
+    updateBalanceUI(Math.max(0, state.points - pointsBefore));
     if (modalEl && !modalEl.classList.contains("hidden")) renderShop();
     document.dispatchEvent(new CustomEvent("cat-equipped-changed"));
-    scheduleCatSync();
-    schedulePointsSync(); // confirm the correction was applied
   }
 
-  async function pushCatPoints() {
-    clearTimeout(pointsSyncTimer);
-    pointsSyncTimer = null;
-    const ctx = catApiContext();
-    if (!ctx?.apiBase || !ctx.userId || !ctx.clientSecret) return false;
-    refreshState();
-    let data = null;
-    try {
-      const res = await fetch(`${ctx.apiBase}/api/cats/points`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          "X-User-Id": ctx.userId,
-          "X-Client-Secret": ctx.clientSecret,
-        },
-        body: JSON.stringify(currentPointsReport(ctx.userId)),
-        cache: "no-store",
-        keepalive: true,
-      });
-      if (res.ok) data = await res.json();
-    } catch {
-      /* offline: the next point change reports again */
-    }
-    if (!data) return false;
-    applyAdjustment(ctx.userId, data.adjustTotal);
-    return true;
-  }
-
-  function schedulePointsSync(delayMs = 60000) {
-    clearTimeout(pointsSyncTimer);
-    pointsSyncTimer = setTimeout(() => {
-      // Never a request of its own while a progress save can carry the report.
-      if (catApiContext()?.progressPending?.()) schedulePointsSync();
-      else void pushCatPoints();
-    }, delayMs);
-  }
-
-  async function pushCatProfile() {
-    let ctx = catApiContext();
-    if (!ctx?.apiBase || !ctx.userId || !ctx.clientSecret) return false;
+  async function syncCatState({ keepalive = false } = {}) {
+    clearTimeout(syncTimer);
+    syncTimer = null;
+    let ctx = signedIn();
+    if (!ctx) return false;
     refreshState();
     if (isPublicFor(state, ctx.userId)) {
       // The server only accepts identities it already knows.
       try { await ctx.ensureRegistered?.(); } catch { /* the request below reports it */ }
-      ctx = catApiContext() || ctx;
+      ctx = signedIn() || ctx;
       refreshState();
-      if (!isPublicFor(state, ctx.userId)) return false;
-      const res = await sendCatProfile(ctx, {
-        visible: true,
-        equipped: wornItems(state.equipped),
-        level: levelForLifetime(state.lifetime).level,
+    }
+    if (state.owner !== ctx.userId) return false;
+    const body = JSON.stringify(toShared(state, ctx.userId));
+    sentState = body;
+    let data = null;
+    try {
+      const res = await fetch(`${ctx.apiBase}/api/cats/state`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-User-Id": ctx.userId,
+          "X-Client-Secret": ctx.clientSecret,
+        },
+        body: `{"state":${body}}`,
+        cache: "no-store",
+        // Browsers refuse large keepalive bodies.
+        keepalive: keepalive && body.length < 30000,
       });
-      if (!res?.ok) return false;
-      // The server knows the cat is older than the update even when this
-      // device's records no longer show it.
-      let data = null;
-      try { data = await res.json(); } catch { /* published all the same */ }
-      if (data?.wasDressed) {
-        refreshState();
-        if (restoreOriginalOutfit(state)) {
-          saveState();
-          announceEquipped();
-          if (modalEl && !modalEl.classList.contains("hidden")) renderShop();
-          scheduleCatSync();
-        }
-      }
-      return true;
+      if (res.ok) data = await res.json();
+    } catch {
+      /* offline: local features keep working, the next change tries again */
     }
-    if (!state.pendingRemovals[ctx.userId]) return true;
-    const res = await sendCatProfile(ctx, { visible: false });
-    // 404: the server has no such identity (or no cat area), so nothing is published.
-    if (!res || !(res.ok || res.status === 404)) return false;
-    refreshState();
-    if (!isPublicFor(state, ctx.userId)) {
-      delete state.pendingRemovals[ctx.userId];
-      saveState();
-    }
+    if (!data?.state || catApiContext()?.userId !== ctx.userId) return false;
+    applySyncAck(data);
     return true;
   }
 
-  function scheduleCatSync() {
-    const userId = catApiContext()?.userId;
-    if (!userId || !(isPublicFor(state, userId) || state.pendingRemovals[userId])) return;
-    clearTimeout(catSyncTimer);
-    catSyncTimer = setTimeout(() => { void pushCatProfile(); }, 800);
+  // Ordinary changes wait, so a progress save can carry them.
+  function scheduleSync(delayMs = 60000) {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      syncTimer = null;
+      if (delayMs > URGENT_SYNC_MS && catApiContext()?.progressPending?.()) scheduleSync(delayMs);
+      else void syncCatState();
+    }, delayMs);
   }
 
   async function setPublicCat(enabled) {
@@ -677,7 +745,7 @@
     }
     saveState();
     renderShop();
-    const ok = await pushCatProfile();
+    const ok = await syncCatState();
     showShopMessage(
       enabled
         ? ok
@@ -693,10 +761,11 @@
   function equip(entry) {
     refreshState();
     state.equipped[entry.slot] = entry.id;
+    state.equippedAt[entry.slot] = Date.now();
     tryOn = null;
     saveState();
     announceEquipped();
-    scheduleCatSync();
+    scheduleSync(URGENT_SYNC_MS);
     renderShop();
   }
 
@@ -714,9 +783,8 @@
     tryOn = null;
     saveState();
     updateBalanceUI();
-    schedulePointsSync();
     announceEquipped();
-    scheduleCatSync();
+    scheduleSync(URGENT_SYNC_MS);
     renderShop();
     showShopMessage(`🎉 "${entry.name}" נפתח ונלבש!`);
     modalEl?.querySelector(".cat-shop-stage")?.classList.add("cat-shop-celebrate");
@@ -756,7 +824,7 @@
           </div>
           <span class="cat-shop-level-next muted"></span>
         </div>
-        <p class="cat-shop-how muted">מענה נכון 2 · מענה שגוי 1 · הערה לקהילה 5 · העלאת שאלה 10<br>גם מה שכבר ענית, כתבת והעלית נספר, פעם אחת לכל שאלה או הערה (הערה: מ־20 תווים).<br>יתרת הנקודות נראית גם למנהל האתר, והוא יכול לעדכן אותה.</p>
+        <p class="cat-shop-how muted">מענה נכון 2 · מענה שגוי 1 · הערה לקהילה 5 · העלאת שאלה 10<br>גם מה שכבר ענית, כתבת והעלית נספר, פעם אחת לכל שאלה או הערה (הערה: מ־20 תווים).<br>הנקודות, הפריטים והלבוש נשמרים בשרת ומסתנכרנים בין המכשירים המחוברים, יחד עם רשימת השאלות שכבר זיכו בנקודות.<br>יתרת הנקודות נראית גם למנהל האתר, והוא יכול לעדכן אותה.</p>
         <div class="cat-shop-stage"></div>
         <p class="cat-shop-message" role="status" aria-live="polite"></p>
         <div class="cat-shop-actions">
@@ -885,7 +953,7 @@
     modalEl.querySelector(".cat-shop-close")?.focus();
     syncHistory();
     void refreshUploads();
-    schedulePointsSync(500);
+    scheduleSync(URGENT_SYNC_MS);
   }
 
   function closeShop() {
@@ -968,12 +1036,11 @@
   syncHistory();
   if (!state.uploadsChecked[catApiContext()?.userId]) void refreshUploads();
   updateBalanceUI();
-  scheduleCatSync(); // re-sync outfit/level, or retry a pending removal
-  schedulePointsSync();
-  // Leaving the page: send a report that is still waiting.
+  scheduleSync(URGENT_SYNC_MS); // fetch what other devices changed
+  // Leaving the page: send a change that is still waiting.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && pointsSyncTimer && !catApiContext()?.progressPending?.()) {
-      void pushCatPoints();
+    if (document.visibilityState === "hidden" && syncTimer && !catApiContext()?.progressPending?.()) {
+      void syncCatState({ keepalive: true });
     }
   });
   renderSiteCat();
@@ -988,9 +1055,9 @@
 
   window.MikbatzCat = {
     award,
-    pointsReport,
-    applyPointsAck,
-    syncProfile: scheduleCatSync,
+    syncReport,
+    applySyncAck,
+    syncProfile: () => scheduleSync(URGENT_SYNC_MS),
     syncHistory,
     openShop,
     closeShop,

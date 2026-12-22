@@ -17969,9 +17969,10 @@
     const sentSecret = userIdentity.clientSecret;
     const snapshotJson = JSON.stringify(progress);
     // One request instead of three: the answer to this save also carries what a
-    // poll would return, and the body carries the Dr. Cat points report. A
+    // poll would return, and the body carries changed Dr. Cat state. A
     // signed-in admin keeps polling, because the session is checked there.
-    const points = window.MikbatzCat?.pointsReport?.() || null;
+    // Not on keepalive saves, whose size is limited.
+    const cat = keepalive ? null : window.MikbatzCat?.syncReport?.() || null;
     const fullSync = !keepalive && !replace && !adminState.authenticated && lastCommunityVersion > 0;
     const sync = fullSync
       ? {
@@ -17979,10 +17980,10 @@
           announcementId: lastKnownAnnouncementId || "",
           cq: 1,
           delta: 1,
-          ...(points ? { points } : {}),
+          ...(cat ? { cat } : {}),
         }
-      : points
-        ? { light: true, points }
+      : cat
+        ? { light: true, cat }
         : null;
     const requestStartedAt = Date.now();
     const requestBody = JSON.stringify({
@@ -18053,7 +18054,7 @@
         updateSyncStatusUI();
         markCloudIdentityRegistered();
         if (data.sync) {
-          if (data.sync.points?.ok) window.MikbatzCat?.applyPointsAck?.(data.sync.points.adjustTotal);
+          if (data.sync.cat?.ok) window.MikbatzCat?.applySyncAck?.(data.sync.cat);
           if (data.sync.communityVersion) {
             handleUserBlockedState(false);
             if (data.sync.identity) applyServerIdentityUpdate(data.sync.identity);
@@ -18475,7 +18476,13 @@
       progress = { ...defaultProgress(), ...nextProgress };
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+        // Tells the Dr. Cat shop how to treat the cat this device had.
+        if (guestUserId !== userIdentity.userId) {
+          localStorage.setItem("med_exam_cluster2_cat_link_v1",
+            JSON.stringify({ from: guestUserId, to: userIdentity.userId, mode }));
+        }
       } catch {}
+      window.MikbatzCat?.syncProfile?.();
       scheduleCatHistorySync();
 
       pendingSyncPreview = null;

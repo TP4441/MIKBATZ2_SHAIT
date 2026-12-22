@@ -7,7 +7,7 @@
 // - Cross-origin requests (Cloudflare Worker API, R2 note images, fonts):
 //   network only. API responses are NEVER cached, so sync, notes and
 //   presence can never serve stale data.
-const VERSION = "2026-12-22-cat-clothes";
+const VERSION = "2026-12-22-cat-devices";
 const SHELL_CACHE = `mikbatz2-shell-${VERSION}`;
 const RUNTIME_CACHE = `mikbatz2-runtime-${VERSION}`;
 
@@ -24,19 +24,20 @@ const PRECACHE_URLS = [
   "custom-questions.js?v=1630a0bf2b",
   "custom-questions-store.js?v=688666ce96",
   "community-delta.js?v=6480576adc",
-  "lazy-loader.js?v=f73e34ee87",
+  "lazy-loader.js?v=1fa096c90e",
   "shared-constants.js?v=7435170808",
   "home-dashboard.js?v=c8e6b93fbf",
-  "app.js?v=35c1ea2561",
+  "app.js?v=42f8f22e8d",
   "qr.js?v=2202e513e4",
   "drawboard.js?v=1aac81beb4",
   "export.js?v=a023212465",
   "medgemma-skills.js?v=dac7880835",
   "medgemma-chat.js?v=e3a7b038c9",
   "quotes-ticker.js?v=c8e5e7c098",
+  "cat-ledger.js?v=ba6ecda9ca",
   "cat-cosmetics.js?v=2911eeccc4",
   "cat-area.js?v=e3fa375573",
-  "cat-shop.js?v=90338405d8",
+  "cat-shop.js?v=b3f56b882a",
   "favicon.ico?v=20261130-cat-cutout",
   "assets/favicon-192x192.png?v=20261222-small",
   "assets/apple-touch-icon.png?v=20261222-small",
