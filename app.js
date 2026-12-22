@@ -361,7 +361,7 @@
 
   // State
   let serverOnline = false;
-  let currentMode = "practice"; // practice | exam | drill | flashcard | analytics | leaderboard | wisdom
+  let currentMode = "practice"; // home | practice | exam | drill | flashcard | analytics | leaderboard | wisdom
   let communityNotes = loadCommunityNotesCache(); // { qId: { userId: { author, emoji, category, text, updatedAt } } }
   let communityNoteReplies = loadCommunityNoteRepliesCache(); // { qId: { noteUserId: [ { replyId, parentReplyId, replyToAuthor, userId, author, emoji, category, text, createdAt, updatedAt } ] } }
   let communityProblems = loadCommunityProblemsCache(); // { qId: { userId: { type, text, author, emoji, category, updatedAt } } }
@@ -381,6 +381,14 @@
   const VALID_STUDY_MODES = new Set(["practice", "flashcard", "drill"]);
   const MAX_SESSION_ARRAY_LEN = 2000;
   const MAX_SIM_HISTORY_LEN = 100;
+  // Home dashboard state.
+  let lastStudyMode = "practice";
+  let pendingCatNotice = "";
+  let homeRefreshTimer = null;
+  let homeCloudReady = false;
+  let homeLeaderboardTriedAt = 0;
+  let homeCatRequested = false;
+  const homeHtml = new Map();
   let progress = loadProgress();
   const CLOUD_POLL_INTERVAL_MS = 90000; // 90 seconds while active (was 60s)
   const CLOUD_IDLE_POLL_INTERVAL_MS = 300000; // 5 minutes passive read-only check while idle (was 2m)
@@ -697,14 +705,21 @@
         .catch(() => showToast("חנות דוקטור חתול לא נטענה — נסו שוב"));
     };
     btn.addEventListener("click", openCatShop);
+    // Cat news waits for the dashboard instead of popping up mid-question.
+    const announceCat = (message) => {
+      if (currentMode === "home") showToast(message);
+      else pendingCatNotice = message;
+      scheduleHomeRefresh();
+    };
     document.addEventListener("cat-level-up", (event) => {
-      showToast(`🎉 עלית לרמה ${event.detail?.level}! פריטים חדשים נפתחו בחנות דוקטור חתול`);
+      announceCat(`🎉 עלית לרמה ${event.detail?.level}! פריטים חדשים נפתחו בחנות דוקטור חתול`);
     });
     document.addEventListener("cat-history-credited", (event) => {
       const { points, level, leveledUp } = event.detail || {};
       if (!leveledUp && !(points >= 20)) return;
-      showToast(`⭐ נוספו ${points} נקודות על פעילות שכבר עשית — דוקטור חתול ברמה ${level}`);
+      announceCat(`⭐ נוספו ${points} נקודות על פעילות שכבר עשית — דוקטור חתול ברמה ${level}`);
     });
+    document.addEventListener("cat-equipped-changed", () => scheduleHomeRefresh());
     window.MikbatzLazy?.scheduleIdle("cat");
   }
 
@@ -2001,6 +2016,7 @@
   }
 
   function updateIdentityUI() {
+    scheduleHomeRefresh();
     const label = `${userIdentity.emoji} ${userIdentity.name}`;
     const badge = el("userIdentityBadge");
     if (badge) badge.textContent = label;
@@ -4484,6 +4500,7 @@
       saveCustomQuestionsCache();
     }
     scheduleCatHistorySync();
+    scheduleHomeRefresh();
 
     if (runIdentityCheck && identityNeedsCloudCheck) {
       identityNeedsCloudCheck = false;
@@ -7759,7 +7776,7 @@
 
   // ---------- Command palette (Ctrl+K) ----------
   function paletteActions() {
-    const modes = [["practice", "📚 תרגול"], ["exam", "⏱️ סימולציית מבחן"], ["drill", "🎯 תיקון טעויות"], ["flashcard", "🃏 כרטיסיות"], ["analytics", "📊 אנליטיקה"], ["leaderboard", "🏆 לידרבורד"], ["wisdom", "👥 חכמת ההמונים"]];
+    const modes = [["home", "🏠 בית"], ["practice", "📚 תרגול"], ["exam", "⏱️ סימולציית מבחן"], ["drill", "🎯 תיקון טעויות"], ["flashcard", "🃏 כרטיסיות"], ["analytics", "📊 אנליטיקה"], ["leaderboard", "🏆 לידרבורד"], ["wisdom", "👥 חכמת ההמונים"]];
     const actions = modes.map(([mode, label]) => ({ label, hint: "מצב", run: () => switchMode(mode, { fromUser: true }) }));
     actions.push(
       { label: "🧭 השאלה הבאה שהכי שווה", hint: "פעולה", run: () => smartNext() },
@@ -8006,11 +8023,12 @@
     showToast("🔄 התחלת מהתחלה (שאלה 1)");
   }
 
-  function applyStudySessionState(session, { showToastInfo = false, fromOtherDevice = false } = {}) {
+  function applyStudySessionState(session, { showToastInfo = false, fromOtherDevice = false, goToStudy = false } = {}) {
     if (!session || typeof session !== "object") return false;
     const clean = sanitizeStudySession(session);
     if (!clean) return false;
 
+    const stayHome = currentMode === "home" && !goToStudy;
     isRestoringSession = true;
     try {
       const f = clean.filters || {};
@@ -8058,6 +8076,11 @@
       switchMode(clean.mode, { persist: false });
     } finally {
       isRestoringSession = false;
+    }
+
+    if (stayHome) {
+      switchMode("home", { persist: false });
+      return true;
     }
 
     if (showToastInfo) {
@@ -8740,34 +8763,37 @@
     renderResumeSimBanner();
   }
 
+  function getSavedSimSummary() {
+    const saved = progress.activeSim;
+    if (!saved || !Array.isArray(saved.questionIds) || saved.questionIds.length === 0) return null;
+
+    const validSet = new Set(saved.questionIds.filter((id) => Q_MAP.has(id)));
+    if (validSet.size === 0) return null;
+
+    const answered = saved.answers && typeof saved.answers === "object"
+      ? Object.keys(saved.answers).filter((id) => validSet.has(id)).length
+      : 0;
+    const timeText = saved.hasTimer
+      ? saved.timerHidden
+        ? "טיימר מוסתר"
+        : `נותרו ${formatMmSs(saved.deadline ? Math.max(0, Math.ceil((saved.deadline - Date.now()) / 1000)) : saved.secondsLeft)}`
+      : "ללא טיימר";
+    return { label: saved.label || "", answered, total: validSet.size, timeText };
+  }
+
   function renderResumeSimBanner() {
     const banner = el("resumeSimBanner");
     const textEl = el("resumeSimText");
     if (!banner || !textEl) return;
 
-    const saved = progress.activeSim;
-    if (!saved || simState.active || !Array.isArray(saved.questionIds) || saved.questionIds.length === 0) {
+    const saved = simState.active || currentMode === "home" ? null : getSavedSimSummary();
+    if (!saved) {
       banner.classList.add("hidden");
       return;
     }
 
-    const validSet = new Set(saved.questionIds.filter((id) => Q_MAP.has(id)));
-    if (validSet.size === 0) {
-      banner.classList.add("hidden");
-      return;
-    }
-
-    const answeredCount = saved.answers && typeof saved.answers === "object"
-      ? Object.keys(saved.answers).filter((id) => validSet.has(id)).length
-      : 0;
-    const totalCount = validSet.size;
-    const timerPart = saved.hasTimer
-      ? saved.timerHidden
-        ? " · טיימר מוסתר"
-        : ` · נותרו ${formatMmSs(saved.deadline ? Math.max(0, Math.ceil((saved.deadline - Date.now()) / 1000)) : saved.secondsLeft)}`
-      : " · ללא טיימר";
     const labelPart = saved.label ? ` · ${saved.label}` : "";
-    textEl.textContent = `יש לך סימולציה שלא הושלמה${labelPart} (${answeredCount}/${totalCount} שאלות${timerPart})`;
+    textEl.textContent = `יש לך סימולציה שלא הושלמה${labelPart} (${saved.answered}/${saved.total} שאלות · ${saved.timeText})`;
     banner.classList.remove("hidden");
   }
 
@@ -10720,6 +10746,15 @@
     return Array.from(byId.values());
   }
 
+  function compareBySolved(a, b) {
+    return (
+      b.solvedCount - a.solvedCount ||
+      b.notesCount - a.notesCount ||
+      b.lastSeenAt - a.lastSeenAt ||
+      a.name.localeCompare(b.name, "he")
+    );
+  }
+
   function getMedalForRank(rank) {
     if (rank === 1) return { emoji: "🥇", label: "מקום 1", cls: "rank-gold" };
     if (rank === 2) return { emoji: "🥈", label: "מקום 2", cls: "rank-silver" };
@@ -10895,22 +10930,7 @@
     const merged = getMergedLeaderboardEntries();
     const ranked = merged
       .filter((entry) => (isNotesSort ? entry.notesCount > 0 : entry.solvedCount > 0))
-      .sort((a, b) => {
-        if (isNotesSort) {
-          return (
-            b.notesCount - a.notesCount ||
-            b.solvedCount - a.solvedCount ||
-            b.lastSeenAt - a.lastSeenAt ||
-            a.name.localeCompare(b.name, "he")
-          );
-        }
-        return (
-          b.solvedCount - a.solvedCount ||
-          b.notesCount - a.notesCount ||
-          b.lastSeenAt - a.lastSeenAt ||
-          a.name.localeCompare(b.name, "he")
-        );
-      });
+      .sort((a, b) => (isNotesSort ? b.notesCount - a.notesCount || compareBySolved(a, b) : compareBySolved(a, b)));
 
     const myIndex = ranked.findIndex((e) => e.userId === userIdentity.userId);
     const myRank = myIndex >= 0 ? myIndex + 1 : null;
@@ -12574,12 +12594,15 @@
     notesExpanded = false;
     lastRenderedQId = null;
     hideMarkerFloatingPill();
-    document.querySelectorAll("#modeTabs .tab-btn").forEach((b) => {
+    if (isStudyMode(mode)) lastStudyMode = mode;
+    document.body.dataset.view = mode;
+    document.querySelectorAll("#modeTabs [data-mode]").forEach((b) => {
       const isActive = b.dataset.mode === mode;
       b.classList.toggle("active", isActive);
-      b.setAttribute("aria-selected", isActive ? "true" : "false");
-      b.tabIndex = isActive ? 0 : -1;
+      if (isActive) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
     });
+    el("btnNavMore")?.classList.toggle("active", Boolean(el("navMoreMenu")?.querySelector(`[data-mode="${mode}"]`)));
     // studyView is shared by practice/drill/flashcard; point it at the active tab.
     const activePanelId = isStudyMode(mode)
       ? "studyView"
@@ -12590,6 +12613,7 @@
     syncFocusModeUI();
     el("filterPanel").classList.toggle("hidden", !isStudy);
     el("statusFilterRow")?.classList.toggle("hidden", mode === "drill");
+    el("homeView").classList.toggle("hidden", mode !== "home");
     el("studyView").classList.toggle("hidden", !isStudy);
     el("examView").classList.toggle("hidden", mode !== "exam");
     el("analyticsView").classList.toggle("hidden", mode !== "analytics");
@@ -12620,14 +12644,21 @@
       openWisdomView();
     }
 
-    if (persist && !isRestoringSession) {
+    // The dashboard is never saved as the place to resume.
+    if (persist && !isRestoringSession && mode !== "home") {
       persistStudySession();
     }
     updateExamFocusModeUI();
+    renderResumeSimBanner();
+    if (mode === "home") {
+      if (prevMode !== "home") window.scrollTo(0, 0);
+      renderHome();
+    }
   }
 
   function renderCurrentView() {
-    if (currentMode === "analytics") renderAnalytics();
+    if (currentMode === "home") renderHome();
+    else if (currentMode === "analytics") renderAnalytics();
     else if (currentMode === "leaderboard") renderLeaderboard();
     else if (currentMode === "wisdom") renderWisdomView({ preserveScroll: true });
     else if (currentMode === "exam") {
@@ -12672,28 +12703,170 @@
       .replace(/"/g, "&quot;");
   }
 
+  // Home dashboard
+  function scheduleHomeRefresh() {
+    clearTimeout(homeRefreshTimer);
+    homeRefreshTimer = setTimeout(() => renderHome(), 60);
+  }
+
+  function getHomeSim() {
+    if (simState.active) {
+      return {
+        label: simState.label || "סימולציה",
+        answered: simState.answers.size,
+        total: simState.questions.length,
+        timeText: "פועלת עכשיו",
+        running: true,
+      };
+    }
+    const saved = getSavedSimSummary();
+    return saved ? { ...saved, label: saved.label || "סימולציה" } : null;
+  }
+
+  // filteredList still holds the last study view, restored or visited.
+  function getHomeNextQuestion() {
+    const q = filteredList[currentIndex];
+    if (!q) return null;
+    const modeLabel = { practice: "תרגול", drill: "תיקון טעויות", flashcard: "כרטיסיות" }[lastStudyMode];
+    const scope = lastStudyMode === "drill"
+      ? "שאלות לתיקון"
+      : filteredList.length < QUESTIONS.length ? "לפי הסינון השמור" : "כל השאלות";
+    return { modeLabel, exam: q.exam, num: q.num, count: filteredList.length, scope };
+  }
+
+  function getHomeCommunity(home) {
+    const ranked = getMergedLeaderboardEntries()
+      .filter((entry) => entry.solvedCount > 0)
+      .sort(compareBySolved)
+      .map((entry, i) => ({
+        rank: i + 1,
+        emoji: entry.emoji,
+        name: entry.name,
+        score: entry.solvedCount,
+        isMe: entry.userId === userIdentity.userId,
+      }));
+    const unavailable = !isCloudApiConfigured() || (leaderboardError && !leaderboardLoaded);
+    const notes = home
+      .recentNotes(communityNotes, 30)
+      .filter((note) => Q_MAP.has(note.qId))
+      .slice(0, 3)
+      .map((note) => ({ ...note, where: `${Q_MAP.get(note.qId).exam} · שאלה ${Q_MAP.get(note.qId).num}` }));
+    return {
+      status: unavailable ? "offline" : leaderboardLoaded ? "ready" : "loading",
+      top: ranked.slice(0, 3),
+      me: ranked.find((entry) => entry.isMe) || null,
+      notes,
+    };
+  }
+
+  function getHomeCat() {
+    const api = window.MikbatzCat;
+    if (!api?.levelInfo) return { level: 1, into: 0, span: 0, svg: "" };
+    const info = api.levelInfo();
+    return { level: info.level, into: info.intoLevel, span: info.levelSpan, svg: api.renderCatSvg() };
+  }
+
+  // Same data and definitions as the analytics view.
+  function buildHomeModel(home) {
+    const today = todayKey();
+    const attempts = progress.attempts || {};
+    const subjects = home
+      .subjectReadiness(QUESTIONS, attempts, getSubject, getUniqueSubjects())
+      .map((row) => ({ ...row, label: formatSubject(row.key) }));
+    const lastSim = getSimHistoryList()[0];
+    return {
+      activeSim: getHomeSim(),
+      hasHistory:
+        Object.keys(attempts).length > 0 ||
+        getSimHistoryList().length > 0 ||
+        Object.values(lastIndexByMode).some((index) => index > 0),
+      next: getHomeNextQuestion(),
+      totalQuestions: QUESTIONS.length,
+      unsolved: QUESTIONS.filter((q) => !attempts[q.id]).length,
+      lastSimScore: lastSim ? computeSimEntryAnalysis(lastSim).scorePct : null,
+      drillCount: getDrillQuestions().length,
+      subjects,
+      week: home.lastSevenDays(progress.dailyStats, today),
+      streak: home.computeStreak(progress.dailyStats, today),
+      community: getHomeCommunity(home),
+      cat: getHomeCat(),
+    };
+  }
+
+  // The leaderboard is fetched from the dashboard only when missing or older than 5 minutes.
+  function loadHomeLeaderboard() {
+    if (!homeCloudReady || leaderboardLoading || !isCloudApiConfigured()) return;
+    if (Date.now() - Math.max(leaderboardLastFetchedAt, homeLeaderboardTriedAt) < 300000) return;
+    homeLeaderboardTriedAt = Date.now();
+    void fetchLeaderboard().then(scheduleHomeRefresh);
+  }
+
+  function renderHome() {
+    const home = window.MikbatzHome;
+    if (currentMode !== "home" || !home) return;
+    for (const [id, html] of Object.entries(home.renderSections(buildHomeModel(home)))) {
+      const mount = el(id);
+      // Unchanged sections are left alone so keyboard focus is not lost.
+      if (!mount || homeHtml.get(id) === html) continue;
+      homeHtml.set(id, html);
+      mount.innerHTML = html;
+    }
+    if (pendingCatNotice) {
+      showToast(pendingCatNotice);
+      pendingCatNotice = "";
+    }
+    if (!window.MikbatzCat && !homeCatRequested) {
+      homeCatRequested = true;
+      setTimeout(() => {
+        void window.MikbatzLazy?.load("cat").then(scheduleHomeRefresh).catch(() => {});
+      }, 1200);
+    }
+    loadHomeLeaderboard();
+  }
+
+  function openSubjectFromHome(subject) {
+    filters.source = "all";
+    filters.exams.clear();
+    filters.subjects = new Set([subject]);
+    filters.topics.clear();
+    filters.difficulties.clear();
+    filters.statuses.clear();
+    filters.search = "";
+    filters.recalledOnly = false;
+    switchMode("practice", { persist: false, fromUser: true });
+    renderFilterChips();
+    applyFilters();
+    persistStudySession();
+    showToast(`📌 מסונן לפי מקצוע: ${formatSubject(subject)}`);
+  }
+
+  function handleHomeAction(target) {
+    const action = target.dataset.homeAction;
+    if (action === "continue") switchMode(lastStudyMode, { fromUser: true });
+    else if (action === "tour") startOnboardingTour({ manual: true });
+    else if (action === "resume-sim") {
+      if (simState.active) switchMode("exam", { fromUser: true });
+      else resumeSavedSimulation();
+    } else if (action === "discard-sim") {
+      el("btnDiscardSim")?.click();
+      renderHome();
+    } else if (action === "subject") openSubjectFromHome(target.dataset.subject);
+    else if (action === "note") jumpToQuestionInPractice(target.dataset.qid);
+    else if (action === "cat-area") {
+      void window.MikbatzLazy?.load("cat")
+        .then((api) => api?.openCatArea())
+        .catch(() => showToast("אזור החתולים לא נטען — נסו שוב"));
+    } else switchMode(action, { fromUser: true }); // practice | exam | drill | leaderboard
+  }
+
   // Event bindings
   function bindEvents() {
-    const modeTabBtns = [...document.querySelectorAll("#modeTabs .tab-btn")];
-    modeTabBtns.forEach((btn) => {
+    document.querySelectorAll("#modeTabs [data-mode]").forEach((btn) => {
       btn.onclick = () => switchMode(btn.dataset.mode, { fromUser: true });
     });
-    // Arrow keys move focus only (manual activation): passing over the drill
-    // tab must not clear a drill session, and leaderboard/wisdom must not
-    // fire network loads until the user actually activates the tab.
-    // RTL: ArrowLeft moves to the next tab visually, ArrowRight to the previous.
-    el("modeTabs")?.addEventListener("keydown", (e) => {
-      const current = modeTabBtns.indexOf(document.activeElement);
-      if (current < 0) return;
-      let next = null;
-      if (e.key === "ArrowLeft") next = (current + 1) % modeTabBtns.length;
-      else if (e.key === "ArrowRight") next = (current - 1 + modeTabBtns.length) % modeTabBtns.length;
-      else if (e.key === "Home") next = 0;
-      else if (e.key === "End") next = modeTabBtns.length - 1;
-      if (next === null) return;
-      e.preventDefault();
-      modeTabBtns.forEach((b, i) => { b.tabIndex = i === next ? 0 : -1; });
-      modeTabBtns[next].focus();
+    el("homeView")?.addEventListener("click", (e) => {
+      const target = e.target.closest("[data-home-action]");
+      if (target) handleHomeAction(target);
     });
 
     el("btnResumeSim")?.addEventListener("click", () => resumeSavedSimulation());
@@ -13829,7 +14002,8 @@
         renderFilterChips();
         saveProgress({ syncCloud: true, immediateCloud: true });
         renderResumeSimBanner();
-        if (currentMode === "analytics") renderAnalytics();
+        if (currentMode === "home") renderHome();
+        else if (currentMode === "analytics") renderAnalytics();
         else if (currentMode === "leaderboard") renderLeaderboard();
         else if (currentMode === "wisdom") renderWisdomView();
         else if (currentMode === "exam") showExamSetupHome();
@@ -14138,7 +14312,7 @@
         }
         return;
       }
-      if (currentMode === "analytics" || currentMode === "leaderboard" || currentMode === "wisdom") return;
+      if (["home", "analytics", "leaderboard", "wisdom"].includes(currentMode)) return;
       if (filteredList.length === 0) return;
 
       const q = filteredList[currentIndex];
@@ -14265,7 +14439,6 @@
         ? "העלה מבחן או תרגוליישן (פרסום מיידי ללא אישור)"
         : "העלה מבחן או תרגוליישן (נשלח לאישור בדאשבורד)";
     }
-    document.querySelector('[data-tool="btnOpenContributeModal"]')?.classList.remove("hidden");
     if (isStudyMode(currentMode) && filteredList.length > 0) {
       const q = filteredList[currentIndex];
       if (q) {
@@ -17381,7 +17554,7 @@
               return;
             }
             if (progress.studySession) {
-              applyStudySessionState(progress.studySession, { showToastInfo: false });
+              applyStudySessionState(progress.studySession, { showToastInfo: false, goToStudy: true });
             }
           },
           duration: 7000,
@@ -17399,7 +17572,9 @@
         activeTag === "simReviewNoteInput" ||
         Boolean(document.activeElement?.classList?.contains("note-reply-textarea")) ||
         Boolean(document.activeElement?.classList?.contains("wisdom-note-textarea"));
-      if (currentMode === "analytics") {
+      if (currentMode === "home") {
+        renderHome();
+      } else if (currentMode === "analytics") {
         renderAnalytics();
       } else if (currentMode === "leaderboard") {
         renderLeaderboard();
@@ -18090,30 +18265,44 @@
     return [
       {
         target: null,
+        mode: "home",
         title: "🩺 ברוכים הבאים למבחני עבר – מקבץ 2",
         html: `
           <p class="tour-lead">הכינוי האנונימי שלך במכשיר זה הוא <span class="tour-tag">${identityLabel}</span>.</p>
           <ul class="tour-points">
             <li><strong>שמירה אוטומטית מלאה:</strong> ההתקדמות, הסימונים, המרקורים, ציורי הלוח וההערות שלך נשמרים אוטומטית בדפדפן ובענן — ללא צורך בהרשמה.</li>
-            <li>סיור קצר בן 7 צעדים יראה לך את כל הכלים והפיצ'רים באתר.</li>
+            <li>סיור קצר יראה לך את הכלים והפיצ'רים באתר.</li>
+          </ul>
+        `,
+      },
+      {
+        target: "#homeEntries",
+        mode: "home",
+        title: "🏠 הדאשבורד",
+        html: `
+          <ul class="tour-points">
+            <li>זה עמוד הכניסה: <strong>המשך מאיפה שעצרת</strong>, וכניסה לתרגול, לסימולציה ולתיקון טעויות.</li>
+            <li>בהמשך העמוד: <strong>מוכנות לפי מקצוע</strong>, השבוע שלך, הקהילה (כולל <strong>מחוברים עכשיו</strong>) ו<strong>דוקטור חתול</strong> עם הרמה, הנקודות והחנות.</li>
           </ul>
         `,
       },
       {
         target: "#modeTabs",
-        title: "🧭 7 מצבי לימוד",
+        mode: "home",
+        title: "🧭 ניווט ומצבי לימוד",
         html: `
           <ul class="tour-points">
             <li><strong>תרגול:</strong> פתרון חופשי עם משוב מיידי, הערות ותצוגה אחת אחת או <strong>ברצף</strong> (<span class="tour-tag">📜</span>).</li>
             <li><strong>סימולציית מבחן:</strong> מבחן עבר מלא או מותאם אישית עם טיימר (ניתן להסתרה והשהייה), מפת שאלות, תצוגה <strong>ברצף</strong> והיסטוריית מבחנים לתחקור טעויות.</li>
             <li><strong>תיקון טעויות:</strong> חזרה ממוקדת עד <strong>2 הצלחות ברצף</strong> לכל שאלה.</li>
-            <li><strong>כרטיסיות, אנליטיקה ולידרבורד:</strong> שינון מהיר, מעקב מוכנות לפי מקצוע ודירוג משתתפים.</li>
+            <li>תחת <strong>עוד</strong> — <strong>כרטיסיות, אנליטיקה ולידרבורד:</strong> שינון מהיר, מעקב מוכנות לפי מקצוע ודירוג משתתפים.</li>
             <li><strong>חכמת ההמונים:</strong> עיון מרוכז בכל השאלות עם הערות ופנינים של הקהילה, מסודר לפי מקצוע ושנה.</li>
           </ul>
         `,
       },
       {
         target: "#btnSyncModal",
+        mode: "home",
         title: "☁️ סנכרון ושמירה בין מכשירים",
         html: `
           <ul class="tour-points">
@@ -18123,18 +18312,20 @@
         `,
       },
       {
-        target: ".topbar-utils",
-        title: "🛠️ כלים שימושיים בסרגל העליון",
+        target: "#btnNavMore",
+        mode: "home",
+        title: "🛠️ כלים שימושיים בתפריט \"עוד\"",
         html: `
           <ul class="tour-points">
-            <li>הכינוי שלך (<span class="tour-tag">${identityLabel}</span>) וכפתור <strong>מחוברים עכשיו</strong> לראות מי מתרגל כרגע.</li>
+            <li><strong>הוספת שאלות</strong> לבנק, והמדריך הזה בכל רגע.</li>
             <li><strong>ייצוא</strong> שאלות והערות לפי נושא, שנה וסטטוס (Markdown/ZIP/CSV/JSON) ו<strong>גיבוי ושחזור</strong> מלא לקובץ JSON.</li>
-            <li><strong>הצעות ותלונות</strong>, החלפת <strong>מצב כהה/בהיר</strong>, <strong>קיצורי מקלדת</strong>, וכפתור <strong>הסתרת סרגל עליון</strong> (<span class="tour-tag">H</span>).</li>
+            <li><strong>הצעות ותלונות</strong>, <strong>קיצורי מקלדת</strong> ו<strong>הסתרת הסרגל</strong> (<span class="tour-tag">H</span>). בסרגל העליון: מצב כהה/בהיר והכינוי שלך (<span class="tour-tag">${identityLabel}</span>).</li>
           </ul>
         `,
       },
       {
         target: "#filterPanel",
+        mode: "practice",
         compactTarget: "#filterPanel .filter-header",
         title: "🔍 חיפוש, סינון, ערבוב ותצוגה ברצף",
         html: `
@@ -18147,6 +18338,7 @@
       },
       {
         target: "#questionCard .q-header",
+        mode: "practice",
         title: "🎨 לוח ציור, מרקר, סימונים ופסילה",
         html: `
           <ul class="tour-points">
@@ -18159,16 +18351,21 @@
       },
       {
         target: "#qNotesContainer",
+        mode: "practice",
         title: "💬 הערות ופנינים משותפות",
         html: `
           <ul class="tour-points">
             <li>המגירה סגורה כברירת מחדל כדי למנוע ספוילרים (לחיצה או <span class="tour-tag">N</span> לפתיחה).</li>
             <li>אפשר לקרוא פנינים ותגובות של כולם, לצרף או להדביק <strong>תמונות</strong> (<span class="tour-tag">Ctrl+V</span>), ולפרסם, לערוך או למחוק הערה משלך בענן.</li>
-            <li>ניתן לפתוח את המדריך שוב בכל רגע דרך כפתור <span class="tour-tag">?</span> בסרגל העליון.</li>
+            <li>ניתן לפתוח את המדריך שוב בכל רגע דרך <span class="tour-tag">מדריך</span> בתפריט "עוד".</li>
           </ul>
         `,
       },
     ];
+  }
+
+  function showTourStepView(step) {
+    if (step.mode && currentMode !== step.mode) switchMode(step.mode, { persist: false });
   }
 
   function getTourTargetElement(step) {
@@ -18295,6 +18492,7 @@
     const total = tourState.steps.length;
     const step = tourState.steps[tourState.stepIndex];
     if (!step) return;
+    showTourStepView(step);
 
     const counterEl = el("tourStepCounter");
     const titleEl = el("tourTitle");
@@ -18369,11 +18567,11 @@
     closeOnlineUsersPopover();
 
     const previousMode = currentMode;
-    if (currentMode !== "practice") {
-      switchMode("practice", { persist: false });
-    }
-
-    const steps = getTourSteps().filter((s) => !s.target || Boolean(getTourTargetElement(s)));
+    const steps = getTourSteps().filter((s) => {
+      if (!s.target) return true;
+      showTourStepView(s);
+      return Boolean(getTourTargetElement(s));
+    });
     if (steps.length === 0) {
       if (previousMode !== currentMode) switchMode(previousMode, { persist: false });
       return false;
@@ -18382,7 +18580,7 @@
     tourState.active = true;
     tourState.stepIndex = 0;
     tourState.steps = steps;
-    tourState.returnMode = previousMode !== "practice" ? previousMode : null;
+    tourState.returnMode = previousMode;
     tourState.pendingAfterSyncModal = false;
     tourState.manual = Boolean(manual);
 
@@ -18426,7 +18624,7 @@
       switchMode(wasReturnMode, { persist: false });
     }
     if (wasManual) {
-      el("btnHelpTour")?.focus();
+      el("btnNavMore")?.focus();
     }
     maybeShowPendingSiteAnnouncement();
   }
@@ -18481,36 +18679,12 @@
   initMedGemmaChatBridge();
   initCatShop();
   if (progress.studySession) {
-    const s = progress.studySession;
-    const f = s.filters || {};
-    const df = s.drillFilters || {};
-    const curModeKey = s.mode || "practice";
-    const hasNonDefault =
-      (s.mode && s.mode !== "practice") ||
-      (f.source && f.source !== "all") ||
-      (df.source && df.source !== "all") ||
-      (Array.isArray(f.exams) && f.exams.length > 0) ||
-      (Array.isArray(f.subjects) && f.subjects.length > 0) ||
-      (Array.isArray(f.topics) && f.topics.length > 0) ||
-      (Array.isArray(f.difficulties) && f.difficulties.length > 0) ||
-      (Array.isArray(f.statuses) && f.statuses.length > 0) ||
-      f.recalledOnly === true ||
-      df.recalledOnly === true ||
-      (typeof f.search === "string" && f.search.trim().length > 0) ||
-      (Array.isArray(df.exams) && df.exams.length > 0) ||
-      (Array.isArray(df.subjects) && df.subjects.length > 0) ||
-      (Array.isArray(df.topics) && df.topics.length > 0) ||
-      (Array.isArray(df.difficulties) && df.difficulties.length > 0) ||
-      (typeof df.search === "string" && df.search.trim().length > 0) ||
-      Boolean(s.filterCollapsed) ||
-      Boolean(s.shuffleOptions) ||
-      (Array.isArray(s.shuffledOrder) && s.shuffledOrder.length > 0) ||
-      (Array.isArray(s.drillShuffledOrder) && s.drillShuffledOrder.length > 0) ||
-      (s.lastIndexByMode?.[curModeKey] || 0) > 0;
-    applyStudySessionState(s, { showToastInfo: hasNonDefault, fromOtherDevice: false });
+    applyStudySessionState(progress.studySession, { showToastInfo: false, fromOtherDevice: false });
   } else {
     applyFilters();
   }
+  // Filters and position are restored; the site opens on the dashboard.
+  switchMode("home", { persist: false });
   syncDrawBoardAvailability();
   renderResumeSimBanner();
   checkServer();
@@ -18524,6 +18698,8 @@
       await pullCloudProgress({ silent: true });
     }
     lastCloudPollAt = Date.now();
+    homeCloudReady = true;
+    scheduleHomeRefresh();
     if (!hasSeenOnboarding() && !tourState.active && !simState.active) {
       if (!el("syncModal")?.classList.contains("hidden")) {
         tourState.pendingAfterSyncModal = true;
@@ -19800,7 +19976,7 @@
   })();
 
   function activePollInterval() {
-    return simState.active || ["practice", "exam", "drill", "flashcard"].includes(currentMode)
+    return simState.active || ["home", "practice", "exam", "drill", "flashcard"].includes(currentMode)
       ? 180000 : CLOUD_POLL_INTERVAL_MS;
   }
 

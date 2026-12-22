@@ -22,6 +22,7 @@ const ASSETS = [
   "custom-questions.js",
   "lazy-loader.js",
   "shared-constants.js",
+  "home-dashboard.js",
   "app.js",
   "qr.js",
   "drawboard.js",

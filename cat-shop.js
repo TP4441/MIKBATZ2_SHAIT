@@ -839,6 +839,11 @@
     syncHistory,
     openShop,
     closeShop,
+    openCatArea,
+    levelInfo: () => {
+      refreshState();
+      return levelForLifetime(state.lifetime);
+    },
     getState: () => JSON.parse(JSON.stringify(state)),
     renderCatSvg: (equipped) => cosmetics.renderCatSvg(equipped || state.equipped),
   };

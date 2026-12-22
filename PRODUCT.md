@@ -29,6 +29,7 @@ Unlike static past-exam PDF booklets or isolated personal flashcard decks, this 
 
 ## Capabilities and Constraints
 
+- **Home dashboard (`בית`):** The entry view: resume where you left off (or the open simulation), entries to practice/simulation/drill, per-subject readiness, last 7 days and streak, community summary and Dr. Cat. Rank, level, points and shop live here rather than on study screens.
 - **Study modes:** Practice (`תרגול`), Exam Simulation (`סימולציית מבחן` — full past exam or custom timed simulation with question map HUD), Mistake Drill (`תיקון טעויות`), Flashcards (`כרטיסיות`), and Analytics (`אנליטיקה` — KPIs, per-subject accuracy/progress, and year×subject readiness matrix).
 - **Practice & review tooling:** Free-text search across stems/options/notes; multi-axis filtering (exam/year, subject and sub-topic via `Cluster-2-Topics.json`, attempt/flag/note status); question and distractor shuffling; distractor strike-out; appeal indicators (`⚖️ שאלת ערעור`); clinical images from `images/` with pan-and-zoom lightbox; spoiler-safe collapsible notes drawer; custom questions (`תרגוליישן`); drawboard, export and QR sharing.
 - **Hard constraints:**

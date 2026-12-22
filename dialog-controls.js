@@ -1,23 +1,37 @@
 (() => {
-  const tools = document.getElementById("mobileTools");
-  if (tools) {
-    const toggle = tools.querySelector("summary");
-    tools.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-tool]");
-      if (!button) return;
-      tools.open = false;
-      toggle?.focus({ preventScroll: true });
-      document.getElementById(button.dataset.tool)?.click();
-    });
+  // "עוד" menu in the navigation bar.
+  const more = document.getElementById("navMore");
+  if (more) {
+    const toggle = more.querySelector("#btnNavMore");
+    const menu = more.querySelector("#navMoreMenu");
+    const setOpen = (open) => {
+      menu.classList.toggle("hidden", !open);
+      toggle.setAttribute("aria-expanded", String(open));
+    };
+    toggle.addEventListener("click", () => setOpen(menu.classList.contains("hidden")));
+    // Capture: focus returns to the toggle before the item opens its dialog,
+    // so closing the dialog has a visible element to go back to.
+    menu.addEventListener(
+      "click",
+      (event) => {
+        if (!event.target.closest("button")) return;
+        toggle.focus({ preventScroll: true });
+        setOpen(false);
+      },
+      true
+    );
     document.addEventListener("pointerdown", (event) => {
-      if (!tools.contains(event.target)) tools.open = false;
+      if (!more.contains(event.target)) setOpen(false);
+    });
+    more.addEventListener("focusout", (event) => {
+      if (event.relatedTarget && !more.contains(event.relatedTarget)) setOpen(false);
     });
     document.addEventListener(
       "keydown",
       (event) => {
-        if (event.key === "Escape" && tools.open) {
-          tools.open = false;
-          toggle?.focus();
+        if (event.key === "Escape" && !menu.classList.contains("hidden")) {
+          setOpen(false);
+          toggle.focus();
           event.stopImmediatePropagation();
         }
       },
@@ -65,16 +79,4 @@
     },
     true
   );
-
-  const tabs = document.getElementById("modeTabs");
-  if (tabs) {
-    new MutationObserver(() => {
-      const chosen = tabs.querySelector(".active");
-      if (!chosen || tabs.scrollWidth <= tabs.clientWidth) return;
-      const tab = chosen.getBoundingClientRect();
-      const bar = tabs.getBoundingClientRect();
-      if (tab.left < bar.left) tabs.scrollBy(tab.left - bar.left, 0);
-      else if (tab.right > bar.right) tabs.scrollBy(tab.right - bar.right, 0);
-    }).observe(tabs, { subtree: true, attributes: true, attributeFilter: ["class"] });
-  }
 })();

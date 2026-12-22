@@ -1,0 +1,248 @@
+// @ts-check
+(function () {
+  "use strict";
+
+  // Home dashboard: pure calculations and HTML rendering.
+  // app.js builds the model from the same data and definitions the analytics
+  // view uses, and handles the [data-home-action] clicks.
+
+  const DAY_MS = 86400000;
+  const WEEKDAYS = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
+  const MIN_ANSWERED_FOR_WEAK = 3; // same threshold as smartNext() in app.js
+
+  const ICONS = {
+    practice: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+    exam: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/>',
+    drill: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  };
+
+  function escapeHtml(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function ico(name) {
+    return `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+  }
+
+  function pct(part, whole) {
+    return whole > 0 ? Math.round((part / whole) * 100) : 0;
+  }
+
+  // dailyStats keys are UTC dates (todayKey() in app.js).
+  function shiftDay(key, delta) {
+    return new Date(Date.parse(`${key}T00:00:00Z`) + delta * DAY_MS).toISOString().slice(0, 10);
+  }
+
+  function answeredOn(dailyStats, key) {
+    return Math.max(0, Number(dailyStats?.[key]?.answered) || 0);
+  }
+
+  function lastSevenDays(dailyStats, todayKey) {
+    const days = [];
+    for (let back = 6; back >= 0; back -= 1) {
+      const key = shiftDay(todayKey, -back);
+      days.push({
+        key,
+        count: answeredOn(dailyStats, key),
+        label: back === 0 ? "היום" : WEEKDAYS[new Date(`${key}T00:00:00Z`).getUTCDay()],
+      });
+    }
+    return days;
+  }
+
+  // A day with no answers yet does not break the streak until it is over.
+  function computeStreak(dailyStats, todayKey) {
+    let key = answeredOn(dailyStats, todayKey) > 0 ? todayKey : shiftDay(todayKey, -1);
+    let streak = 0;
+    while (answeredOn(dailyStats, key) > 0) {
+      streak += 1;
+      key = shiftDay(key, -1);
+    }
+    return streak;
+  }
+
+  function subjectReadiness(questions, attempts, getSubject, subjects) {
+    const rows = new Map(subjects.map((s) => [s, { key: s, total: 0, answered: 0, correct: 0 }]));
+    for (const q of questions) {
+      const row = rows.get(getSubject(q));
+      if (!row) continue;
+      row.total += 1;
+      const attempt = attempts?.[q.id];
+      if (!attempt) continue;
+      row.answered += 1;
+      if (attempt.isCorrect) row.correct += 1;
+    }
+    return Array.from(rows.values());
+  }
+
+  function weakestSubject(rows) {
+    let weakest = null;
+    for (const row of rows) {
+      if (row.answered < MIN_ANSWERED_FOR_WEAK || row.correct >= row.answered) continue;
+      if (!weakest || row.correct / row.answered < weakest.correct / weakest.answered) weakest = row;
+    }
+    return weakest ? weakest.key : null;
+  }
+
+  // Author and question only: note text could give away the answer.
+  function recentNotes(communityNotes, limit) {
+    const notes = [];
+    for (const [qId, byUser] of Object.entries(communityNotes || {})) {
+      for (const entry of Object.values(byUser || {})) {
+        const hasText = typeof entry?.text === "string" && entry.text.trim();
+        const hasImages = Array.isArray(entry?.images) && entry.images.length > 0;
+        if (!hasText && !hasImages) continue;
+        notes.push({ qId, author: entry.author || "אנונימי", emoji: entry.emoji || "👤", updatedAt: Number(entry.updatedAt) || 0 });
+      }
+    }
+    return notes.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit);
+  }
+
+  // An open simulation wins over "continue", which wins over the welcome card.
+  function heroKind({ activeSim, hasHistory }) {
+    if (activeSim) return "sim";
+    return hasHistory ? "continue" : "new";
+  }
+
+  function button(action, label, primary) {
+    return `<button type="button" class="${primary ? "btn-primary" : "btn-secondary"} home-btn" data-home-action="${action}">${label}</button>`;
+  }
+
+  function renderHero(model) {
+    const kind = heroKind(model);
+    let kicker;
+    let title;
+    let sub;
+    let actions;
+    if (kind === "sim") {
+      const sim = model.activeSim;
+      kicker = "סימולציה פתוחה";
+      title = sim.label;
+      sub = `${sim.answered} מתוך ${sim.total} נענו · ${sim.timeText}`;
+      actions = button("resume-sim", "המשך סימולציה", true) + (sim.running ? "" : button("discard-sim", "מחק", false));
+    } else if (kind === "continue") {
+      const next = model.next;
+      kicker = "המשך מאיפה שעצרת";
+      title = next ? `${next.modeLabel} · ${next.exam} · שאלה ${next.num}` : "אין שאלות בסינון השמור";
+      sub = next ? `${next.scope} · ${next.count} שאלות` : "אפשר לשנות את הסינון בעמוד התרגול";
+      actions = button("continue", "המשך", true);
+    } else {
+      kicker = "ברוכים הבאים";
+      title = `${model.totalQuestions.toLocaleString("he")} שאלות ממבחני עבר מחכות לך`;
+      sub = "אפשר להתחיל מכל מקצוע, ההתקדמות נשמרת לבד";
+      actions = button("continue", "התחל לתרגל", true) + button("tour", "מדריך קצר", false);
+    }
+    return `<section class="card home-hero">
+      <div><div class="home-kicker">${kicker}</div>
+      <h2 class="home-title">${escapeHtml(title)}</h2>
+      <div class="home-sub tabular-text">${escapeHtml(sub)}</div></div>
+      <div class="home-actions">${actions}</div></section>`;
+  }
+
+  function renderEntries(model) {
+    const entry = (action, icon, label, big, caption) =>
+      `<button type="button" class="card home-entry" data-home-action="${action}">${ico(icon)}<b>${label}</b><span class="home-big tabular-text">${big}</span><span class="home-cap">${caption}</span></button>`;
+    const hasScore = Number.isFinite(model.lastSimScore);
+    return `<div class="home-entries">
+      ${entry("practice", "practice", "תרגול", model.unsolved.toLocaleString("he"), "שאלות טרם נפתרו")}
+      ${entry("exam", "exam", "סימולציה", hasScore ? `${model.lastSimScore}%` : "—", hasScore ? "ציון אחרון" : "עדיין לא נעשתה")}
+      ${entry("drill", "drill", "תיקון טעויות", model.drillCount || "—", model.drillCount ? "ממתינות לתיקון" : "אין טעויות להשלים")}
+    </div>`;
+  }
+
+  function renderSubjects(model) {
+    const weak = weakestSubject(model.subjects);
+    const rows = model.subjects
+      .map((s) => {
+        const done = pct(s.answered, s.total);
+        const accuracy = s.answered ? `דיוק ${pct(s.correct, s.answered)}%` : "אין נתון";
+        return `<button type="button" class="home-subject" data-home-action="subject" data-subject="${escapeHtml(s.key)}">
+          <span class="home-subject-row"><span class="home-subject-name">${escapeHtml(s.label || s.key)}${s.key === weak ? '<span class="home-weak">כדאי לחזק</span>' : ""}</span>
+          <span class="home-cap tabular-text">${s.answered}/${s.total} · ${accuracy}</span></span>
+          <span class="home-bar" role="img" aria-label="השלמה ${done}%"><i style="width:${done}%"></i></span></button>`;
+      })
+      .join("");
+    return `<section class="card home-card"><h2>מוכנות לפי מקצוע<small>לחיצה פותחת תרגול מסונן</small></h2>${rows}</section>`;
+  }
+
+  function renderWeek(model) {
+    const total = model.week.reduce((sum, d) => sum + d.count, 0);
+    if (!total && !model.streak) {
+      return '<section class="card home-card"><h2>השבוע שלי</h2><p class="home-empty">לא נענו שאלות בשבעת הימים האחרונים.</p></section>';
+    }
+    const max = Math.max(1, ...model.week.map((d) => d.count));
+    const bars = model.week
+      .map((d) => `<div class="home-day"><span class="tabular-text">${d.count}</span><i class="${d.count ? "" : "zero"}" style="height:${Math.round((d.count / max) * 70)}px"></i><span class="home-cap">${d.label}</span></div>`)
+      .join("");
+    return `<section class="card home-card"><h2>השבוע שלי<small class="tabular-text">${total} שאלות ב־7 ימים</small></h2>
+      <div class="home-week">${bars}</div>
+      <div class="home-streak">רצף נוכחי: <b class="tabular-text">${model.streak === 1 ? "יום אחד" : `${model.streak} ימים`}</b></div></section>`;
+  }
+
+  function renderRanking(model) {
+    const c = model.community;
+    if (c.status !== "ready") {
+      return `<p class="home-empty">${c.status === "loading" ? "טוען את הדירוג…" : "הדירוג לא זמין כרגע (אין חיבור לענן)."}</p>`;
+    }
+    const row = (entry, me) =>
+      `<li class="${me ? "me" : ""}"><span>${entry.rank}. ${escapeHtml(entry.emoji)} ${escapeHtml(entry.name)}</span><span class="tabular-text">${entry.score}</span></li>`;
+    const top = c.top.map((entry) => row(entry, entry.isMe)).join("");
+    const mine = c.me && c.me.rank > c.top.length ? row(c.me, true) : "";
+    const none = c.me ? "" : '<li class="me"><span>עדיין אין לך דירוג</span></li>';
+    return `<ul class="home-list">${top}${mine}${none}</ul><p class="home-cap">לפי מספר שאלות שנפתרו</p>`;
+  }
+
+  function renderNotes(model) {
+    const notes = model.community.notes;
+    const list = notes.length
+      ? `<ul class="home-list">${notes
+          .map((n) => `<li><button type="button" class="home-note" data-home-action="note" data-qid="${escapeHtml(n.qId)}"><span>${escapeHtml(n.emoji)} ${escapeHtml(n.author)}</span><span class="home-cap tabular-text">${escapeHtml(n.where)}</span></button></li>`)
+          .join("")}</ul>`
+      : '<p class="home-empty">אין עדיין הערות להצגה.</p>';
+    return `<div class="home-subhead">הערות אחרונות</div>${list}`;
+  }
+
+  // Level and points are shown on the static shop button (ids used by cat-shop.js).
+  function renderCat(model) {
+    const cat = model.cat;
+    // svg is produced by the site's own cosmetics module, never from user text.
+    const art = cat.svg || '<img src="assets/dr-gemma/idle.png" alt="" />';
+    const progress = cat.span
+      ? `<span class="home-bar" role="img" aria-label="התקדמות לרמה הבאה"><i style="width:${pct(cat.into, cat.span)}%"></i></span>
+         <div class="home-cap tabular-text">עוד ${cat.span - cat.into} נקודות לרמה ${cat.level + 1}</div>`
+      : '<div class="home-cap">טוען את ההתקדמות…</div>';
+    return `<div class="home-cat"><div class="home-cat-art" aria-hidden="true">${art}</div>
+      <div class="home-cat-info">${progress}</div></div>`;
+  }
+
+  // One HTML string per mount element in index.html.
+  function renderSections(model) {
+    return {
+      homeHero: renderHero(model),
+      homeEntries: renderEntries(model),
+      homeSubjects: renderSubjects(model),
+      homeWeek: renderWeek(model),
+      homeRanking: renderRanking(model),
+      homeNotes: renderNotes(model),
+      homeCat: renderCat(model),
+    };
+  }
+
+  const api = {
+    escapeHtml,
+    lastSevenDays,
+    computeStreak,
+    subjectReadiness,
+    weakestSubject,
+    recentNotes,
+    heroKind,
+    renderSections,
+  };
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (typeof window === "object") /** @type {any} */ (window).MikbatzHome = api;
+})();
