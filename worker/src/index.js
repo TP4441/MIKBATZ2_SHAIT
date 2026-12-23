@@ -6705,17 +6705,48 @@ async function handleAdminClearAnnouncement(env) {
 // The catalog below mirrors cat-cosmetics.js; the Worker never trusts the
 // client: every item id must exist and belong to its slot.
 const CAT_CATALOG_BY_SLOT = {
-  color: ["color-orange", "color-black", "color-white", "color-blue", "color-red", "color-pink",
-    "color-turquoise", "color-purple", "color-lava", "color-galaxy", "color-gold", "color-rainbow"],
-  hat: ["hat-none", "hat-surgical", "hat-santa", "hat-crown", "hat-halo"],
-  glasses: ["glasses-none", "glasses-round", "glasses-sun", "glasses-monocle"],
-  shirt: ["shirt-none", "shirt-tee", "shirt-scrubs", "shirt-sweater", "shirt-hoodie"],
-  pants: ["pants-none", "pants-jeans", "pants-scrubs", "pants-shorts", "pants-suit"],
-  coat: ["coat-none", "coat-white", "coat-blue", "coat-black", "coat-gold"],
-  shoes: ["shoes-none", "shoes-sneakers", "shoes-crocs", "shoes-boots", "shoes-gold"],
-  item: ["item-none", "item-stethoscope", "item-coffee", "item-hammer", "item-syringe"],
-  bg: ["bg-clinic", "bg-or", "bg-rooftop", "bg-space"],
-  fx: ["fx-none", "fx-sparkles", "fx-hearts"],
+  color: [
+    "color-orange", "color-black", "color-white", "color-blue", "color-red", "color-pink", "color-turquoise",
+    "color-purple", "color-lava", "color-galaxy", "color-monster", "color-gold", "color-rainbow",
+  ],
+  hat: [
+    "hat-none", "hat-surgical", "hat-headlamp", "hat-santa", "hat-beanie", "hat-ears", "hat-crown", "hat-grad",
+    "hat-monster-horns", "hat-knight-helmet", "hat-halo", "hat-wizard",
+  ],
+  glasses: [
+    "glasses-none", "glasses-round", "glasses-safety", "glasses-heart", "glasses-sun", "glasses-loupes",
+    "glasses-monocle", "glasses-star", "glasses-knight-visor", "glasses-wizard-beard", "glasses-monster-eye",
+  ],
+  shirt: [
+    "shirt-none", "shirt-tee", "shirt-internal", "shirt-scrubs", "shirt-stripes", "shirt-sweater",
+    "shirt-night", "shirt-monster", "shirt-hoodie", "shirt-hawaiian", "shirt-knight-tabard", "shirt-wizard",
+  ],
+  pants: [
+    "pants-none", "pants-jeans", "pants-cargo", "pants-scrubs", "pants-sweat", "pants-shorts", "pants-pajama",
+    "pants-suit", "pants-knight", "pants-monster", "pants-wizard", "pants-rainbow",
+  ],
+  coat: [
+    "coat-none", "coat-white", "coat-blue", "coat-pockets", "coat-teal", "coat-long", "coat-black", "coat-cape",
+    "coat-gold", "coat-wizard", "coat-knight-armor", "coat-monster-wings",
+  ],
+  shoes: [
+    "shoes-none", "shoes-sneakers", "shoes-crocs-pink", "shoes-crocs", "shoes-boots", "shoes-socks",
+    "shoes-running", "shoes-slippers", "shoes-monster-claws", "shoes-gold", "shoes-wizard",
+    "shoes-knight-sabatons",
+  ],
+  item: [
+    "item-none", "item-stethoscope", "item-backpack", "item-coffee", "item-hammer", "item-book",
+    "item-ivcoffee", "item-syringe", "item-headphones", "item-monster-tail", "item-knight-sword-shield",
+    "item-wizard-staff",
+  ],
+  bg: [
+    "bg-clinic", "bg-library", "bg-or", "bg-lab", "bg-ambulance", "bg-rooftop", "bg-beach", "bg-monster-cave",
+    "bg-space", "bg-knight-castle", "bg-wizard-tower",
+  ],
+  fx: [
+    "fx-none", "fx-bubbles", "fx-notes", "fx-sparkles", "fx-confetti", "fx-hearts", "fx-monster-toxic",
+    "fx-knight-aura", "fx-wizard-magic", "fx-stars",
+  ],
 };
 const CAT_DEFAULT_EQUIPPED = {
   hat: "hat-none", glasses: "glasses-none", shirt: "shirt-none",
@@ -6724,17 +6755,26 @@ const CAT_DEFAULT_EQUIPPED = {
 };
 // Minimum level per item (items not listed are level 1). Mirrors cat-cosmetics.js.
 const CAT_ITEM_MIN_LEVEL = {
-  "color-blue": 2, "color-red": 2, "color-pink": 2, "color-turquoise": 3, "color-purple": 3,
-  "color-lava": 5, "color-galaxy": 5, "color-gold": 8, "color-rainbow": 8,
-  "hat-santa": 2, "hat-crown": 5, "hat-halo": 8,
-  "glasses-sun": 3, "glasses-monocle": 5,
-  "shirt-scrubs": 2, "shirt-sweater": 3, "shirt-hoodie": 5,
-  "pants-scrubs": 2, "pants-shorts": 3, "pants-suit": 5,
-  "coat-blue": 2, "coat-black": 5, "coat-gold": 8,
-  "shoes-crocs": 2, "shoes-boots": 3, "shoes-gold": 8,
-  "item-coffee": 2, "item-hammer": 3, "item-syringe": 5,
-  "bg-or": 3, "bg-rooftop": 5, "bg-space": 8,
-  "fx-sparkles": 3, "fx-hearts": 5,
+  "color-blue": 2, "color-red": 2, "color-pink": 2, "color-turquoise": 3, "color-purple": 3, "color-lava": 5,
+  "color-galaxy": 5, "color-monster": 7, "color-gold": 8, "color-rainbow": 8,
+  "hat-santa": 2, "hat-beanie": 2, "hat-ears": 4, "hat-crown": 5, "hat-grad": 5, "hat-monster-horns": 6,
+  "hat-knight-helmet": 7, "hat-halo": 8, "hat-wizard": 9,
+  "glasses-heart": 2, "glasses-sun": 3, "glasses-loupes": 4, "glasses-monocle": 5, "glasses-star": 6,
+  "glasses-knight-visor": 7, "glasses-wizard-beard": 8, "glasses-monster-eye": 10,
+  "shirt-scrubs": 2, "shirt-stripes": 2, "shirt-sweater": 3, "shirt-night": 3, "shirt-monster": 4,
+  "shirt-hoodie": 5, "shirt-hawaiian": 5, "shirt-knight-tabard": 7, "shirt-wizard": 9,
+  "pants-scrubs": 2, "pants-sweat": 2, "pants-shorts": 3, "pants-pajama": 3, "pants-suit": 5,
+  "pants-knight": 5, "pants-monster": 6, "pants-wizard": 8, "pants-rainbow": 10,
+  "coat-blue": 2, "coat-pockets": 2, "coat-teal": 3, "coat-long": 4, "coat-black": 5, "coat-cape": 6,
+  "coat-gold": 8, "coat-wizard": 8, "coat-knight-armor": 9, "coat-monster-wings": 10,
+  "shoes-crocs": 2, "shoes-boots": 3, "shoes-socks": 3, "shoes-running": 4, "shoes-slippers": 5,
+  "shoes-monster-claws": 7, "shoes-gold": 8, "shoes-wizard": 8, "shoes-knight-sabatons": 9,
+  "item-coffee": 2, "item-hammer": 3, "item-book": 3, "item-ivcoffee": 4, "item-syringe": 5,
+  "item-headphones": 6, "item-monster-tail": 7, "item-knight-sword-shield": 9, "item-wizard-staff": 10,
+  "bg-library": 2, "bg-or": 3, "bg-lab": 3, "bg-ambulance": 4, "bg-rooftop": 5, "bg-beach": 5,
+  "bg-monster-cave": 6, "bg-space": 8, "bg-knight-castle": 8, "bg-wizard-tower": 10,
+  "fx-notes": 2, "fx-sparkles": 3, "fx-confetti": 3, "fx-hearts": 5, "fx-monster-toxic": 5,
+  "fx-knight-aura": 8, "fx-wizard-magic": 9, "fx-stars": 10,
 };
 const CAT_MAX_LIST_OFFSET = 10000;
 // Mirrors UNDRESSED_AT in cat-shop.js: older cats get their first clothes back.

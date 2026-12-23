@@ -244,7 +244,468 @@
     });
   }
 
-  const CATALOG = [
+  // ---- Items spread over levels 1-10 ----
+  // Rarity and price follow from the level, so every level opens something new.
+  const LEVEL_TIERS = {
+    1: ["common", 50], 2: ["common", 80], 3: ["rare", 150], 4: ["rare", 250], 5: ["epic", 400],
+    6: ["epic", 550], 7: ["epic", 750], 8: ["legendary", 1000], 9: ["legendary", 1300], 10: ["legendary", 1600],
+  };
+  const tiered = (level, id, slot, name, svg) =>
+    ({ ...item(id, slot, name, ...LEVEL_TIERS[level], level, svg), tiered: true });
+
+  const flip = (row) => [...row].reverse().join("");
+  // Left halves of 22-pixel-wide clothes rows.
+  const halves = (rows) => rows.map((row) => row + flip(row));
+  // Left halves that end at the middle of the cat (between columns 19 and 20).
+  const sym = (y, rows) => {
+    const width = Math.max(...rows.map((row) => row.length));
+    return px(20 - width, y, halves(rows.map((row) => row.padStart(width, "."))));
+  };
+  // A piece and its mirror image on the other side of the cat.
+  const both = (x, y, rows) => {
+    const width = Math.max(...rows.map((row) => row.length));
+    return [px(x, y, rows), px(40 - x - width, y, rows.map((row) => flip(row.padEnd(width, "."))))];
+  };
+  // Hides the part of a piece that the body covers.
+  const behind = (piece) => over(px(piece.x, piece.y, piece.rows.map((row, dy) =>
+    [...row].map((color, dx) => {
+      const covered = [BODY, FEET].some(({ x, y, rows }) =>
+        ((rows[piece.y + dy - y] || "")[piece.x + dx - x] || ".") !== ".");
+      return covered ? "." : color;
+    }).join(""))));
+  // Cloak hanging behind the body; edges = left column of every row from y 20.
+  const cloak = (cloth, fold, edges) => behind(sym(20, edges.map((left, i) =>
+    (i === edges.length - 1 ? "k".repeat(20 - left)
+      : `k${Array.from({ length: 19 - left }, (_, dx) => ((left + 1 + dx) % 3 ? cloth : fold)).join("")}`))));
+  const bubble = (x, y, map = {}) => px(x, y, tint([".BBB.", "BwiiB", "BiiiB", "BiiBB", ".BBB."], map));
+  const bigBubble = (x, y, map = {}) => px(x, y, tint([".BBBB.", "BwwiiB", "BwiiiB", "BiiiiB", "BiiiBB", ".BBBB."], map));
+  const note = (x, y, color) => px(x, y, ["...kk.", `...k${color}k`, "...k.k", "...k..", ".kkk..", `k${color}${color}k..`, ".kk..."]);
+  const TOXIC = { B: "G", i: "a" };
+  // Dashed golden arc around the head and shoulders.
+  const auraArc = () => {
+    const cells = new Map();
+    for (let step = 0; step < 720; step += 1) {
+      const angle = (step * Math.PI) / 360;
+      const x = Math.round(19.5 + 18.5 * Math.cos(angle));
+      const y = Math.round(16.5 + 18.5 * Math.sin(angle));
+      if (y < 25 && Math.floor(step / 24) % 3) cells.set(`${x},${y}`, box(x, y, 1, 1, Math.floor(step / 24) % 3 === 1 ? "y" : "l"));
+    }
+    return [...cells.values()];
+  };
+
+  const TIERED_ITEMS = [
+    // fur colors
+    { ...tiered(7, "color-monster", "color", "ירוק מפלצת", ""), paint: solid("#58b368", "#357a44", "#d8f3c5", "#8fd694") },
+
+    // hats
+    tiered(1, "hat-headlamp", "hat", "פנס ראש", free(
+      EARS,
+      sym(9, ["kkkkkkkkkkkk", "kDDDDDDDDDDD", "kkkkkkkkkkkk"]),
+      sym(6, [".kkkk", "kdddd", "kdlll", "kdlww", "kdlll", "kdddd", ".kkkk"]),
+      box(19, 2, 2, 3, "l"), ...both(13, 2, ["l..", ".l.", "..l"]))),
+    tiered(2, "hat-beanie", "hat", "כובע צמר", free(
+      sym(-2, [".kk", "kuu", "kuw"]),
+      sym(1, [
+        ".......kkkkk", ".....kkttttt", "...kkttttutt", "..kttutttttt", ".kttttttuttt", ".kttuttttttt",
+        "kkkkkkkkkkkk", "kTuTuTuTuTuT", "kTuTuTuTuTuT", "kkkkkkkkkkkk",
+      ]))),
+    tiered(4, "hat-ears", "hat", "קשת אוזני ארנב", free(
+      ...both(13, -3, [
+        ".kkk..", "kwwwk.", "kwHwk.", "kwHwk.", "kwHHwk", ".kwHwk", ".kwHwk", ".kwHwk", ".kwwwk", ".kkkkk",
+      ]),
+      sym(7, ["kkkkkk", "hhhhhh", "kkkkkk"]))),
+    tiered(5, "hat-grad", "hat", "כובע סיום", free(
+      sym(0, [
+        "...............k", "............kkDD", ".........kkDDDDD", "......kkDDDDDDDD", "...kkDDDDDDDDDDD",
+        "kkDDDDDDDDDDDDDD", "...kkDDDDDDDDDDD", "......kkDDDDDDDD", ".........kkDDDDD",
+      ]),
+      sym(8, ["kkkkkkk", "kdDDDDD", "kdDDDDD", ".kkkkkk"]),
+      px(34, 5, ["yy", ".y", ".y", ".y", "yyy", "yYy", "yYy"]))),
+    tiered(6, "hat-monster-horns", "hat", "קרני מפלצת", free(
+      ...both(11, -2, [
+        "kk......", "kek.....", "keek....", "keemk...", ".keeek..", ".kemeek.", "..keeemk", "...kmeek", "...keeek", "....kkkk",
+      ]))),
+    tiered(7, "hat-knight-helmet", "hat", "קסדת אביר", free(
+      px(17, -3, ["..kkkkkkk..", ".krrrrrrRk.", "krrrrrrrRRk", "krrrRkkkRRk", "krrk...kRRk", ".kk.....kk."]),
+      sym(1, [
+        ".......kkkkk", ".....kksssss", "...kksssssWW", "..ksssssssWW", ".kssssssssWW", ".kssssssssWW", "ksssssssssWW",
+        "kSSSSSSSSSSS", "kSySSySSySSy", "kkkkkkkkkkkk",
+        "kssk......kW", "kssk......kW", "kssk......kk", "ksSk........", "kSSk........", ".kk.........",
+      ]))),
+    tiered(9, "hat-wizard", "hat", "כובע קוסם", free(
+      px(6, -3, [
+        "................kkkkk.......",
+        "..............kkvvvVk.......",
+        ".............kvvvvkkk.......",
+        "............kvvvvVk.........",
+        "...........kvvyvvVVk........",
+        "..........kvvvvvvvVk........",
+        ".........kvvvvvvvvVVk.......",
+        "........kvvvvxvvvvvVVk......",
+        ".......kvvvvvvvvvyvvVVk.....",
+        "......kvvvvvvvvvvvvvVVVk....",
+        ".....kvvvvvvvvvvvvvvvVVVk...",
+      ]),
+      EARS,
+      sym(8, ["....kyyyyyyyyy", ".kkkkyyyyyyyyy", "kvvvvvvvvvvvvv", ".kkkkkkkkkkkkk"]))),
+
+    // glasses and face
+    tiered(1, "glasses-safety", "glasses", "משקפי מגן", free(sym(11, [
+      "kkkkkkkkkkkk", "kBiiiiiiiiii", "kBiwiiiiiiii", "kBwiiiiiiiii", "kBiiiiiiiiik", ".kBBBBBBBBk.", "..kkkkkkkk..",
+    ]))),
+    tiered(2, "glasses-heart", "glasses", "משקפי לב", free(
+      box(8, 13, 24, 1, "k"), box(18, 14, 4, 1, "o"), heart(11, 12), heart(22, 12))),
+    tiered(4, "glasses-loupes", "glasses", "לופות מנתח", free(
+      ...both(8, 13, ["kk"]), box(18, 13, 4, 1, "k"),
+      ...both(10, 11, [".kkkkkk.", "kwiiiiik", "kikkkkik", "kkDDDDkk", "kkDwBDkk", "kkDBBDkk", ".kkkkkk."]))),
+    tiered(6, "glasses-star", "glasses", "משקפי כוכב", free(
+      ...both(8, 13, ["kkk"]), box(18, 13, 4, 1, "k"),
+      ...both(10, 10, [
+        "....k....", "...klk...", "kkkylykkk", "kyyyyyyyk", ".kyyyyyk.", ".kyyyyyk.", "kyyykyyyk", "kkkk.kkkk",
+      ]))),
+    tiered(7, "glasses-knight-visor", "glasses", "מגן פנים של אביר", free(sym(11, [
+      ".kkkkkkkkkkk", "kWWWssssssss", "ksssssssssss", "kskkkgkkkskk", "kskkkgkkkskk", "kSSSSSSSSSSS", ".kkkkkkkkkkk",
+    ]))),
+    tiered(8, "glasses-wizard-beard", "glasses", "זקן קוסם", free(sym(16, [
+      "kWWwwk...", "kWwwwwk..", ".kWwwwwkk", ".kwWwwwww", "..kWwwwww", "..kwWwwWw", "...kWwwWw", "...kwWwww",
+      "....kWwwW", "....kwWwW", ".....kWww", ".....kwWw", "......kWw", "......kwW", ".......kW", "........k",
+    ]))),
+    tiered(10, "glasses-monster-eye", "glasses", "עין שלישית", free(sym(5, [
+      "...kkk", ".kkwww", "kwwwgg", "kwwgKK", "kwwgKK", "kwwwgg", ".kkwww", "...kkk",
+    ]), box(19, 8, 1, 1, "w"))),
+
+    // shirts
+    tiered(1, "shirt-internal", "shirt", "חולצת סבב פנימית", worn(torso([
+      "wwwwwwWWWWWWWWWWwwwwww",
+      "wwwwwwwWWWWWWWWwwwwwww",
+      "wwwwwwwwwwrwwwwwwwwwww",
+      "wwwwwwwwwrwrwwwwwwwwww",
+      "wwwwwwrwwrwrwwwrwwwwww",
+      "wwrrrrwrrwwrwrrwrrrrww",
+      "wwwwwwwwwwwwrwwwwwwwww",
+      "wwwwwwwwwwwwwwwwwwwwww",
+      "....WWWWWWWWWWWWWW....",
+    ]))),
+    tiered(2, "shirt-stripes", "shirt", "חולצת פסים", worn(torso([
+      "wwwwwwqqqqqqqqqqwwwwww",
+      "bbbbbbbbbbbbbbbbbbbbbb",
+      "wwwwwwwwwwwwwwwwwwwwww",
+      "bbbbbbbbbbbbbbbbbbbbbb",
+      "wwwwwwwwwwwwwwwwwwwwww",
+      "bbbbbbbbbbbbbbbbbbbbbb",
+      "wwwwwwwwwwwwwwwwwwwwww",
+      "bbbbbbbbbbbbbbbbbbbbbb",
+      "....wwwwwwwwwwwwww....",
+    ]))),
+    tiered(3, "shirt-night", "shirt", "חולצת משמרת לילה", worn(torso([
+      "NNNNNNQQQQQQQQQQNNNNNN",
+      "NNNNNNNQQQQQQQQNNNNNNN",
+      "NNNNlNNNNyyyNNNNNNwNNN",
+      "NNNNNNNNyyNNNNNNNNNNNN",
+      "NNwNNNNNyyNNNNNlNNNNNN",
+      "NNNNNNNNyyNNNyNNNNNlNN",
+      "NNNNNwNNNyyyyNNNNNNNNN",
+      "NNNNNNNNNNNNNNNNwNNNNN",
+      "....QQQQQQQQQQQQQQ....",
+    ]))),
+    tiered(4, "shirt-monster", "shirt", "חולצת מפלצת קרועה", worn(torso(halves([
+      "TTTTTTttttt", "TTTTTTTtttt", "TTTTTwwwTTT", "TTTTTwKwTTT", "TTTTTTTTTTT",
+      "TTTTTkkkkkk", "TTTTTkwkwkw", "TTTTTTTTTTT", "TT.TTT.TTTT", ".T..T...TT.",
+    ])))),
+    tiered(5, "shirt-hawaiian", "shirt", "חולצת הוואי", worn(torso([
+      "ttttttTTTTTTTTTTtttttt",
+      "ttattTTTTTTTTTTttthttt",
+      "ttttthttttttttttthHhtt",
+      "ttthHhtttattthtttttttt",
+      "ttttttttthHhtttttatttt",
+      "ttattthttttttthHhttttt",
+      "ttttthHhtttttttttthttt",
+      "tttttthttttatttttttttt",
+      "....TTTTTTTTTTTTTT....",
+    ]))),
+    tiered(7, "shirt-knight-tabard", "shirt", "טבארד אביר", worn(torso(halves([
+      "wwwwwwWWWWW", "wwwwwwwwwwr", "wwwwwwwwwwr", "wwwwwwrrrrr", "wwwwwwrrrrr",
+      "wwwwwwwwwwr", "wwwwwwwwwwr", "wwwwwwwwwwr", "yyyyyyyyyyy",
+    ])))),
+    tiered(9, "shirt-wizard", "shirt", "טוניקת קוסם", worn(torso([
+      "vvvvvvVVVVVVVVVVvvvvvv",
+      "vvxvvvvVVVVVVVVvvvvvvv",
+      "vvvvvvvvvvyyvvvvvvvvvv",
+      "vvvyvvvvvyyyyvvvvxvvvv",
+      "vvvvvvvvvvyyvvvvvvvvvv",
+      "vvvvvxvvvvvvvvvvvvyvvv",
+      "yyyyyyyyyyyyyyyyyyyyyy",
+      "vvvvvvvvvvvvvvvvvvvvvv",
+      "....VVVVVVVVVVVVVV....",
+    ]))),
+
+    // pants
+    tiered(1, "pants-cargo", "pants", "מכנסי דגמ״ח", worn(torso(halves([
+      "MMMMMMMMMMy", "GGGGGGGGGGG", "GgggggGGGGG", "GgGGGgGGGGG", "GgggggGGGkk",
+    ]), 27), cuffs("GGGG"))),
+    tiered(2, "pants-sweat", "pants", "טרנינג", worn(torso(halves([
+      "SSSSSSSSSSw", "sswssssssws", "sswssssssss", "sswssssssss", "sswsssssskk",
+    ]), 27), cuffs("SSSS"))),
+    tiered(3, "pants-pajama", "pants", "מכנסי פיג׳מה", worn(torso(halves([
+      "xxxxxxxxxxx", "vvvyvvvvvvv", "vvyyyvvxvvv", "vvvyvvvvvvv", "vvvvvxvvvkk",
+    ]), 27), cuffs("xxxx"))),
+    tiered(5, "pants-knight", "pants", "מכנסי שריון", worn(torso(halves([
+      "SSSSSSSSSSy", "SsSsSsSsSsS", "sSsSsSsSsSs", "SsSsSsSsSkk", "SSSSSSSSSkk",
+    ]), 27), cuffs("SssS"))),
+    tiered(6, "pants-monster", "pants", "מכנסי מפלצת", worn(torso(halves([
+      "MMMMMMMMMMM", "mmMmmmmMmmm", "mmmmmMmmmmM", "mMmmmmmmMmm", "mm.mmMmm.kk",
+    ]), 27), cuffs("m.Mm"))),
+    tiered(8, "pants-wizard", "pants", "מכנסי קוסם", worn(torso(halves([
+      "yyyyyyyyyyY", "VVVVVVVVVVV", "VVyVVVVxVVV", "VVVVVyVVVVV", "VVxVVVVVVkk",
+    ]), 27), cuffs("yyyy"))),
+    tiered(10, "pants-rainbow", "pants", "מכנסי קשת", worn(torso(halves([
+      "rrrrrrrrrrr", "fffffffffff", "yyyyyyyyyyy", "ggggggggggg", "bbbbbbbbbkk",
+    ]), 27), cuffs("vvvv"))),
+
+    // coats
+    tiered(2, "coat-pockets", "coat", "חלוק כיסים מלאים", worn(
+      torso(tint(COAT_ROWS, { b: "w", B: "W", q: "w" })),
+      px(12, 21, ["b.r", "b.r"]), px(25, 21, ["yyy", "yYy"]),
+      ...both(11, 23, ["sssss", "sWWWs", "sssss"]),
+      ...both(10, 27, ["SSSSSS", "sWWWWs", "sWWWWs", "ssssss"]))),
+    tiered(3, "coat-teal", "coat", "חלוק טורקיז", worn(
+      torso(tint(COAT_ROWS, { b: "t", B: "u", q: "T" })),
+      px(12, 24, [".w.", "www", ".w."]), px(23, 26, ["y.w"]))),
+    tiered(4, "coat-long", "coat", "חלוק ארוך", worn(
+      torso(tint(COAT_ROWS, { b: "w", B: "W", q: "s" })),
+      px(12, 23, [".r.", "rrr", ".r."]),
+      ...both(9, 30, ["kwwwwwwk", "kWWWWWWk", "kkkkkkkk"]).map(over))),
+    tiered(6, "coat-cape", "coat", "גלימת גיבור", worn(
+      cloak("r", "R", [10, 8, 7, 6, 6, 5, 5, 4, 4, 3, 3, 3, 3, 3]),
+      sym(20, ["rrrrrrry", "RRRRRRyl", "......Yy"]))),
+    tiered(8, "coat-wizard", "coat", "גלימת קוסם", worn(
+      cloak("V", "v", [10, 8, 7, 6, 5, 5, 4, 4, 3, 3, 2, 2, 2]),
+      torso(tint(COAT_ROWS, { b: "v", B: "x", q: "V" })),
+      sym(20, [".k", "ky", "kY", ".k"]),
+      px(12, 24, [".l.", "lll", ".l."]), px(26, 28, [".l.", "lll", ".l."]))),
+    tiered(9, "coat-knight-armor", "coat", "שריון אביר", worn(
+      cloak("r", "R", [10, 8, 7, 6, 6, 6, 5, 5, 5, 5, 4, 4, 4]),
+      torso(tint(COAT_ROWS, { b: "s", B: "W", q: "S" })),
+      sym(29, ["yyyyyyy..."]),
+      sym(20, [".k", "ky", "kY", ".k"]),
+      ...both(6, 19, [".kkkkkk.", "kWWssssk", "kWsssSSk", "kyyyyyYk", ".kkkkkk."]).map(over))),
+    tiered(10, "coat-monster-wings", "coat", "כנפי מפלצת", worn(
+      ...both(0, 10, [
+        "kk..........",
+        "kVk.........",
+        "kVVkk.......",
+        "kVvVVkk.....",
+        "kVvvVVVkk...",
+        "kVvvvVvVVkkk",
+        "kVvvvVvvVVVV",
+        "kVvvvVvvvVvv",
+        "kVvvvVvvvVvv",
+        "kVvvVvvvvVvv",
+        "kVvvVvvvVvvv",
+        "kVvkVvvvVvvv",
+        "kVk.kVvkVvvv",
+        "kk..kVk.kVvk",
+        "....kk..kVk.",
+        "........kk..",
+      ]).map(behind))),
+
+    // shoes
+    tiered(1, "shoes-crocs-pink", "shoes", "קרוקס ורודים", free(...both(9, 31, [
+      ".kkkkkk.", "khhhhhhk", "khRhRhhk", "khhRhRhk", "kHHHHHHk", ".kkkkkk.",
+    ]))),
+    tiered(3, "shoes-socks", "shoes", "גרבי דחיסה", free(...both(9, 29, [
+      ".kkkkkk.", ".kBBBBk.", ".kbbbbk.", ".kBBBBk.", "kbbbbbbk", "kBBBBBBk", ".kkkkkk.",
+    ]))),
+    tiered(4, "shoes-running", "shoes", "נעלי ריצה", free(...both(9, 31, [
+      ".kkkkkk.", "kfffwwFk", "kffwwfFk", "kfwwffFk", "kwwwwwwk", ".kkkkkk.",
+    ]))),
+    tiered(5, "shoes-slippers", "shoes", "נעלי בית", free(...both(9, 29, [
+      ".kk..kk.", "kxxkkxxk", "kxxxxxxk", "kxKxxKxk", "kxxhhxxk", "kvvvvvvk", "kvvvvvvk", ".kkkkkk.",
+    ]))),
+    tiered(7, "shoes-monster-claws", "shoes", "טפרי מפלצת", free(...both(8, 30, [
+      "..kkkkkk.", ".kGGGGGGk", ".kGgGGgGk", "kGGGGGGGk", "kGkGGkGGk", "kwkwwkwwk", ".k.kk.kk.",
+    ]))),
+    tiered(8, "shoes-wizard", "shoes", "נעלי קוסם מעוקלות", free(...both(6, 29, [
+      ".kkk.......", "kyyk.......", "kkvk..kkkk.", ".kvkkkyyyyk", ".kvvvvvvxvk", "..kvvvvvvVk", "...kVVVVVVk", "....kkkkkk.",
+    ]))),
+    tiered(9, "shoes-knight-sabatons", "shoes", "מגפי אביר", free(...both(9, 29, [
+      ".kkkkkk.", ".kWWssSk", ".kyyyyyk", ".kWsssSk", "kssssSSk", "kSsSsSSk", "kSSSSSSk", ".kkkkkk.",
+    ]))),
+
+    // items
+    tiered(1, "item-backpack", "item", "תיק גב", free(
+      ...both(4, 21, [
+        "..kkkkkk", ".kbbbbbb", "kbbbbbbb", "kbBBBBbb", "kbBwwBbb", "kbBBBBbb", "kqqqqqqq", "kbbbbbbb", ".kkkkkkk",
+      ]).map(behind),
+      ...both(12, 21, ["qbq", "qbq", "qbq", "qyq", "qbq", "qbq", "qbq"]))),
+    tiered(3, "item-book", "item", "ספר אנטומיה", free(
+      px(0, 9, [
+        "kkkkkkkk", "kRrrrrrk", "kRwwrwwk", "kRwwwwwk", "kRwwwwwk", "kRrwwwrk", "kRrrwrrk", "kRrrrrrk", "kRyyyyyk",
+        "kRrrrrrk", "kwWWWWWk", "kkkkkkkk",
+      ]), ARM)),
+    tiered(4, "item-ivcoffee", "item", "קפה IV", free(
+      box(0, -2, 1, 36, "k"), box(1, -2, 1, 36, "s"), box(2, -2, 1, 36, "k"),
+      px(0, -3, ["kkkkkkkk", "ksssssSk", "kkkkkkSk"]),
+      px(3, 0, [
+        "...S...", ".kkkkk.", "kwwwwwk", "kmmmmmk", "kMMMMMk", "kMMwMMk", "kMwwwMk", "kMMwMMk", "kMMMMMk", ".kkMkk.",
+      ]),
+      box(6, 10, 1, 10, "M"), px(0, 34, ["kSkkSk", "k....k"]), ARM, px(6, 20, ["M", "W"]))),
+    tiered(6, "item-headphones", "item", "אוזניות", free(
+      sym(1, [
+        "........kkkkkk", ".....kkkDDdddd", "....kDDDkkkkkk", "...kDDkk......", "..kDDk........", "..kDk.........",
+        ".kDk..........", ".kDk..........", ".kDk..........",
+      ]),
+      ...both(5, 10, [".kkkk", "kDBBk", "kDBbk", "kDBbk", "kDBbk", "kDbbk", ".kkkk"]))),
+    tiered(7, "item-monster-tail", "item", "זנב מפלצת", free(px(28, 17, [
+      ".......kk...",
+      "......kyyk..",
+      ".....kyyyyk.",
+      ".....kkyykk.",
+      "......kGGk..",
+      "......kGgkk.",
+      ".....kGgGkyk",
+      ".....kGgGkk.",
+      "....kGgGGk..",
+      "...kGGgGkkk.",
+      "..kGGgGGkyk.",
+      ".kGGgGGkkk..",
+      "kGGgGGGk....",
+      "kGgGGGkk....",
+      "kGGGGkk.....",
+      "kkkkkk......",
+    ]))),
+    tiered(9, "item-knight-sword-shield", "item", "חרב ומגן", free(
+      px(3, -2, [".kk.", ...Array(18).fill("kWsk")]),
+      px(1, 16, ["kkkkkkkk", "kyyyyyYk", "kkkkkkkk"]),
+      px(3, 19, ["kmMk", "kmMk", "kmMk", "kmMk", "kmMk", "kyYk", ".kk."]), ARM,
+      px(28, 19, [
+        "kkkkkkkkkkk", "kyyyyyyyyyk", "kywwwrwwwyk", "kywwwrwwwyk", "kyrrrrrrryk", "kywwwrwwwyk", "kywwwrwwwyk",
+        ".kywwrwwyk.", "..kywrwyk..", "...kyryk...", "....kkk....",
+      ]))),
+    tiered(10, "item-wizard-staff", "item", "מטה קסם", free(
+      px(0, -3, [
+        "....kkk....", "...kxxxk...", "..kxwwxvk..", ".kxwwxxvvk.", ".kxxxxxvvk.", "..kxxxvvk..", "...kvvvk...", "....kkk....",
+      ]),
+      box(4, 5, 1, 27, "k"), box(5, 5, 1, 27, "m"), box(6, 5, 1, 27, "k"), box(5, 14, 1, 18, "M"),
+      px(3, 5, ["kyyyk", ".kkk."]), px(4, 32, ["kkk"]),
+      glint(9, -1), glint(0, 7), ARM)),
+
+    // backgrounds
+    tiered(2, "bg-library", "bg", "ספרייה", scene(
+      box(0, 0, 40, 40, "e"), box(0, 32, 40, 8, "m"), box(0, 31, 40, 1, "M"),
+      box(0, 4, 10, 28, "M"), box(30, 4, 10, 28, "M"),
+      ...[12, 20, 28].flatMap((y) => [box(0, y, 10, 1, "m"), box(30, y, 10, 1, "m")]),
+      ...[
+        [0, 5, "r.bbg.yy", "rrbbggyy"], [0, 13, "vv.ftt.b", "vvfftt.b"], [0, 21, "bb.t.vgg", "bbtttvgg"],
+        [31, 5, "tt.vff.h", "ttvvff.h"], [31, 13, "g.yyr.tt", "ggyyrrtt"], [31, 21, ".hff.ybb", "hhffyybb"],
+      ].map(([x, y, top, row]) => px(x, y, [top, row, row, row, row, row, row])),
+      sym(0, ["....k", "....k", "...kG", "..kGg", ".kGgg", "kkkkk", "..lll"]))),
+    tiered(3, "bg-lab", "bg", "מעבדה", scene(
+      box(0, 0, 40, 40, "A"), box(0, 23, 40, 9, "E"), box(0, 32, 40, 8, "J"),
+      ...tiles(33, "E"), ...tiles(37, "E"), box(0, 22, 40, 1, "S"), box(0, 23, 40, 1, "J"),
+      px(1, 2, ["kkkkkkkk", "kwwwwwwk", "kwrSwwwk", "kwwSbSwk", "kwwwSwgk", "kwwyWwwk", "kkkkkkkk"]),
+      px(31, 2, ["kkkkkkkk", "kwwwwwwk", "kwwwwrwk", "kwwywrwk", "kgwywrwk", "kgwywrwk", "kkkkkkkk"]),
+      px(0, 13, ["..kkkk..", "..kiik..", "..kiik..", "..kiik..", ".kiiiik.", ".kaaaak.", "kagaaaak", "kaaagaak", "kkkkkkkk"]),
+      px(32, 14, ["kikikik", "kikikik", "mmmmmmm", "kykhktk", "kykhktk", "kykhktk", "kykhktk", "mmmmmmm"]))),
+    tiered(4, "bg-ambulance", "bg", "אמבולנס", scene(
+      box(0, 0, 40, 40, "B"), box(0, 29, 40, 3, "g"), box(0, 32, 40, 8, "d"), box(0, 31, 40, 1, "k"),
+      ...[1, 11, 21, 31].map((x) => box(x, 37, 6, 1, "w")),
+      px(31, 2, ["...www..", ".wwwwww.", "wwwwwwww"]),
+      box(0, 8, 31, 21, "w"), box(0, 7, 31, 1, "k"), box(31, 13, 9, 16, "w"), box(31, 12, 9, 1, "k"), box(30, 8, 1, 5, "k"),
+      box(33, 14, 7, 6, "k"), box(34, 15, 6, 4, "A"), box(34, 15, 2, 1, "w"),
+      box(0, 20, 40, 2, "r"), box(38, 23, 2, 2, "y"), box(0, 28, 40, 1, "k"),
+      px(1, 10, ["..rr..", "..rr..", "rrrrrr", "rrrrrr", "..rr..", "..rr.."]),
+      px(1, 4, [".kkkkk.", "krrkbbk", "krrkbbk"]),
+      px(0, 25, [".kkkkk.", "kDDDDDk", "kDsssDk", "kDsssDk", "kDsssDk", "kDDDDDk", ".kkkkk."]),
+      px(33, 25, [".kkkkk.", "kDDDDDk", "kDsssDk", "kDsssDk", "kDsssDk", "kDDDDDk", ".kkkkk."]))),
+    tiered(5, "bg-beach", "bg", "חוף ים", scene(
+      box(0, 0, 40, 18, "B"), box(0, 18, 40, 10, "b"), box(0, 28, 40, 12, "e"), box(0, 27, 40, 1, "w"),
+      ...[[2, 20], [24, 20], [6, 24], [29, 25], [1, 25]].map(([x, y]) => box(x, y, 4, 1, "B")),
+      px(2, 2, ["..yyyy..", ".yyyyyy.", "yyllyyyy", "yylyyyyy", "yyyyyyyy", "yyyyyyyy", ".yyyyyy.", "..yyyy.."]),
+      ...Array.from({ length: 22 }, (_, i) => px(35 - Math.floor(i / 8), 9 + i, [i % 3 ? "kmmk" : "kMMk"])),
+      px(28, 2, [
+        "...kkkk.kkk.", ".kkGGGGkGGGk", "kGGggggGgggG", "kGkkkGgGgkkk", "kGk.kGgkGgGk", ".k..kGk.kGgG", "....kGk..kGk", ".....k....k.",
+      ]),
+      px(33, 7, ["MM.MM", "MM.MM"]),
+      px(2, 32, ["..r..", "rrrrr", ".rrr.", ".r.r."]), px(34, 34, [".HH.", "HhHh", ".hh."]))),
+    tiered(6, "bg-monster-cave", "bg", "מערת מפלצת", scene(
+      box(0, 0, 40, 40, "D"), box(0, 32, 40, 8, "K"), box(0, 31, 40, 1, "d"),
+      px(0, 0, [
+        "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        ".kkkk.kkkkkk.kkk..kkkk..kkkkkk.kkkkk.kkk",
+        "..kk...kkkk...k....kk....kkkk...kkk...k.",
+        "..kk....kk.........kk.....kk....kkk.....",
+        "...k....kk.................k.....k......",
+      ]),
+      px(0, 21, [
+        "...kk...", "..kttk..", "..ktuuk.", ".ktuutk.", ".ktuutk.", "ktuuuutk", "ktuuuutk", "ktuuuutk", "ktuuuutk", "kkkkkkkk",
+      ]),
+      px(32, 21, [
+        "...kk...", "..kvvk..", ".kxxvk..", ".kvxxvk.", ".kvxxvk.", "kvxxxxvk", "kvxxxxvk", "kvxxxxvk", "kvxxxxvk", "kkkkkkkk",
+      ]),
+      px(1, 10, ["yy..yy", "yK..Ky"]), px(33, 9, ["gg..gg", "gK..Kg"]),
+      px(2, 35, ["dddd"]), px(33, 37, ["dddd"]), px(18, 38, ["ddd"]))),
+    tiered(8, "bg-knight-castle", "bg", "טירת אביר", scene(
+      box(0, 0, 40, 32, "B"), box(0, 32, 40, 8, "g"), box(0, 31, 40, 1, "G"),
+      px(15, 1, ["...www....", ".wwwwwwww.", "wwwwwwwwww"]),
+      box(9, 17, 22, 14, "s"), ...[9, 13, 17, 21, 25, 29].map((x) => box(x, 15, 2, 2, "s")),
+      ...[0, 31].flatMap((x) => [
+        box(x, 12, 9, 19, "k"), box(x + 1, 12, 7, 19, "S"),
+        px(x, 3, [
+          "....yrr..", "....yrrr.", "....k....", "...krk...", "...krk...", "..krrRk..", ".krrrRRk.", ".krrrRRk.", "krrrrRRRk", "kkkkkkkkk",
+        ]),
+        px(x + 3, 15, [".k.", "kNk", "kyk", "kyk", "kkk"]),
+        ...[[1, 14], [6, 21], [2, 24], [5, 27]].map(([dx, y]) => box(x + dx, y, 2, 1, "s")),
+      ]),
+      ...[[2, 35], [35, 34], [6, 38], [31, 37]].map(([x, y]) => px(x, y, ["G.G", ".G."])))),
+    tiered(10, "bg-wizard-tower", "bg", "מגדל הקוסם", scene(
+      box(0, 0, 40, 40, "Q"), box(0, 32, 40, 8, "M"), box(0, 31, 40, 1, "m"), box(0, 35, 40, 1, "m"),
+      ...[[12, 2], [22, 5], [2, 15], [34, 16], [12, 9], [24, 1]].map(([x, y]) => box(x, y, 4, 1, "N")),
+      px(0, 2, [
+        "..kkkkk..", ".kbbbbbk.", "kbbllbbwk", "kbllbbbbk", "kbllbbbbk", "kbbllbbbk", "kwbbbbbbk", "kkkkkkkkk",
+      ]),
+      px(31, 2, [
+        "..kkkkk..", ".kbbbbbk.", "kbwbbblbk", "kbbbbbbbk", "kbbblbbbk", "kwbbbbbwk", "kbbbbwbbk", "kkkkkkkkk",
+      ]),
+      ...[[1, { v: "v", x: "x" }], [33, { v: "t", x: "u" }]].map(([x, map]) =>
+        px(x, 19, tint(["..kk..", "..mm..", "..kk..", ".kvvk.", "kvxvvk", "kvvvvk", "kvvvvk", ".kkkk."], map))),
+      ...[0, 31].map((x) => px(x, 27, ["kkkkkkkkk", "kmmmmmmmk", "kkMMMMMkk", ".kMMMMMk."])),
+      glint(12, 4), glint(25, 3), glint(3, 13), glint(34, 13))),
+
+    // fx
+    tiered(1, "fx-bubbles", "fx", "בועות סבון", draw([
+      bigBubble(1, 3), bubble(33, 0), bigBubble(33, 13), bubble(1, 23), px(4, 14, [".B.", "BwB", ".B."]), px(34, 23, [".B.", "BwB", ".B."]),
+    ], { className: "cat-anim-sparkle" })),
+    tiered(2, "fx-notes", "fx", "תווי מוזיקה", draw([
+      note(1, 2, "v"), note(33, 5, "h"), note(1, 21, "t"), note(34, 17, "y"),
+    ], { className: "cat-anim-sparkle" })),
+    tiered(3, "fx-confetti", "fx", "קונפטי", draw([
+      ...[
+        [2, 0, "r"], [15, -2, "t"], [32, -1, "b"], [5, 8, "y"], [34, 9, "g"], [1, 14, "v"], [35, 18, "h"], [3, 21, "f"], [1, 30, "b"],
+      ].map(([x, y, color], i) => px(x, y, (i % 2 ? [".##", "##."] : ["##.", ".##"]).map((row) => row.replace(/#/g, color)))),
+      ...[[7, 2, "h"], [24, -1, "y"], [36, 4, "r"], [1, 5, "g"], [33, 14, "f"], [5, 17, "t"], [37, 23, "v"], [5, 26, "r"]]
+        .map(([x, y, color]) => box(x, y, 2, 2, color)),
+    ], { className: "cat-anim-sparkle" })),
+    tiered(5, "fx-monster-toxic", "fx", "בועות רעילות", draw([
+      bubble(1, 1, TOXIC), bigBubble(33, 3, TOXIC), bubble(34, 16, TOXIC), bigBubble(1, 19, TOXIC),
+      px(4, 9, [".G.", "GaG", ".G."]), px(2, 28, [".G.", "GaG", ".G."]), px(33, 23, ["GG", "GG"]),
+    ], { className: "cat-anim-sparkle" })),
+    tiered(8, "fx-knight-aura", "fx", "הילת זהב", draw([
+      ...auraArc(), glint(0, 27), glint(36, 24),
+    ], { className: "cat-anim-sparkle" })),
+    tiered(9, "fx-wizard-magic", "fx", "ניצוצות קסם", draw([
+      ...[[2, 1], [33, 6], [1, 20]].map(([x, y]) => px(x, y, tint(sparkle(0, 0).rows, { l: "x", y: "v" }))),
+      ...[[34, 0], [4, 10], [35, 17], [3, 30]].map(([x, y]) => px(x, y, tint(glint(0, 0).rows, { l: "w", y: "h" }))),
+      glint(28, -2), glint(8, -1), box(36, 13, 1, 1, "v"), box(2, 16, 1, 1, "x"), box(34, 24, 1, 1, "h"),
+    ], { className: "cat-anim-sparkle" })),
+    tiered(10, "fx-stars", "fx", "כוכבי לילה", draw([
+      sparkle(2, 1), glint(3, 16), sparkle(1, 23), glint(28, -2), glint(8, -2), glint(34, 21),
+      px(32, 4, ["...kkk.", "..klllk", ".klllk.", ".kllk..", ".kllk..", ".klllk.", "..klllk", "...kkk."]),
+    ], { className: "cat-anim-sparkle" })),
+  ];
+
+  const FIRST_ITEMS = [
     // fur colors
     furColor("color-orange", "ג׳ינג׳י (המקורי)", "default", 0, 1, null),
     furColor("color-black", "שחור", "default", 0, 1, solid("#4a5064", "#373c4d", "#7a8298", "#5d6479")),
@@ -631,10 +1092,14 @@
     ], { className: "cat-anim-hearts" })),
   ];
 
+  // Shown in the shop from the first level to the last.
+  const CATALOG = [...FIRST_ITEMS, ...TIERED_ITEMS]
+    .sort((a, b) => a.level - b.level || a.price - b.price);
+
   const SLOTS = [
     { id: "color", label: "צבע חתול" },
     { id: "hat", label: "כובעים" },
-    { id: "glasses", label: "משקפיים" },
+    { id: "glasses", label: "משקפיים ופנים" },
     { id: "shirt", label: "חולצות" },
     { id: "pants", label: "מכנסיים" },
     { id: "coat", label: "חלוקים" },
