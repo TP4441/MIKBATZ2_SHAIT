@@ -11065,6 +11065,12 @@ body.topbar-hidden .lecturer-ticker {
   to { transform: scale(1); opacity: 1; }
 }
 
+/* Focus mode: the streak badge keeps its tier colours but never moves or sparkles. */
+body.focus-study .session-streak,
+body.focus-study .session-streak::before,
+body.focus-study .session-streak::after { animation: none !important; transition: none !important; }
+body.focus-study .session-streak::after { display: none; }
+
 /* Focus mode: question first, chrome away, thumb nav stuck to bottom. */
 body.focus-study .topbar,
 body.focus-study #filterPanel,
