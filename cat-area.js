@@ -86,6 +86,7 @@
   }
 
   function buildModal() {
+    const { icon } = deps.cosmetics;
     modalEl = document.createElement("div");
     modalEl.className = "palette-overlay hidden cat-area-overlay";
     modalEl.id = "catAreaModal";
@@ -93,24 +94,26 @@
     modalEl.setAttribute("aria-modal", "true");
     modalEl.setAttribute("aria-label", "אזור החתולים");
     modalEl.innerHTML = `
-      <div class="palette-box cat-area-box">
+      <div class="palette-box cat-win cat-area-box">
         <div class="cat-shop-head">
-          <h2>🐱 אזור החתולים</h2>
-          <button type="button" class="icon-btn icon-only cat-area-close" aria-label="סגור את אזור החתולים">✕</button>
+          <h2>${icon("paw")}אזור החתולים</h2>
+          <button type="button" class="cat-hud-btn is-quiet cat-win-close cat-area-close" aria-label="סגור את אזור החתולים">${icon("close")}</button>
         </div>
+        <div class="cat-win-scroll">
         <p class="muted cat-area-sub">החתולים של כולם — רק מי שבחר להציג את החתול שלו מופיע כאן.</p>
         <div class="cat-area-controls">
           <input type="search" class="cat-area-search" placeholder="חיפוש לפי כינוי…" aria-label="חיפוש חתול לפי כינוי" maxlength="40" />
           <div class="cat-area-sorts" role="group" aria-label="מיון חתולים">
-            <button type="button" class="chip cat-area-sort" data-sort="recent">עודכן לאחרונה</button>
-            <button type="button" class="chip cat-area-sort" data-sort="level">רמה</button>
-            <button type="button" class="chip cat-area-sort" data-sort="random">אקראי</button>
+            <button type="button" class="cat-hud-btn is-small cat-area-sort" data-sort="recent">עודכן לאחרונה</button>
+            <button type="button" class="cat-hud-btn is-small cat-area-sort" data-sort="level">רמה</button>
+            <button type="button" class="cat-hud-btn is-small cat-area-sort" data-sort="random">אקראי</button>
           </div>
         </div>
         <p class="cat-area-message" role="status" aria-live="polite"></p>
         <div class="cat-area-grid" role="list"></div>
-        <button type="button" class="btn-secondary cat-area-more hidden">טען עוד</button>
+        <button type="button" class="cat-hud-btn cat-area-more hidden">טען עוד</button>
         <div class="cat-area-detail hidden"></div>
+        </div>
       </div>`;
     document.body.appendChild(modalEl);
     modalEl.querySelector(".cat-area-close").addEventListener("click", close);
@@ -142,6 +145,8 @@
   function renderSorts() {
     modalEl.querySelectorAll(".cat-area-sort").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.sort === sort);
+      btn.classList.toggle("is-gold", btn.dataset.sort === sort);
+      btn.classList.toggle("is-quiet", btn.dataset.sort !== sort);
       btn.setAttribute("aria-pressed", btn.dataset.sort === sort ? "true" : "false");
     });
   }
@@ -179,8 +184,8 @@
       meta.textContent = `רמה ${cat.level}${cat.updatedAt ? ` · ${timeAgo(cat.updatedAt)}` : ""}`;
       const likeBtn = document.createElement("button");
       likeBtn.type = "button";
-      likeBtn.className = "btn-secondary btn-sm cat-area-like" + (cat.likedToday ? " liked" : "");
-      likeBtn.textContent = `❤️ ${cat.likes}`;
+      likeBtn.className = "cat-hud-btn is-small is-quiet cat-area-like" + (cat.likedToday ? " liked" : "");
+      likeBtn.innerHTML = `${deps.cosmetics.icon("heart")}<span class="tabular-text">${Number(cat.likes) || 0}</span>`;
       likeBtn.disabled = Boolean(cat.isMine || cat.likedToday);
       likeBtn.setAttribute(
         "aria-label",
@@ -196,14 +201,14 @@
     const detail = modalEl.querySelector(".cat-area-detail");
     detail.classList.remove("hidden");
     detail.innerHTML = `
-      <div class="cat-area-detail-stage">${deps.cosmetics.renderCatSvg(cat.equipped, { label: `החתול של ${catEmoji(cat)}` })}</div>
+      <div class="cat-area-detail-stage"><div class="cat-hud-art"><div>${deps.cosmetics.renderCatSvg(cat.equipped, { label: `החתול של ${catEmoji(cat)}` })}</div></div></div>
       <div class="cat-area-detail-info">
         <strong class="cat-area-detail-name"></strong>
         <span class="muted cat-area-detail-meta"></span>
         <div class="cat-area-detail-actions">
-          <button type="button" class="btn-primary btn-sm cat-area-detail-like">❤️ ${Number(cat.likes) || 0}</button>
-          <button type="button" class="btn-secondary btn-sm cat-area-detail-share">📣 שתף</button>
-          <button type="button" class="btn-secondary btn-sm cat-area-detail-back">חזרה לכל החתולים</button>
+          <button type="button" class="cat-hud-btn is-small is-gold cat-area-detail-like" aria-label="תן לב (${Number(cat.likes) || 0} לבבות)">${deps.cosmetics.icon("heart")}${Number(cat.likes) || 0}</button>
+          <button type="button" class="cat-hud-btn is-small cat-area-detail-share">${deps.cosmetics.icon("share")}שתף</button>
+          <button type="button" class="cat-hud-btn is-small is-quiet cat-area-detail-back">חזרה לכל החתולים</button>
         </div>
       </div>`;
     detail.querySelector(".cat-area-detail-name").textContent = catEmoji(cat) + (cat.isMine ? " (אני)" : "");

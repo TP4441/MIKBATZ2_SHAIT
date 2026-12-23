@@ -708,7 +708,22 @@
     return `<svg class="cat-svg" viewBox="0 0 400 400" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg">${cat}</svg>`;
   }
 
-  const api = { CATALOG, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows, BASE, BASE_BACK, BASE_HEAD, byId, renderCatSvg, renderBackdropSvg, MOOD_FACES };
+  // Pixel icons for the shop and cat area windows (12x12 grid, current text color).
+  const ICONS = {
+    paw: "M3 1h2v3h-2zM7 1h2v3h-2zM0 4h2v3h-2zM10 4h2v3h-2zM4 5h4v1h1v1h1v3h-1v1h-2v-1h-2v1h-2v-1h-1v-3h1v-1h1z",
+    bag: "M4 0h4v1h1v2h2v9h-10v-9h2v-2h1zM4 1v2h4v-2zM3 5v1h1v1h4v-1h1v-1h-1v1h-4v-1z",
+    heart: "M1 2h4v1h2v-1h4v1h1v3h-1v1h-1v1h-1v1h-1v1h-1v1h-2v-1h-1v-1h-1v-1h-1v-1h-1v-1h-1v-3h1z",
+    lock: "M4 1h4v1h1v3h1v6h-8v-6h1v-3h1zM5 3v2h2v-2zM5 7v2h2v-2z",
+    share: "M5 0h2v1h1v1h1v1h-2v5h-2v-5h-2v-1h1v-1h1zM1 6h2v4h6v-4h2v6h-10z",
+    close: "M1 1h2v1h1v1h1v1h2v-1h1v-1h1v-1h2v2h-1v1h-1v1h-1v2h1v1h1v1h1v2h-2v-1h-1v-1h-1v-1h-2v1h-1v1h-1v1h-2v-2h1v-1h1v-1h1v-2h-1v-1h-1v-1h-1z",
+  };
+  const COIN = '<path fill="#7a4a10" d="M4 1h4v1h2v2h1v4h-1v2h-2v1h-4v-1h-2v-2h-1v-4h1v-2h2z" /><path fill="#ffcf4a" d="M4 2h4v1h1v1h1v4h-1v1h-1v1h-4v-1h-1v-1h-1v-4h1v-1h1z" /><path fill="#fff3b8" d="M4 3h2v1h-2v2h-1v-2h1z" /><path fill="#c47f1c" d="M6 4h1v4h-1z" />';
+  function icon(name) {
+    const body = name === "coin" ? COIN : `<path fill-rule="evenodd" d="${ICONS[name]}" />`;
+    return `<svg class="cat-ico cat-ico-${name}" viewBox="0 0 12 12" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">${body}</svg>`;
+  }
+
+  const api = { icon, CATALOG, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows, BASE, BASE_BACK, BASE_HEAD, byId, renderCatSvg, renderBackdropSvg, MOOD_FACES };
   if (typeof window !== "undefined") window.CatCosmetics = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

@@ -811,16 +811,17 @@
     modalEl.setAttribute("aria-modal", "true");
     modalEl.setAttribute("aria-label", "חנות דוקטור חתול");
     modalEl.innerHTML = `
-      <div class="palette-box cat-shop-box">
+      <div class="palette-box cat-win cat-shop-box">
         <div class="cat-shop-head">
-          <h2>🐱 חנות דוקטור חתול</h2>
-          <span class="cat-shop-balance" aria-label="יתרת נקודות">⭐ <strong class="cat-shop-balance-num"></strong></span>
-          <button type="button" class="icon-btn icon-only cat-shop-close" aria-label="סגור חנות">✕</button>
+          <h2>${cosmetics.icon("bag")}חנות דוקטור חתול</h2>
+          <span class="cat-shop-balance" aria-label="יתרת נקודות">${cosmetics.icon("coin")}<strong class="cat-shop-balance-num"></strong></span>
+          <button type="button" class="cat-hud-btn is-quiet cat-win-close cat-shop-close" aria-label="סגור חנות">${cosmetics.icon("close")}</button>
         </div>
+        <div class="cat-win-scroll">
         <div class="cat-shop-level">
           <span class="cat-shop-level-label"></span>
-          <div class="cat-shop-level-bar" role="progressbar" aria-label="התקדמות לרמה הבאה" aria-valuemin="0" aria-valuemax="100">
-            <div class="cat-shop-level-fill"></div>
+          <div class="cat-hud-bar cat-shop-level-bar" role="progressbar" aria-label="התקדמות לרמה הבאה" aria-valuemin="0" aria-valuemax="100">
+            <i class="cat-shop-level-fill"></i><b class="tabular-text cat-shop-level-num" dir="ltr"></b>
           </div>
           <span class="cat-shop-level-next muted"></span>
         </div>
@@ -828,8 +829,8 @@
         <div class="cat-shop-stage"></div>
         <p class="cat-shop-message" role="status" aria-live="polite"></p>
         <div class="cat-shop-actions">
-          <button type="button" class="btn-primary cat-shop-share">📣 שתף את החתול שלי</button>
-          <button type="button" class="btn-secondary cat-shop-area">🐱 אזור החתולים</button>
+          <button type="button" class="cat-hud-btn is-gold cat-shop-share">${cosmetics.icon("share")}שתף את החתול שלי</button>
+          <button type="button" class="cat-hud-btn cat-shop-area">${cosmetics.icon("paw")}אזור החתולים</button>
         </div>
         <label class="cat-shop-public">
           <input type="checkbox" class="cat-shop-public-toggle" />
@@ -841,6 +842,7 @@
           <summary>היסטוריית נקודות אחרונה</summary>
           <ul class="cat-shop-log"></ul>
         </details>
+        </div>
       </div>`;
     document.body.appendChild(modalEl);
     modalEl.querySelector(".cat-shop-close").addEventListener("click", closeShop);
@@ -863,18 +865,19 @@
     modalEl.querySelector(".cat-shop-level-label").textContent = `רמה ${lvl.level}`;
     const pct = Math.min(100, Math.round((lvl.intoLevel / lvl.levelSpan) * 100));
     modalEl.querySelector(".cat-shop-level-fill").style.width = `${pct}%`;
+    modalEl.querySelector(".cat-shop-level-num").textContent = `${lvl.intoLevel} / ${lvl.levelSpan}`;
     modalEl.querySelector(".cat-shop-level-bar").setAttribute("aria-valuenow", String(pct));
     modalEl.querySelector(".cat-shop-level-next").textContent =
       `עוד ${lvl.nextAt - state.lifetime} נקודות לרמה ${lvl.level + 1}`;
     modalEl.querySelector(".cat-shop-stage").innerHTML =
-      cosmetics.renderCatSvg(effectiveEquipped(), { label: "דוקטור חתול" });
+      `<div class="cat-hud-art"><div>${cosmetics.renderCatSvg(effectiveEquipped(), { label: "דוקטור חתול" })}</div></div>`;
 
     const tabs = modalEl.querySelector(".cat-shop-tabs");
     tabs.innerHTML = "";
     for (const slot of cosmetics.SLOTS) {
       const tab = document.createElement("button");
       tab.type = "button";
-      tab.className = "chip cat-shop-tab" + (slot.id === activeSlot ? " active" : "");
+      tab.className = "cat-hud-btn is-small cat-shop-tab" + (slot.id === activeSlot ? " is-gold active" : " is-quiet");
       tab.setAttribute("role", "tab");
       tab.setAttribute("aria-selected", slot.id === activeSlot ? "true" : "false");
       tab.textContent = slot.label;
@@ -903,7 +906,7 @@
         </button>
         <div class="cat-item-name">${entry.name}</div>
         <div class="cat-item-rarity">${RARITY_LABELS[entry.rarity] || entry.rarity}${entry.level > 1 ? ` · רמה ${entry.level}+` : ""}</div>
-        <button type="button" class="btn-secondary btn-sm cat-item-action"></button>`;
+        <button type="button" class="cat-hud-btn is-small cat-item-action"></button>`;
       card.querySelector(".cat-item-preview").addEventListener("click", () => {
         tryOn = owned && state.equipped[entry.slot] === entry.id ? null : { slot: entry.slot, id: entry.id };
         renderShop();
@@ -916,10 +919,12 @@
         actionBtn.textContent = "לבש";
         actionBtn.addEventListener("click", () => equip(entry));
       } else if ((entry.level || 1) > lvl.level) {
-        actionBtn.textContent = `🔒 נפתח ברמה ${entry.level}`;
+        actionBtn.innerHTML = `${cosmetics.icon("lock")}<span>נפתח ברמה ${entry.level}</span>`;
         actionBtn.disabled = true;
       } else {
-        actionBtn.textContent = `פתח ב־${entry.price} ⭐`;
+        actionBtn.classList.add("is-gold");
+        actionBtn.innerHTML = `<span>פתח ב־${entry.price}</span>${cosmetics.icon("coin")}`;
+        actionBtn.setAttribute("aria-label", `פתח את ${entry.name} ב־${entry.price} נקודות`);
         actionBtn.disabled = state.points < entry.price;
         actionBtn.addEventListener("click", () => buy(entry));
       }
