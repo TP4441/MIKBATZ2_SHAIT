@@ -20,6 +20,21 @@ test("catalog: every slot has a free default and paid items", () => {
   assert.equal(new Set(ids).size, ids.length);
 });
 
+test("every level from 1 to 10 opens 6-7 of the tiered items, and later levels cost more", () => {
+  const items = cosmetics.CATALOG.filter((e) => e.tiered);
+  assert.equal(items.length, 64);
+  const prices = [];
+  for (let level = 1; level <= 10; level += 1) {
+    const opened = items.filter((e) => e.level === level);
+    assert.ok(opened.length === 6 || opened.length === 7, `level ${level}: ${opened.length}`);
+    assert.equal(new Set(opened.map((e) => e.price)).size, 1, `level ${level} has one price`);
+    prices.push(opened[0].price);
+  }
+  assert.deepEqual(prices, [...prices].sort((a, b) => a - b));
+  // No category gets two of these items in the same level.
+  assert.equal(new Set(items.map((e) => `${e.slot}:${e.level}`)).size, items.length);
+});
+
 test("renderCatSvg composes extreme combination", () => {
   const svg = cosmetics.renderCatSvg({
     hat: "hat-crown", glasses: "glasses-monocle", shirt: "shirt-hoodie",
@@ -134,7 +149,7 @@ test("every item is drawn on the pixel grid with palette colors", () => {
 test("client catalog and Worker catalog hold the same items", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "worker", "src", "index.js"), "utf8");
   const block = source.slice(source.indexOf("const CAT_CATALOG_BY_SLOT"), source.indexOf("const CAT_DEFAULT_EQUIPPED"));
-  const serverIds = [...block.matchAll(/"([a-z]+-[a-z]+)"/g)].map((m) => m[1]).sort();
+  const serverIds = [...block.matchAll(/"([a-z]+(?:-[a-z]+)+)"/g)].map((m) => m[1]).sort();
   assert.deepEqual(serverIds, cosmetics.CATALOG.map((e) => e.id).sort());
 });
 
