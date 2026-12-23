@@ -245,6 +245,15 @@ await test("history of a new device does not add to what the first one was paid"
   assert.deepEqual([first.state().points, second.state().points], [40, 40]);
 });
 
+await test("a cat whose owner never chose is shown by default", async () => {
+  const server = makeServer(alice);
+  const device = await makeDevice(server, alice, legacy({ points: 10, lifetime: 10 })).open();
+  assert.equal((await publicCats(server)).length, 1);
+  await device.open(); // still shown after the server's answer was applied
+  assert.equal(shop.isPublicFor(device.state(), alice.userId), true);
+  assert.equal((await publicCats(server)).length, 1);
+});
+
 await test("hiding the cat on one device sticks", async () => {
   const { first, second, server } = await twoDevices(
     legacy({ points: 0, lifetime: 0, publicFor: alice.userId }), null);

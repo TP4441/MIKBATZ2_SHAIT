@@ -299,12 +299,12 @@ test("label cannot inject markup or attributes into the SVG", () => {
   assert.doesNotMatch(opening, /\sonload="/);
 });
 
-test("publishing consent belongs to one identity", () => {
+test("the show/hide choice belongs to one identity", () => {
   const state = shop.defaultState();
   assert.equal(shop.setPublicInState(state, "", true), false);
   shop.setPublicInState(state, "u_a", true);
   assert.equal(shop.isPublicFor(state, "u_a"), true);
-  assert.equal(shop.isPublicFor(state, "u_b"), false);
+  assert.equal(shop.isPublicFor(state, "u_b"), true); // never chose: shown by default
   assert.equal(shop.normalizeState({ publicCat: true }).publicUsers.u_a, undefined);
 });
 
@@ -376,13 +376,14 @@ test("a failed removal is retried on the next load until the server confirms", a
   assert.equal(JSON.parse(store.get(KEY)).pendingRemovals.u_a, undefined);
 });
 
-test("another identity on the same device is not published", async () => {
+test("another identity on the same device follows its own choice", async () => {
   const state = shop.defaultState();
-  shop.setPublicInState(state, "u_a", true);
+  shop.setPublicInState(state, "u_a", false);
   const store = new Map([[KEY, JSON.stringify(state)]]);
   const other = openTab(store, { userId: "u_b" });
   await flush();
-  assert.ok(other.calls.every((sent) => sent.public.on === false));
+  assert.ok(other.calls.length > 0);
+  assert.ok(other.calls.every((sent) => sent.public.on === true));
 });
 
 test("loading the shop credits existing activity after the queued live awards", () => {

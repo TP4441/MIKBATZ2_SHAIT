@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  // Dr. Cat public cat area (stage B). Grid of everyone's opted-in cats,
+  // Dr. Cat public cat area (stage B). Grid of the cats not hidden by their owners,
   // served by the Worker (/api/cats). Nicknames render as text only.
   // If the API is unavailable (Worker/migration not deployed yet), the
   // area shows an unavailable message and the local pilot keeps working.
@@ -100,7 +100,7 @@
           <button type="button" class="cat-hud-btn is-quiet cat-win-close cat-area-close" aria-label="סגור את אזור החתולים">${icon("close")}</button>
         </div>
         <div class="cat-win-scroll">
-        <p class="muted cat-area-sub">החתולים של כולם — רק מי שבחר להציג את החתול שלו מופיע כאן.</p>
+        <p class="muted cat-area-sub">החתולים של כולם. אפשר להסתיר את החתול שלך דרך החנות.</p>
         <div class="cat-area-controls">
           <input type="search" class="cat-area-search" placeholder="חיפוש לפי כינוי…" aria-label="חיפוש חתול לפי כינוי" maxlength="40" />
           <div class="cat-area-sorts" role="group" aria-label="מיון חתולים">

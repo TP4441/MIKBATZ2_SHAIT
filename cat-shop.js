@@ -55,7 +55,7 @@
       outfitRestored: false,
       owner: "", // the profile this cat belongs to
       equippedAt: {}, // slot -> when the user chose it
-      publicAt: {}, // userId -> when the opt-in was last changed
+      publicAt: {}, // userId -> when the user last chose to show or hide
       // Set by the first sync (see cat-ledger.js); null until then.
       base: null,
       prepaid: {},
@@ -65,8 +65,8 @@
       log: [],
       credited: { answers: {}, notes: {}, uploads: {}, unknownUploads: 0 },
       uploadsChecked: {}, // userId -> true once their uploads were fetched
-      // Opt-in is stored per identity, so another identity linked on this
-      // device is never published by someone else's consent.
+      // The choice is stored per identity: hiding one identity's cat does
+      // not hide or show another one linked on this device.
       publicUsers: {},
       pendingRemovals: {}, // userId -> true until the server confirms removal
       adminApplied: {}, // userId -> total of admin corrections already applied here
@@ -235,7 +235,10 @@
   }
 
   function isPublicFor(state, userId) {
-    return Boolean(userId) && state.publicUsers[userId] === true;
+    if (!userId) return false;
+    if (state.publicUsers[userId] === true) return true;
+    // Shown by default: only the user's own choice hides the cat.
+    return !state.publicAt[userId] && !state.pendingRemovals[userId];
   }
 
   function setPublicInState(state, userId, enabled, now = Date.now()) {
@@ -704,7 +707,9 @@
     let ctx = signedIn();
     if (!ctx) return false;
     refreshState();
-    if (isPublicFor(state, ctx.userId)) {
+    // Only an explicit choice registers right away; a default cat waits for
+    // the site's own (deferred) registration.
+    if (state.publicUsers[ctx.userId]) {
       // The server only accepts identities it already knows.
       try { await ctx.ensureRegistered?.(); } catch { /* the request below reports it */ }
       ctx = signedIn() || ctx;
