@@ -27,6 +27,8 @@
   const POINTS = { "answer-correct": 2, "answer-wrong": 1, note: 5, upload: 10 };
   const DAILY_CAPS = { note: 3, upload: 5 };
   const NOTE_MIN_LENGTH = 20;
+  const CONFIRM_PRICE = 400; // from this price the buy button asks once more
+  const HEADROOM_PX = 30; // the empty rows cat-cosmetics.js adds above the cat
   // When the update that undressed those cats went live. Older cats get the
   // clothes back; cats born later stay undressed.
   const UNDRESSED_AT = Date.parse("2026-12-22T12:10:00Z");
@@ -406,6 +408,9 @@
   let state = loadState();
   let tryOn = null; // {slot, id} preview not yet bought/equipped
   let activeSlot = "color";
+  let confirming = false; // an expensive item was pressed once, waiting for a yes
+  let pickNote = null; // {title, text} shown beside the cat until the next choice
+  let shelfKey = ""; // what the item grid was last built for
   let modalEl = null;
   let lastFocused = null;
 
@@ -476,9 +481,15 @@
     }
   }
 
+  // A coat hides most of a shirt, so it comes off while a shirt is tried on.
+  function coatOff() {
+    return tryOn?.slot === "shirt" && state.equipped.coat !== DEFAULT_EQUIPPED.coat;
+  }
+
   function effectiveEquipped() {
     const eq = { ...state.equipped };
     if (tryOn) eq[tryOn.slot] = tryOn.id;
+    if (coatOff()) eq.coat = DEFAULT_EQUIPPED.coat;
     return eq;
   }
 
@@ -763,21 +774,22 @@
     state.equipped[entry.slot] = entry.id;
     state.equippedAt[entry.slot] = Date.now();
     tryOn = null;
+    confirming = false;
     saveState();
     announceEquipped();
     scheduleSync(URGENT_SYNC_MS);
+    showShopMessage("לבוש עליך עכשיו", entry.name);
     renderShop();
   }
 
   function buy(entry) {
-    if (entry.price >= 400 && !window.confirm(`לפתוח את "${entry.name}" ב־${entry.price} נקודות?`)) return;
     refreshState();
     const result = buyInState(state, entry);
+    confirming = false;
     if (!result.ok) {
+      pickNote = null; // the panel itself says which level or how many points are missing
       updateBalanceUI();
       renderShop();
-      if (result.reason === "insufficient") showShopMessage(`חסרות ${entry.price - state.points} נקודות ל"${entry.name}"`);
-      if (result.reason === "level") showShopMessage(`"${entry.name}" נפתח ברמה ${result.requiredLevel}`);
       return;
     }
     tryOn = null;
@@ -785,15 +797,17 @@
     updateBalanceUI();
     announceEquipped();
     scheduleSync(URGENT_SYNC_MS);
+    showShopMessage("נפתח ונלבש!", entry.name);
     renderShop();
-    showShopMessage(`🎉 "${entry.name}" נפתח ונלבש!`);
+    // The buy button is gone now: keep the keyboard on the item.
+    modalEl?.querySelector(`[data-item="${entry.id}"]`)?.focus({ preventScroll: true });
     modalEl?.querySelector(".cat-shop-stage")?.classList.add("cat-shop-celebrate");
     setTimeout(() => modalEl?.querySelector(".cat-shop-stage")?.classList.remove("cat-shop-celebrate"), 700);
   }
 
-  function showShopMessage(text) {
-    const el = modalEl?.querySelector(".cat-shop-message");
-    if (el) el.textContent = text;
+  function showShopMessage(text, title = "") {
+    pickNote = { title, text };
+    renderPick();
   }
 
   function nickname() {
@@ -813,36 +827,66 @@
     modalEl.innerHTML = `
       <div class="palette-box cat-win cat-shop-box">
         <div class="cat-shop-head">
-          <h2>${cosmetics.icon("bag")}חנות דוקטור חתול</h2>
+          <h2>${cosmetics.icon("bag")}<span>חנות<span class="cat-shop-title-more"> דוקטור חתול</span></span></h2>
           <span class="cat-shop-balance" aria-label="יתרת נקודות">${cosmetics.icon("coin")}<strong class="cat-shop-balance-num"></strong></span>
+          <button type="button" class="cat-hud-btn is-quiet is-small cat-shop-more" aria-expanded="false" aria-controls="catShopInfo">עוד</button>
           <button type="button" class="cat-hud-btn is-quiet cat-win-close cat-shop-close" aria-label="סגור חנות">${cosmetics.icon("close")}</button>
         </div>
-        <div class="cat-win-scroll">
-        <div class="cat-shop-level">
-          <span class="cat-shop-level-label"></span>
-          <div class="cat-hud-bar cat-shop-level-bar" role="progressbar" aria-label="התקדמות לרמה הבאה" aria-valuemin="0" aria-valuemax="100">
-            <i class="cat-shop-level-fill"></i><b class="tabular-text cat-shop-level-num" dir="ltr"></b>
-          </div>
-          <span class="cat-shop-level-next muted"></span>
+        <div class="cat-shop-main">
+          <section class="cat-shop-fit" aria-label="חדר מדידה">
+            <div class="cat-shop-stage">
+              <div class="cat-hud-art"><div class="cat-shop-cat"></div></div>
+              <span class="cat-shop-level"></span>
+            </div>
+            <div class="cat-shop-progress">
+              <div class="cat-hud-bar cat-shop-level-bar" role="progressbar" aria-label="התקדמות לרמה הבאה" aria-valuemin="0" aria-valuemax="100">
+                <i class="cat-shop-level-fill"></i><b class="tabular-text cat-shop-level-num" dir="ltr"></b>
+              </div>
+              <p class="cat-shop-level-next"></p>
+            </div>
+            <div class="cat-shop-pick">
+              <div role="status" aria-live="polite">
+                <h3 class="cat-shop-pick-name"></h3>
+                <p class="cat-shop-pick-meta"></p>
+              </div>
+              <div class="cat-shop-pick-actions">
+                <button type="button" class="cat-hud-btn is-gold cat-shop-buy"></button>
+                <button type="button" class="cat-hud-btn is-quiet is-small cat-shop-undo">בטל</button>
+              </div>
+            </div>
+          </section>
+          <section class="cat-shop-side cat-shop-shelf" aria-label="פריטים">
+            <div class="cat-shop-tabs" role="group" aria-label="קטגוריות קוסמטיקס">${cosmetics.SLOTS.map((slot) =>
+              `<button type="button" class="cat-hud-btn is-small" data-slot="${slot.id}">${slot.label}</button>`).join("")}</div>
+            <p class="cat-shop-count"></p>
+            <div class="cat-shop-scroll"><ul class="cat-shop-grid"></ul></div>
+          </section>
+          <section class="cat-shop-side cat-shop-info hidden" id="catShopInfo" aria-label="שיתוף ופרטים">
+            <div class="cat-shop-scroll">
+              <div class="cat-shop-actions">
+                <button type="button" class="cat-hud-btn is-gold cat-shop-share">${cosmetics.icon("share")}שתף את החתול שלי</button>
+                <button type="button" class="cat-hud-btn cat-shop-area">${cosmetics.icon("paw")}אזור החתולים</button>
+              </div>
+              <label class="cat-shop-public">
+                <input type="checkbox" class="cat-shop-public-toggle" />
+                <span>הצג את החתול שלי לכולם באזור החתולים <span class="muted">(מוצגים האימוג׳י של הכינוי, הלבוש והרמה; אפשר לכבות בכל רגע)</span></span>
+              </label>
+              <h3>איך צוברים נקודות</h3>
+              <ul>
+                <li>מענה נכון: ${POINTS["answer-correct"]}</li>
+                <li>מענה שגוי: ${POINTS["answer-wrong"]}</li>
+                <li>הערה לקהילה (מ־${NOTE_MIN_LENGTH} תווים): ${POINTS.note}</li>
+                <li>העלאת שאלה: ${POINTS.upload}</li>
+              </ul>
+              <p>גם מה שכבר ענית, כתבת והעלית נספר, פעם אחת לכל שאלה או הערה.</p>
+              <h3>שמירה וסנכרון</h3>
+              <p>הנקודות, הפריטים והלבוש נשמרים בשרת ומסתנכרנים בין המכשירים המחוברים, יחד עם רשימת השאלות שכבר זיכו בנקודות. יתרת הנקודות נראית גם למנהל האתר, והוא יכול לעדכן אותה.</p>
+              <h3>היסטוריית נקודות אחרונה</h3>
+              <ul class="cat-shop-log"></ul>
+            </div>
+          </section>
         </div>
-        <p class="cat-shop-how muted">מענה נכון 2 · מענה שגוי 1 · הערה לקהילה 5 · העלאת שאלה 10<br>גם מה שכבר ענית, כתבת והעלית נספר, פעם אחת לכל שאלה או הערה (הערה: מ־20 תווים).<br>הנקודות, הפריטים והלבוש נשמרים בשרת ומסתנכרנים בין המכשירים המחוברים, יחד עם רשימת השאלות שכבר זיכו בנקודות.<br>יתרת הנקודות נראית גם למנהל האתר, והוא יכול לעדכן אותה.</p>
-        <div class="cat-shop-stage"></div>
-        <p class="cat-shop-message" role="status" aria-live="polite"></p>
-        <div class="cat-shop-actions">
-          <button type="button" class="cat-hud-btn is-gold cat-shop-share">${cosmetics.icon("share")}שתף את החתול שלי</button>
-          <button type="button" class="cat-hud-btn cat-shop-area">${cosmetics.icon("paw")}אזור החתולים</button>
-        </div>
-        <label class="cat-shop-public">
-          <input type="checkbox" class="cat-shop-public-toggle" />
-          <span>הצג את החתול שלי לכולם באזור החתולים <span class="muted">(מוצגים האימוג׳י של הכינוי, הלבוש והרמה; אפשר לכבות בכל רגע)</span></span>
-        </label>
-        <div class="cat-shop-tabs" role="tablist" aria-label="קטגוריות קוסמטיקס"></div>
-        <div class="cat-shop-grid" role="list"></div>
-        <details class="cat-shop-history">
-          <summary>היסטוריית נקודות אחרונה</summary>
-          <ul class="cat-shop-log"></ul>
-        </details>
-        </div>
+        <svg class="cat-shop-probe" viewBox="0 0 400 400" aria-hidden="true"><g></g></svg>
       </div>`;
     document.body.appendChild(modalEl);
     modalEl.querySelector(".cat-shop-close").addEventListener("click", closeShop);
@@ -854,6 +898,111 @@
     modalEl.querySelector(".cat-shop-public-toggle").addEventListener("change", (event) => {
       void setPublicCat(event.target.checked);
     });
+    modalEl.querySelector(".cat-shop-more").addEventListener("click", () =>
+      showInfo(modalEl.querySelector(".cat-shop-info").classList.contains("hidden")));
+    const tabs = modalEl.querySelector(".cat-shop-tabs");
+    tabs.addEventListener("click", (event) => {
+      const tab = event.target.closest("[data-slot]");
+      if (!tab) return;
+      activeSlot = tab.dataset.slot;
+      renderShop();
+      tab.scrollIntoView({ block: "nearest", inline: "center" });
+    });
+    // On a phone the row fades out where more categories are waiting.
+    tabs.addEventListener("scroll", () => {
+      tabs.classList.toggle("at-end", Math.abs(tabs.scrollLeft) + tabs.clientWidth >= tabs.scrollWidth - 4);
+    }, { passive: true });
+    modalEl.querySelector(".cat-shop-grid").addEventListener("click", (event) => {
+      const entry = cosmetics.byId(event.target.closest("[data-item]")?.dataset.item);
+      if (!entry) return;
+      if (state.owned.includes(entry.id)) {
+        equip(entry);
+        return;
+      }
+      tryOn = { slot: entry.slot, id: entry.id };
+      confirming = false;
+      pickNote = null;
+      renderShop();
+    });
+    modalEl.querySelector(".cat-shop-buy").addEventListener("click", () => {
+      const entry = tryOn && cosmetics.byId(tryOn.id);
+      if (!entry) return;
+      if (entry.price >= CONFIRM_PRICE && !confirming) {
+        confirming = true;
+        pickNote = null;
+        renderPick();
+        return;
+      }
+      buy(entry);
+    });
+    modalEl.querySelector(".cat-shop-undo").addEventListener("click", () => {
+      const id = tryOn?.id;
+      pickNote = null;
+      if (confirming) {
+        confirming = false;
+        renderPick();
+        return;
+      }
+      tryOn = null;
+      renderShop();
+      modalEl.querySelector(`[data-item="${id}"]`)?.focus({ preventScroll: true });
+    });
+  }
+
+  // Sharing, the public cat and the points details take the place of the items.
+  function showInfo(show) {
+    modalEl.querySelector(".cat-shop-info").classList.toggle("hidden", !show);
+    modalEl.querySelector(".cat-shop-shelf").classList.toggle("hidden", show);
+    const btn = modalEl.querySelector(".cat-shop-more");
+    btn.textContent = show ? "לחנות" : "עוד";
+    btn.setAttribute("aria-expanded", String(show));
+  }
+
+  // The part of the 400x400 picture that shows the item: x, y, size. Measured
+  // from the drawing itself, so new items need no settings.
+  const SLOT_CROPS = {
+    color: [40, 50, 350], hat: [80, 30, 240], glasses: [80, 60, 240], shirt: [90, 165, 220], coat: [80, 160, 240],
+    pants: [100, 200, 200], shoes: [90, 180, 220], item: [40, 50, 350], fx: [0, 0, 400],
+  };
+  const crops = new Map();
+  function cropOf(entry) {
+    const base = SLOT_CROPS[entry.slot] || SLOT_CROPS.fx;
+    if (!entry.svg || entry.slot === "fx" || entry.slot === "color") return base;
+    if (!crops.has(entry.id)) {
+      const probe = modalEl.querySelector(".cat-shop-probe g");
+      probe.innerHTML = entry.svg;
+      const box = probe.getBBox();
+      probe.innerHTML = "";
+      if (!box.width) return base; // the window is not on screen
+      const size = Math.min(400, Math.max(box.width + 20, box.height + 20, entry.slot === "item" ? 200 : base[2]));
+      const start = (at, length) => Math.max(0, Math.min(400 - size, at + length / 2 - size / 2));
+      crops.set(entry.id, [start(box.x, box.width), start(box.y + HEADROOM_PX, box.height), size]);
+    }
+    return crops.get(entry.id);
+  }
+
+  // The item alone on the user's cat, without the other clothes.
+  function renderThumb(entry) {
+    if (entry.slot === "bg") return cosmetics.renderBackdropSvg({ bg: entry.id });
+    const outfit = { ...DEFAULT_EQUIPPED, color: state.equipped.color, bg: "", [entry.slot]: entry.id };
+    const [x, y, size] = cropOf(entry);
+    return cosmetics.renderCatSvg(outfit).replace('viewBox="0 0 400 400"', `viewBox="${x} ${y} ${size} ${size}"`);
+  }
+
+  // Rebuilt only when its pictures change, so choosing an item keeps the
+  // scroll position and the focus.
+  function renderShelf(entries) {
+    const key = activeSlot === "color" ? activeSlot : `${activeSlot} ${state.equipped.color}`;
+    if (key === shelfKey) return;
+    const sameSlot = shelfKey.split(" ")[0] === activeSlot;
+    shelfKey = key;
+    modalEl.querySelector(".cat-shop-grid").innerHTML = entries.map((entry) => `
+      <li><button type="button" class="cat-shop-item rarity-${entry.rarity}" data-item="${entry.id}">
+        <span class="cat-shop-thumb" aria-hidden="true">${renderThumb(entry)}</span>
+        <span class="cat-shop-item-name">${entry.name}</span>
+        <span class="cat-shop-item-state"></span>
+      </button></li>`).join("");
+    if (!sameSlot) modalEl.querySelector(".cat-shop-shelf .cat-shop-scroll").scrollTop = 0;
   }
 
   function renderShop() {
@@ -862,74 +1011,43 @@
     const publicToggle = modalEl.querySelector(".cat-shop-public-toggle");
     if (publicToggle) publicToggle.checked = isPublicFor(state, catApiContext()?.userId);
     const lvl = levelForLifetime(state.lifetime);
-    modalEl.querySelector(".cat-shop-level-label").textContent = `רמה ${lvl.level}`;
+    modalEl.querySelector(".cat-shop-level").textContent = `רמה ${lvl.level}`;
     const pct = Math.min(100, Math.round((lvl.intoLevel / lvl.levelSpan) * 100));
     modalEl.querySelector(".cat-shop-level-fill").style.width = `${pct}%`;
     modalEl.querySelector(".cat-shop-level-num").textContent = `${lvl.intoLevel} / ${lvl.levelSpan}`;
     modalEl.querySelector(".cat-shop-level-bar").setAttribute("aria-valuenow", String(pct));
     modalEl.querySelector(".cat-shop-level-next").textContent =
       `עוד ${lvl.nextAt - state.lifetime} נקודות לרמה ${lvl.level + 1}`;
-    modalEl.querySelector(".cat-shop-stage").innerHTML =
-      `<div class="cat-hud-art"><div>${cosmetics.renderCatSvg(effectiveEquipped(), { label: "דוקטור חתול" })}</div></div>`;
+    if (tryOn && state.owned.includes(tryOn.id)) tryOn = null; // bought on another device
+    modalEl.querySelector(".cat-shop-cat").innerHTML = cosmetics.renderCatSvg(effectiveEquipped(), { label: "דוקטור חתול" });
 
-    const tabs = modalEl.querySelector(".cat-shop-tabs");
-    tabs.innerHTML = "";
-    for (const slot of cosmetics.SLOTS) {
-      const tab = document.createElement("button");
-      tab.type = "button";
-      tab.className = "cat-hud-btn is-small cat-shop-tab" + (slot.id === activeSlot ? " is-gold active" : " is-quiet");
-      tab.setAttribute("role", "tab");
-      tab.setAttribute("aria-selected", slot.id === activeSlot ? "true" : "false");
-      tab.textContent = slot.label;
-      tab.addEventListener("click", () => {
-        activeSlot = slot.id;
-        renderShop();
-        modalEl.querySelector(".cat-shop-tab.active")?.focus();
-      });
-      tabs.appendChild(tab);
+    for (const tab of modalEl.querySelectorAll("[data-slot]")) {
+      const active = tab.dataset.slot === activeSlot;
+      tab.classList.toggle("is-gold", active);
+      tab.classList.toggle("is-quiet", !active);
+      tab.setAttribute("aria-pressed", String(active));
     }
-
-    const grid = modalEl.querySelector(".cat-shop-grid");
-    grid.innerHTML = "";
     const entries = cosmetics.CATALOG.filter((entry) => entry.slot === activeSlot);
-    for (const entry of entries) {
+    renderShelf(entries);
+    const slotLabel = cosmetics.SLOTS.find((slot) => slot.id === activeSlot).label;
+    modalEl.querySelector(".cat-shop-count").textContent =
+      `${slotLabel}: ${entries.filter((entry) => state.owned.includes(entry.id)).length} מתוך ${entries.length} אצלך`;
+    for (const card of modalEl.querySelectorAll("[data-item]")) {
+      const entry = cosmetics.byId(card.dataset.item);
       const owned = state.owned.includes(entry.id);
-      const equipped = state.equipped[entry.slot] === entry.id && !tryOn;
-      const previewing = tryOn?.id === entry.id;
-      const card = document.createElement("div");
-      card.className = `cat-item-card rarity-${entry.rarity}` + (equipped ? " is-equipped" : "") + (previewing ? " is-preview" : "");
-      card.setAttribute("role", "listitem");
-      const previewEq = { ...state.equipped, [entry.slot]: entry.id };
-      card.innerHTML = `
-        <button type="button" class="cat-item-preview" aria-label="נסה את ${entry.name} על החתול">
-          ${cosmetics.renderCatSvg(previewEq, { label: entry.name })}
-        </button>
-        <div class="cat-item-name">${entry.name}</div>
-        <div class="cat-item-rarity">${RARITY_LABELS[entry.rarity] || entry.rarity}${entry.level > 1 ? ` · רמה ${entry.level}+` : ""}</div>
-        <button type="button" class="cat-hud-btn is-small cat-item-action"></button>`;
-      card.querySelector(".cat-item-preview").addEventListener("click", () => {
-        tryOn = owned && state.equipped[entry.slot] === entry.id ? null : { slot: entry.slot, id: entry.id };
-        renderShop();
-      });
-      const actionBtn = card.querySelector(".cat-item-action");
-      if (equipped) {
-        actionBtn.textContent = "לבוש ✓";
-        actionBtn.disabled = true;
-      } else if (owned) {
-        actionBtn.textContent = "לבש";
-        actionBtn.addEventListener("click", () => equip(entry));
-      } else if ((entry.level || 1) > lvl.level) {
-        actionBtn.innerHTML = `${cosmetics.icon("lock")}<span>נפתח ברמה ${entry.level}</span>`;
-        actionBtn.disabled = true;
-      } else {
-        actionBtn.classList.add("is-gold");
-        actionBtn.innerHTML = `<span>פתח ב־${entry.price}</span>${cosmetics.icon("coin")}`;
-        actionBtn.setAttribute("aria-label", `פתח את ${entry.name} ב־${entry.price} נקודות`);
-        actionBtn.disabled = state.points < entry.price;
-        actionBtn.addEventListener("click", () => buy(entry));
-      }
-      grid.appendChild(card);
+      const worn = state.equipped[entry.slot] === entry.id;
+      const locked = !owned && (entry.level || 1) > lvl.level;
+      const chosen = tryOn?.slot === entry.slot ? tryOn.id === entry.id : worn;
+      card.classList.toggle("is-worn", worn);
+      card.classList.toggle("is-locked", locked);
+      card.classList.toggle("can-buy", !owned && !locked && state.points >= entry.price);
+      card.setAttribute("aria-pressed", String(chosen));
+      card.querySelector(".cat-shop-item-state").innerHTML = worn ? "לבוש ✓"
+        : owned ? "שלך"
+        : locked ? `${cosmetics.icon("lock")}רמה ${entry.level}`
+        : `${entry.price}${cosmetics.icon("coin")}`;
     }
+    renderPick();
 
     const log = modalEl.querySelector(".cat-shop-log");
     log.innerHTML = "";
@@ -946,14 +1064,46 @@
     }
   }
 
+  // The chosen item beside the cat, with the one button that buys it.
+  function renderPick() {
+    if (!modalEl) return;
+    const entry = tryOn && cosmetics.byId(tryOn.id);
+    const buyBtn = modalEl.querySelector(".cat-shop-buy");
+    buyBtn.classList.toggle("hidden", !entry);
+    modalEl.querySelector(".cat-shop-undo").classList.toggle("hidden", !entry);
+    let title = "חדר המדידה";
+    let text = "לחיצה על פריט מלבישה אותו כאן. מדידה לא עולה נקודות.";
+    if (entry) {
+      const missing = entry.price - state.points;
+      const locked = (entry.level || 1) > levelForLifetime(state.lifetime).level;
+      if (locked || missing > 0) confirming = false;
+      title = entry.name;
+      text = confirming ? `יישארו לך ${-missing} נקודות`
+        : `${RARITY_LABELS[entry.rarity] || entry.rarity} · ${
+          locked ? `נפתח ברמה ${entry.level}`
+            : missing > 0 ? `חסרות ${missing} נקודות`
+            : coatOff() ? "במדידה, בלי החלוק"
+            : "במדידה, עוד לא שלך"}`;
+      buyBtn.disabled = locked || missing > 0;
+      buyBtn.innerHTML = locked ? `${cosmetics.icon("lock")}<span>רמה ${entry.level}</span>`
+        : confirming ? "כן, לפתוח"
+        : `<span>פתח ב־${entry.price}</span>${cosmetics.icon("coin")}`;
+    }
+    modalEl.querySelector(".cat-shop-pick-name").textContent = pickNote?.title || title;
+    modalEl.querySelector(".cat-shop-pick-meta").textContent = pickNote?.text || text;
+  }
+
   function openShop() {
     if (!modalEl) buildModal();
     if (!modalEl.classList.contains("hidden")) return;
     lastFocused = document.activeElement;
     tryOn = null;
+    confirming = false;
+    pickNote = null;
     refreshState();
+    modalEl.classList.remove("hidden"); // first, so the item pictures can be measured
+    showInfo(false);
     renderShop();
-    modalEl.classList.remove("hidden");
     window.MikbatzCatDialogs?.opened(modalEl, closeShop);
     modalEl.querySelector(".cat-shop-close")?.focus();
     syncHistory();
