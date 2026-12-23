@@ -11460,7 +11460,6 @@ table th, table td { vertical-align: middle; }
 
 /* Dr. Cat cosmetics shop (local pilot) */
 .cat-shop-btn { position: relative; gap: 6px; }
-.cat-points-wrap { font-variant-numeric: tabular-nums; font-weight: 700; }
 .cat-points-pop {
   position: absolute; inset-inline-end: 2px; top: -8px; z-index: 5;
   color: var(--primary); font-weight: 800; pointer-events: none;
@@ -11667,13 +11666,80 @@ table th, table td { vertical-align: middle; }
 .home-subhead { padding: 4px 8px; font-size: 12px; font-weight: 700; color: var(--text-muted); }
 .home-link { padding: 8px; font-size: 13px; font-weight: 600; color: var(--primary-ink); }
 
-.home-cat { display: flex; align-items: center; gap: 14px; }
-.home-cat-art { flex: none; width: 84px; height: 84px; border-radius: 10px; background: var(--surface-2); overflow: hidden; }
-.home-cat-art > * { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
-.home-cat-info { flex: 1; min-width: 0; }
-.home-cat-info .home-bar { margin: 6px 0; }
+/* Dr. Cat as a game character card. Day palette by default, night palette in dark mode. */
+.home-block[data-block="cat"] > .home-block-body { container-type: inline-size; }
+.cat-hud {
+  --hud-gold: #e9b44c; --hud-gold-hi: #ffe08a; --hud-gold-lo: #a56c22;
+  --hud-top: #fffdf5; --hud-base: #e9defa; --hud-line: #46308a; --hud-ink: #302a38; --hud-dim: #5b4788;
+  --hud-title: #4b2a96; --hud-title-shade: #e6cd8c; --hud-track: #cfc0ec; --hud-pip-line: #8f7bc4; --hud-halo: #2b1a5e;
+  --hud-notch: polygon(0 8px, 4px 8px, 4px 4px, 8px 4px, 8px 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
+  position: relative; isolation: isolate; display: grid;
+  grid-template: "art name" auto "art stats" auto "art progress" 1fr "actions actions" auto / 136px minmax(0, 1fr);
+  column-gap: 18px; row-gap: 8px; padding: 22px;
+  border: 0; border-radius: 0; box-shadow: none; clip-path: var(--hud-notch);
+  background: linear-gradient(160deg, var(--hud-gold-hi), var(--hud-gold) 30%, var(--hud-gold-lo) 75%, var(--hud-gold));
+  color: var(--hud-ink); font-family: "Handjet", "Heebo", "Segoe UI", sans-serif;
+}
+[data-theme="dark"] .cat-hud {
+  --hud-gold-hi: #ffe9a6; --hud-gold-lo: #8a5a1c;
+  --hud-top: #33217a; --hud-base: #171036; --hud-line: #0a0620; --hud-ink: #fdf8ff; --hud-dim: #c9bdf0;
+  --hud-title: #ffe9a6; --hud-title-shade: #0a0620; --hud-track: #0a0620; --hud-pip-line: #57459c; --hud-halo: #0a0620;
+}
+.cat-hud::before, .cat-hud::after { content: ""; position: absolute; z-index: -1; clip-path: var(--hud-notch); }
+.cat-hud::before { inset: 4px; background: var(--hud-line); }
+.cat-hud::after { inset: 8px; background: linear-gradient(180deg, var(--hud-top), var(--hud-base) 70%); }
+.cat-hud > #homeCat { display: contents; }
+.cat-hud h2 { grid-area: name; margin: 0; font-size: 30px; line-height: 1; color: var(--hud-title); text-shadow: 0 3px 0 var(--hud-title-shade); }
+.cat-hud-art { grid-area: art; align-self: start; aspect-ratio: 1; padding: 4px; clip-path: var(--hud-notch); background: linear-gradient(160deg, var(--hud-gold-hi), var(--hud-gold) 40%, var(--hud-gold-lo)); }
+.cat-hud-art > div { height: 100%; clip-path: var(--hud-notch); background: #2a1c63; }
+.cat-hud-art > div > * { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.cat-hud-level {
+  grid-area: art; z-index: 1; place-self: start center; margin-top: 122px; padding: 3px 12px 4px;
+  background: var(--hud-gold); color: #2a1604; font-size: 20px; line-height: 1; white-space: nowrap;
+  box-shadow: 0 0 0 3px var(--hud-line), inset 0 2px 0 var(--hud-gold-hi), inset 0 -2px 0 #b47a26;
+}
+.cat-hud-points { grid-area: stats; justify-self: end; display: flex; align-items: center; gap: 6px; font-size: 22px; line-height: 1; }
+.cat-hud-points svg { width: 20px; height: 20px; }
+.cat-hud-unit { font-size: 17px; color: var(--hud-dim); }
+.cat-hud-pips { grid-area: stats; justify-self: start; align-self: center; display: flex; gap: 3px; }
+.cat-hud-pips i { width: 7px; height: 14px; background: var(--hud-track); box-shadow: inset 0 0 0 1px var(--hud-pip-line); }
+.cat-hud-pips i.on { background: linear-gradient(180deg, var(--hud-gold-hi) 0 35%, var(--hud-gold) 35% 70%, #b47a26 70%); box-shadow: none; }
+.cat-hud-progress { grid-area: progress; align-self: center; }
+.cat-hud-bar { position: relative; height: 28px; margin: 4px; background: var(--hud-track); box-shadow: 0 -4px 0 #7d68c9, 0 4px 0 #4a3892, -4px 0 0 #6552b0, 4px 0 0 #6552b0; }
+.cat-hud-bar i { display: block; height: 100%; background: linear-gradient(180deg, #b6fbff 0 18%, #35c9e8 18% 58%, #1587b8 58%); }
+/* Cell dividers above the fill, below the numbers. */
+.cat-hud-bar::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), rgba(10, 6, 32, .6) calc(10% - 2px) 10%); }
+.cat-hud-bar b { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; font-size: 22px; line-height: 1; color: #fff; text-shadow: 2px 0 var(--hud-halo), -2px 0 var(--hud-halo), 0 2px var(--hud-halo), 0 -2px var(--hud-halo), 2px 2px var(--hud-halo), -2px 2px var(--hud-halo), 2px -2px var(--hud-halo), -2px -2px var(--hud-halo); }
+.cat-hud-next { margin-top: 10px; font-size: 18px; line-height: 1.1; color: var(--hud-dim); }
+.cat-hud-btn {
+  --face: #5b3fc4; --hi: #a18bf5; --lo: #38228a;
+  display: flex; align-items: center; justify-content: center; gap: 10px; margin: 4px; padding: 6px 12px;
+  border: 0; border-radius: 0; background: var(--face); color: #fff; cursor: pointer;
+  font: inherit; font-size: 23px; line-height: 1; white-space: nowrap;
+  box-shadow: 0 -4px 0 var(--hud-line), 0 4px 0 var(--hud-line), -4px 0 0 var(--hud-line), 4px 0 0 var(--hud-line), inset 0 4px 0 var(--hi), inset 0 -5px 0 var(--lo);
+}
+.cat-hud-btn.is-gold { --face: #f0b63f; --hi: #ffeaa8; --lo: #b87420; color: #2a1604; }
+.cat-hud-btn svg { flex: none; width: 24px; height: 24px; }
+.cat-hud-btn:hover { filter: brightness(1.12); }
+.cat-hud-btn:active { transform: translateY(2px); box-shadow: 0 -4px 0 var(--hud-line), 0 4px 0 var(--hud-line), -4px 0 0 var(--hud-line), 4px 0 0 var(--hud-line), inset 0 5px 0 var(--lo); }
+.cat-hud-btn:focus-visible { outline: 3px solid var(--hud-ink); outline-offset: 4px; }
+.cat-hud .cat-points-pop { color: var(--hud-title); font-size: 22px; text-shadow: 0 2px 0 var(--hud-title-shade); }
+/* Narrow card (phone, or half a tablet row): points get a row of their own. */
+@container (max-width: 400px) {
+  .cat-hud {
+    grid-template: "art name" auto "art stats" auto "art points" auto "progress progress" auto "actions actions" 1fr / 112px minmax(0, 1fr);
+    column-gap: 14px; padding: 20px 18px;
+  }
+  .cat-hud h2 { font-size: 26px; }
+  .cat-hud-level { margin-top: 98px; }
+  .cat-hud-points { grid-area: points; justify-self: start; align-self: start; }
+  .cat-hud-progress { margin-top: 14px; }
+  .cat-hud > .home-actions { align-self: end; }
+}
 .home-card > .home-actions { margin-top: 12px; }
 .home-card > .home-actions > * { flex: 1 1 170px; }
+.cat-hud > .home-actions { grid-area: actions; margin-top: 10px; gap: 10px; }
+.cat-hud > .home-actions > * { flex: 1 1 130px; }
 
 @media (max-width: 720px) {
   .home-view { gap: 10px; }
@@ -11726,7 +11792,6 @@ table th, table td { vertical-align: middle; }
 @media (max-width: 960px) {
   .topbar .admin-pill-btn.is-supervisor #btnAdminPanelLabel { display: none; }
 }
-.home-view .cat-points-wrap { display: inline; }
 /* The floating chat cat stays with the questions, not on the dashboard. */
 body[data-view="home"] .medgemma-fab { display: none; }
 
@@ -11751,4 +11816,6 @@ body.topbar-hidden.exam-focus-mode .topbar-brand-row { display: none; }
   .topbar .identity-pill-static { max-width: 160px; }
   .home-card > .home-actions { flex-direction: column; }
   .home-card > .home-actions > * { flex: none; }
+  .cat-hud > .home-actions { flex-direction: row; }
+  .cat-hud > .home-actions > * { flex: 1 1 120px; }
 }

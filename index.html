@@ -21,7 +21,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=2bee10c4b4" />
+  <!-- Pixel font (with Hebrew) for the Dr. Cat card only. -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handjet:wght@700&display=swap" />
+  <link rel="stylesheet" href="styles.css?v=5732aa0a66" />
 </head>
 <body>
   <header class="topbar">
@@ -309,16 +311,23 @@
         </div></div>
         <div class="home-block" data-block="week"><div class="home-block-body" id="homeWeek"></div></div>
         <div class="home-block" data-block="cat"><div class="home-block-body">
-          <section class="card home-card">
+          <section class="card home-card cat-hud">
             <h2>דוקטור חתול</h2>
+            <p class="cat-hud-level tabular-text">רמה <span id="catLevelBadge">1</span></p>
+            <p class="cat-hud-points tabular-text">
+              <svg viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><path fill="#7a4a10" d="M3 0h4v1h2v2h1v4h-1v2h-2v1h-4v-1h-2v-2h-1v-4h1v-2h2z" /><path fill="#ffcf4a" d="M3 1h4v1h1v1h1v4h-1v1h-1v1h-4v-1h-1v-1h-1v-4h1v-1h1z" /><path fill="#fff3b8" d="M3 2h2v1h-2v2h-1v-2h1z" /><path fill="#c47f1c" d="M5 3h1v4h-1z" /></svg>
+              <span id="catPointsBalance">0</span> <span class="cat-hud-unit">נקודות</span>
+            </p>
             <div id="homeCat"></div>
             <div class="home-actions">
-              <button type="button" class="btn-secondary home-btn cat-shop-btn" id="btnCatShop" aria-haspopup="dialog" title="חנות דוקטור חתול" aria-label="חנות דוקטור חתול">
-                <span aria-hidden="true">🐱</span>
+              <button type="button" class="home-btn cat-hud-btn is-gold cat-shop-btn" id="btnCatShop" aria-haspopup="dialog" title="חנות דוקטור חתול" aria-label="חנות דוקטור חתול">
+                <svg viewBox="0 0 12 12" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path fill-rule="evenodd" d="M4 0h4v1h1v2h2v9h-10v-9h2v-2h1zM4 1v2h4v-2zM3 5v1h1v1h4v-1h1v-1h-1v1h-4v-1z" /></svg>
                 <span>חנות</span>
-                <span class="cat-points-wrap" aria-hidden="true">· רמה <span id="catLevelBadge">1</span> · ⭐ <span id="catPointsBalance">0</span></span>
               </button>
-              <button type="button" class="btn-secondary home-btn" data-home-action="cat-area">אזור החתולים</button>
+              <button type="button" class="home-btn cat-hud-btn" data-home-action="cat-area">
+                <svg viewBox="0 0 12 12" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path d="M3 1h2v3h-2zM7 1h2v3h-2zM0 4h2v3h-2zM10 4h2v3h-2zM4 5h4v1h1v1h1v3h-1v1h-2v-1h-2v1h-2v-1h-1v-3h1v-1h1z" /></svg>
+                <span>אזור החתולים</span>
+              </button>
             </div>
           </section>
         </div></div>
@@ -2666,7 +2675,7 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script defer src="asset-versions.js?v=35cb13420d"></script>
+  <script defer src="asset-versions.js?v=665714a3f2"></script>
   <script defer src="questions_data.js?v=32f5d9e383"></script>
   <script defer src="dialog-controls.js?v=195df32154"></script>
   <script defer src="recall-groups.js?v=a8e1b516be"></script>
@@ -2676,7 +2685,7 @@
   <script defer src="community-delta.js?v=6480576adc"></script>
   <script defer src="lazy-loader.js?v=1fa096c90e"></script>
   <script defer src="shared-constants.js?v=7435170808"></script>
-  <script defer src="home-dashboard.js?v=c8e6b93fbf"></script>
+  <script defer src="home-dashboard.js?v=a86851b458"></script>
   <script defer src="app.js?v=48c67548ef"></script>
 </body>
 </html>

@@ -207,17 +207,22 @@
     return `<div class="home-subhead">הערות אחרונות</div>${list}`;
   }
 
-  // Level and points are shown on the static shop button (ids used by cat-shop.js).
+  // Level and points are static in index.html (ids used by cat-shop.js).
+  const CAT_PIPS = 10; // the level table has ten named steps; later levels keep all pips lit
+
   function renderCat(model) {
     const cat = model.cat;
     // svg is produced by the site's own cosmetics module, never from user text.
     const art = cat.svg || '<img src="assets/dr-gemma/idle.png" alt="" />';
+    const pips = Array.from({ length: CAT_PIPS }, (_, i) => `<i${i < cat.level ? ' class="on"' : ""}></i>`).join("");
     const progress = cat.span
-      ? `<span class="home-bar" role="img" aria-label="התקדמות לרמה הבאה"><i style="width:${pct(cat.into, cat.span)}%"></i></span>
-         <div class="home-cap tabular-text">עוד ${cat.span - cat.into} נקודות לרמה ${cat.level + 1}</div>`
-      : '<div class="home-cap">טוען את ההתקדמות…</div>';
-    return `<div class="home-cat"><div class="home-cat-art" aria-hidden="true">${art}</div>
-      <div class="home-cat-info">${progress}</div></div>`;
+      ? `<div class="cat-hud-bar" role="img" aria-label="התקדמות לרמה הבאה: ${cat.into} מתוך ${cat.span} נקודות">
+           <i style="width:${pct(cat.into, cat.span)}%"></i><b class="tabular-text" dir="ltr">${cat.into} / ${cat.span}</b></div>
+         <p class="cat-hud-next tabular-text">עוד ${cat.span - cat.into} נקודות לרמה ${cat.level + 1}</p>`
+      : '<div class="cat-hud-bar"></div><p class="cat-hud-next">טוען את ההתקדמות…</p>';
+    return `<div class="cat-hud-art" aria-hidden="true"><div>${art}</div></div>
+      <div class="cat-hud-pips" aria-hidden="true">${pips}</div>
+      <div class="cat-hud-progress">${progress}</div>`;
   }
 
   // One HTML string per mount element in index.html.
