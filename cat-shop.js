@@ -966,13 +966,16 @@
   // The part of the 400x400 picture that shows the item: x, y, size. Measured
   // from the drawing itself, so new items need no settings.
   const SLOT_CROPS = {
-    color: [40, 50, 350], hat: [80, 30, 240], glasses: [80, 60, 240], shirt: [90, 165, 220], coat: [80, 160, 240],
-    pants: [100, 200, 200], shoes: [90, 180, 220], item: [40, 50, 350], fx: [0, 0, 400],
+    character: [40, 50, 350], color: [40, 50, 350], hat: [80, 30, 240], glasses: [80, 60, 240],
+    shirt: [90, 165, 220], coat: [80, 160, 240], pants: [100, 200, 200], shoes: [90, 180, 220],
+    item: [40, 50, 350], pet: [40, 50, 350], fx: [0, 0, 400],
   };
   const crops = new Map();
   function cropOf(entry) {
     const base = SLOT_CROPS[entry.slot] || SLOT_CROPS.fx;
-    if (!entry.svg || entry.slot === "fx" || entry.slot === "color") return base;
+    if (!entry.svg || entry.slot === "fx" || entry.slot === "color" || entry.slot === "character" || entry.slot === "pet") {
+      return base;
+    }
     if (!crops.has(entry.id)) {
       const probe = modalEl.querySelector(".cat-shop-probe g");
       probe.innerHTML = entry.svg;
@@ -986,10 +989,16 @@
     return crops.get(entry.id);
   }
 
-  // The item alone on the user's cat, without the other clothes.
+  // The item alone on the user's character, without the other clothes.
   function renderThumb(entry) {
     if (entry.slot === "bg") return cosmetics.renderBackdropSvg({ bg: entry.id });
-    const outfit = { ...DEFAULT_EQUIPPED, color: state.equipped.color, bg: "", [entry.slot]: entry.id };
+    const outfit = {
+      ...DEFAULT_EQUIPPED,
+      character: state.equipped.character,
+      color: state.equipped.color,
+      bg: "",
+      [entry.slot]: entry.id,
+    };
     const [x, y, size] = cropOf(entry);
     return cosmetics.renderCatSvg(outfit).replace('viewBox="0 0 400 400"', `viewBox="${x} ${y} ${size} ${size}"`);
   }
@@ -997,7 +1006,10 @@
   // Rebuilt only when its pictures change, so choosing an item keeps the
   // scroll position and the focus.
   function renderShelf(entries) {
-    const key = activeSlot === "color" ? activeSlot : `${activeSlot} ${state.equipped.color}`;
+    const key = activeSlot === "bg" ? activeSlot
+      : activeSlot === "color" ? `${activeSlot} ${state.equipped.character}`
+      : activeSlot === "character" ? `${activeSlot} ${state.equipped.color}`
+      : `${activeSlot} ${state.equipped.color} ${state.equipped.character}`;
     if (key === shelfKey) return;
     const sameSlot = shelfKey.split(" ")[0] === activeSlot;
     shelfKey = key;
@@ -1024,7 +1036,10 @@
     modalEl.querySelector(".cat-shop-level-next").textContent =
       `עוד ${lvl.nextAt - state.lifetime} נקודות לרמה ${lvl.level + 1}`;
     if (tryOn && state.owned.includes(tryOn.id)) tryOn = null; // bought on another device
-    modalEl.querySelector(".cat-shop-cat").innerHTML = cosmetics.renderCatSvg(effectiveEquipped(), { label: "דוקטור חתול" });
+    const shown = effectiveEquipped();
+    modalEl.querySelector(".cat-shop-cat").innerHTML = cosmetics.renderCatSvg(shown, {
+      label: cosmetics.byId(shown.character)?.name || "דוקטור חתול",
+    });
 
     for (const tab of modalEl.querySelectorAll("[data-slot]")) {
       const active = tab.dataset.slot === activeSlot;
@@ -1173,9 +1188,10 @@
   }
 
   function shareCat() {
+    const charName = cosmetics.byId(state.equipped.character)?.name || "דוקטור חתול";
     return shareSvg(
-      cosmetics.renderCatSvg(state.equipped, { label: "דוקטור חתול" }),
-      `הדוקטור חתול של ${nickname()}`,
+      cosmetics.renderCatSvg(state.equipped, { label: charName }),
+      `ה${charName} של ${nickname()}`,
       `רמה ${levelForLifetime(state.lifetime).level} · ⭐ ${state.lifetime} נקודות נצברו · מקבץ 2`
     );
   }

@@ -12,7 +12,8 @@
   const DEFAULT_EQUIPPED = {
     hat: "hat-none", glasses: "glasses-none", shirt: "shirt-none",
     pants: "pants-none", coat: "coat-none", shoes: "shoes-none",
-    item: "item-none", bg: "bg-clinic", fx: "fx-none", color: "color-orange",
+    item: "item-none", pet: "pet-none", bg: "bg-clinic", fx: "fx-none",
+    color: "color-orange", character: "character-cat",
   };
   const FREE_COLORS = ["color-black", "color-white"];
   // Free clothes. Until version 2 they were the default outfit.

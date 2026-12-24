@@ -12,7 +12,7 @@ const ledger = require("../cat-ledger.js");
 test("catalog: every slot has a free default and paid items", () => {
   for (const slot of cosmetics.SLOTS) {
     const entries = cosmetics.CATALOG.filter((e) => e.slot === slot.id);
-    assert.ok(entries.length >= 3, slot.id);
+    assert.ok(entries.length >= (slot.id === "character" ? 2 : 3), slot.id);
     assert.ok(entries.some((e) => e.price === 0), slot.id);
     assert.ok(entries.some((e) => e.price > 0), slot.id);
   }
@@ -149,7 +149,7 @@ test("every item is drawn on the pixel grid with palette colors", () => {
 test("client catalog and Worker catalog hold the same items", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "worker", "src", "index.js"), "utf8");
   const block = source.slice(source.indexOf("const CAT_CATALOG_BY_SLOT"), source.indexOf("const CAT_DEFAULT_EQUIPPED"));
-  const serverIds = [...block.matchAll(/"([a-z]+(?:-[a-z]+)+)"/g)].map((m) => m[1]).sort();
+  const serverIds = [...block.matchAll(/"([a-z0-9]+(?:-[a-z0-9]+)+)"/g)].map((m) => m[1]).sort();
   assert.deepEqual(serverIds, cosmetics.CATALOG.map((e) => e.id).sort());
 });
 
@@ -445,4 +445,60 @@ test("app.js initializes the progress limits before it loads saved progress", ()
     const at = source.indexOf(`const ${name} =`);
     assert.ok(at > 0 && at < loadAt, name);
   }
+});
+
+test("daily expansion: 25 entries, 142 total, dog & companions integrate cleanly", () => {
+  assert.equal(cosmetics.CATALOG.length, 142);
+  assert.equal(cosmetics.SLOTS.length, 12);
+  assert.equal(cosmetics.DAILY1_ITEMS.length, 25);
+  const paid = cosmetics.DAILY1_ITEMS.filter((e) => e.price > 0);
+  assert.equal(paid.length, 23);
+  for (const slot of cosmetics.SLOTS) {
+    const entries = paid.filter((e) => e.slot === slot.id);
+    const expected = slot.id === "character" ? 1 : 2;
+    assert.equal(entries.length, expected, `${slot.id}: ${entries.length}`);
+  }
+  assert.equal(shop.DEFAULT_EQUIPPED.character, "character-cat");
+  assert.equal(shop.DEFAULT_EQUIPPED.pet, "pet-none");
+  assert.equal(cosmetics.byId("character-cat").price, 0);
+  assert.equal(cosmetics.byId("pet-none").price, 0);
+
+  // No duplicate IDs or names against the original 117 items.
+  const prior = cosmetics.CATALOG.filter((e) => !cosmetics.DAILY1_ITEMS.includes(e));
+  const priorIds = new Set(prior.map((e) => e.id));
+  const priorNames = new Set(prior.map((e) => e.name));
+  for (const entry of cosmetics.DAILY1_ITEMS) {
+    assert.ok(!priorIds.has(entry.id), `dup id: ${entry.id}`);
+    assert.ok(!priorNames.has(entry.name), `dup name: ${entry.name}`);
+  }
+
+  // Dog wears clothes, fur colors, moods and companions without cat ears or cat eyes.
+  const dressedDog = cosmetics.renderCatSvg({
+    ...shop.DEFAULT_EQUIPPED, character: "character-dog", hat: "hat-santa",
+    glasses: "glasses-round", coat: "coat-white", color: "color-galaxy", pet: "pet-kitten",
+  }, { mood: "happy" });
+  assert.match(dressedDog, /dog-base-head/);
+  assert.match(dressedDog, /cat-face/);
+  assert.doesNotMatch(dressedDog, /class="cat-ears"/);
+  assert.ok(dressedDog.includes("#4b3a8f"), "fur color repaints the dog");
+  assert.ok(!dressedDog.includes("#f49a42"), "orange fur gone under galaxy");
+  for (const hatId of ["hat-surgical", "hat-santa", "hat-headlamp", "hat-wizard"]) {
+    const onCat = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, hat: hatId });
+    const onDog = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: "character-dog", hat: hatId });
+    assert.match(onCat, /class="cat-ears"/, `${hatId} keeps ears on cat`);
+    assert.doesNotMatch(onDog, /class="cat-ears"/, `${hatId} hides cat ears on dog`);
+  }
+  const dogMonocle = cosmetics.renderCatSvg({
+    ...shop.DEFAULT_EQUIPPED, character: "character-dog", glasses: "glasses-monocle",
+  });
+  assert.match(dogMonocle, /aria-label="דוקטור כלב"/);
+  assert.notEqual(dogMonocle, cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, glasses: "glasses-monocle" }));
+  assert.match(cosmetics.renderCatSvg({ character: "character-nope" }), /cat-base-head/);
+  for (const mood of ["thinking", "talking", "happy", "sleeping", "sad", "confused"]) {
+    assert.match(cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: "character-dog" }, { mood }), /cat-face/);
+  }
+  // Companions stand beside the character.
+  const baseLen = cosmetics.renderCatSvg(shop.DEFAULT_EQUIPPED).length;
+  assert.ok(cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, pet: "pet-dog" }).length > baseLen);
+  assert.ok(cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, pet: "pet-kitten" }).length > baseLen);
 });
