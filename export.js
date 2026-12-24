@@ -391,8 +391,10 @@
   function renderNoteCalloutsMarkdown(item, config, ctx) {
     const lines = [];
     const problemLabels = ctx.problemTypes || {};
+    const includeAnswers = config.includeAnswers !== false;
+    const showProblems = config.includeProblems === true || (config.includeProblems !== false && includeAnswers);
 
-    if (config.includeProblems !== false && item.qProblems.length > 0) {
+    if (showProblems && item.qProblems.length > 0) {
       for (const p of item.qProblems) {
         const info = problemLabels[p.type] || { label: "בעיה בשאלה", emoji: "⚠️" };
         const author = `${p.emoji || "⚠️"} ${p.author || "אנונימי"}`.trim();
@@ -428,16 +430,20 @@
   function renderQuestionMarkdown(item, config, ctx, headingLevel = 3) {
     const { q, effSubj, att } = item;
     const detailLevel = config.detailLevel || "full";
+    const includeAnswers = config.includeAnswers !== false;
     const hashes = "#".repeat(Math.min(6, Math.max(2, headingLevel)));
-    const tags = buildFlagsLabels(item, ctx);
+    const tags = includeAnswers ? buildFlagsLabels(item, ctx) : [];
+    const tagsSuffix = tags.length > 0 ? ` (${tags.join(" | ")})` : "";
     const lines = [];
 
-    lines.push(`${hashes} ${q.exam} · שאלה ${q.num} · ${effSubj} (${tags.join(" | ")})`);
+    lines.push(`${hashes} ${q.exam} · שאלה ${q.num} · ${effSubj}${tagsSuffix}`);
 
-    const corrText = (q.correct || []).map((i) => formatOptionLabel(q, i)).filter(Boolean).join(" / ");
-    const aiTag = q.aiAnswers ? " *(תשובות מבחן זה נקבעו על ידי AI)*" : "";
+    const corrText = includeAnswers
+      ? (q.correct || []).map((i) => formatOptionLabel(q, i)).filter(Boolean).join(" / ")
+      : "";
+    const aiTag = includeAnswers && q.aiAnswers ? " *(תשובות מבחן זה נקבעו על ידי AI)*" : "";
     const myWrongText =
-      att && !att.isCorrect && Number.isInteger(att.selected) && q.options?.[att.selected]
+      includeAnswers && att && !att.isCorrect && Number.isInteger(att.selected) && q.options?.[att.selected]
         ? formatOptionLabel(q, att.selected)
         : "";
 
@@ -468,28 +474,33 @@
 
     if (detailLevel === "full" && Array.isArray(q.options) && q.options.length > 0) {
       q.options.forEach((opt, idx) => {
-        const isCorr = Array.isArray(q.correct) && q.correct.includes(idx);
-        const isMyWrong = att && !att.isCorrect && att.selected === idx;
-        const marker = isCorr ? " ✅" : isMyWrong ? " ❌ *(הבחירה שלי)*" : "";
+        let marker = "";
+        if (includeAnswers) {
+          const isCorr = Array.isArray(q.correct) && q.correct.includes(idx);
+          const isMyWrong = att && !att.isCorrect && att.selected === idx;
+          marker = isCorr ? " ✅" : isMyWrong ? " ❌ *(הבחירה שלי)*" : "";
+        }
         const letter = opt.letter || HEBREW_LETTERS[idx] || String(idx + 1);
         lines.push(`- **${letter}.** ${opt.text}${marker}`);
       });
       lines.push("");
     }
 
-    if (corrText) {
-      lines.push(`- **תשובה נכונה:** ${corrText}${aiTag}`);
-    }
-    if (myWrongText) {
-      lines.push(`- **הבחירה שלי (שגויה):** ${myWrongText}`);
-    }
-    if (q.allAccepted) {
-      lines.push("- **הערת ערעור:** כל התשובות התקבלו בשאלה זו.");
-    } else if (q.appealNote) {
-      lines.push(`- **הערת ערעור:** ${q.appealNote}`);
-    }
-    if (q.explanation) {
-      lines.push(`- **הסבר:** ${q.explanation}`);
+    if (includeAnswers) {
+      if (corrText) {
+        lines.push(`- **תשובה נכונה:** ${corrText}${aiTag}`);
+      }
+      if (myWrongText) {
+        lines.push(`- **הבחירה שלי (שגויה):** ${myWrongText}`);
+      }
+      if (q.allAccepted) {
+        lines.push("- **הערת ערעור:** כל התשובות התקבלו בשאלה זו.");
+      } else if (q.appealNote) {
+        lines.push(`- **הערת ערעור:** ${q.appealNote}`);
+      }
+      if (q.explanation) {
+        lines.push(`- **הסבר:** ${q.explanation}`);
+      }
     }
 
     const noteLines = renderNoteCalloutsMarkdown(item, config, ctx);
@@ -532,12 +543,22 @@
         : config.notesScope === "none"
         ? "ללא הערות"
         : "כל ההערות באתר";
+    const answersLabel =
+      config.includeAnswers === false
+        ? "ללא תשובות (כאילו פותרים בפעם הראשונה)"
+        : "עם תשובות (כולל פתרון והסבר)";
+    parts.push(`תשובות: ${answersLabel}`);
     parts.push(`הערות: ${notesLabel}`);
     parts.push(`סה"כ שאלות: ${totalCount}`);
     return parts;
   }
 
-  function buildMarkdownDocument(items, config, ctx, { title = "📓 ייצוא שאלות והערות – מקבץ 2", includeToc = true } = {}) {
+  function buildMarkdownDocument(items, config, ctx, options = {}) {
+    const includeAnswers = config.includeAnswers !== false;
+    const defaultTitle = includeAnswers
+      ? "📓 ייצוא שאלות והערות – מקבץ 2"
+      : "📝 ייצוא שאלות (ללא תשובות) – מקבץ 2";
+    const { title = defaultTitle, includeToc = true } = options;
     const groupBy = config.groupBy || "none";
     const groups = groupItems(items, groupBy);
     const nowStr = new Date().toLocaleString("he-IL");
@@ -551,6 +572,7 @@
       `count: ${items.length}`,
       `group_by: "${groupBy}"`,
       `notes_scope: "${config.notesScope || "all"}"`,
+      `include_answers: ${includeAnswers}`,
       "---",
       "",
       `# ${title}`,
@@ -654,18 +676,23 @@
     const ordered = sortItemsChronological(items);
     const notesScope = config.notesScope || "all";
     const detailLevel = config.detailLevel || "full";
+    const includeAnswers = config.includeAnswers !== false;
 
     const headers = [
       "מזהה",
       "שנה / מבחן",
       "מספר שאלה",
       "נושא",
-      "תת-נושא",
-      "סטטוס מענה",
-      "הבחירה שלי",
-      "תשובה נכונה",
-      "סימונים",
     ];
+    if (includeAnswers) {
+      headers.push(
+        "תת-נושא",
+        "סטטוס מענה",
+        "הבחירה שלי",
+        "תשובה נכונה",
+        "סימונים"
+      );
+    }
     if (detailLevel !== "notes_only") {
       headers.push("נוסח השאלה");
     } else {
@@ -674,7 +701,9 @@
     if (detailLevel === "full") {
       headers.push("מסיחים");
     }
-    headers.push("הסבר / ערעור");
+    if (includeAnswers) {
+      headers.push("הסבר / ערעור");
+    }
     if (notesScope !== "none") {
       headers.push("ההערה שלי");
     }
@@ -691,25 +720,11 @@
 
     for (const item of ordered) {
       const { q, effSubj, att, attemptStatus } = item;
-      const statusText =
-        attemptStatus === "wrong" ? "טעיתי" : attemptStatus === "correct" ? "עניתי נכון" : "טרם עניתי";
-      const myChoice =
-        att && Number.isInteger(att.selected) && q.options?.[att.selected]
-          ? formatOptionLabel(q, att.selected)
-          : "";
-      const corrText = (q.correct || []).map((i) => formatOptionLabel(q, i)).filter(Boolean).join(" | ");
-      const flagsText = buildFlagsLabels(item, ctx)
-        .filter((t) => !t.startsWith("❌") && !t.startsWith("✅") && !t.startsWith("⏳") && !t.startsWith("📌"))
-        .join(" | ");
       const stemVal =
         detailLevel === "notes_only"
           ? ((q.stem || "").replace(/\s+/g, " ").trim().slice(0, 140))
           : (q.stem || "");
       const optsVal = (q.options || []).map((_, idx) => formatOptionLabel(q, idx)).join("\n");
-      const appealParts = [];
-      if (q.allAccepted) appealParts.push("כל התשובות התקבלו");
-      else if (q.appealNote) appealParts.push(q.appealNote);
-      if (q.explanation) appealParts.push(q.explanation);
 
       const myNotes = item.exportedNotes.filter((n) => n.isMine).map((n) => n.text.trim()).join("\n---\n");
       const commNotes = item.exportedNotes
@@ -727,17 +742,31 @@
         q.exam,
         q.num,
         effSubj,
-        q.topic || "",
-        statusText,
-        myChoice,
-        corrText,
-        flagsText,
-        stemVal,
       ];
+      if (includeAnswers) {
+        const statusText =
+          attemptStatus === "wrong" ? "טעיתי" : attemptStatus === "correct" ? "עניתי נכון" : "טרם עניתי";
+        const myChoice =
+          att && Number.isInteger(att.selected) && q.options?.[att.selected]
+            ? formatOptionLabel(q, att.selected)
+            : "";
+        const corrText = (q.correct || []).map((i) => formatOptionLabel(q, i)).filter(Boolean).join(" | ");
+        const flagsText = buildFlagsLabels(item, ctx)
+          .filter((t) => !t.startsWith("❌") && !t.startsWith("✅") && !t.startsWith("⏳") && !t.startsWith("📌"))
+          .join(" | ");
+        row.push(q.topic || "", statusText, myChoice, corrText, flagsText);
+      }
+      row.push(stemVal);
       if (detailLevel === "full") {
         row.push(optsVal);
       }
-      row.push(appealParts.join(" | "));
+      if (includeAnswers) {
+        const appealParts = [];
+        if (q.allAccepted) appealParts.push("כל התשובות התקבלו");
+        else if (q.appealNote) appealParts.push(q.appealNote);
+        if (q.explanation) appealParts.push(q.explanation);
+        row.push(appealParts.join(" | "));
+      }
       if (notesScope !== "none") {
         row.push(myNotes);
       }
@@ -753,40 +782,45 @@
   function serializeExportItemJson(item, config, ctx) {
     const { q, effSubj, att, attemptStatus, fl, qProblems, exportedNotes } = item;
     const detailLevel = config.detailLevel || "full";
+    const includeAnswers = config.includeAnswers !== false;
     const obj = {
       id: q.id,
       exam: q.exam,
       num: q.num,
       subject: effSubj,
       rawSubject: q.subject,
-      topic: q.topic || "",
-      attemptStatus,
-      mySelectedIndex: att ? att.selected : null,
-      mySelectedText:
+    };
+    if (includeAnswers) {
+      obj.topic = q.topic || "";
+      obj.attemptStatus = attemptStatus;
+      obj.mySelectedIndex = att ? att.selected : null;
+      obj.mySelectedText =
         att && Number.isInteger(att.selected) && q.options?.[att.selected]
           ? formatOptionLabel(q, att.selected)
-          : null,
-      correctIndices: q.correct || [],
-      correctText: (q.correct || []).map((i) => formatOptionLabel(q, i)),
-      flags: {
+          : null;
+      obj.correctIndices = q.correct || [];
+      obj.correctText = (q.correct || []).map((i) => formatOptionLabel(q, i));
+      obj.flags = {
         star: Boolean(fl.star),
         unsure: Boolean(fl.unsure),
         problem: qProblems.length > 0 || (!ctx.cloudCommunityLoaded && Boolean(fl.problem)),
-      },
-      stem: q.stem || "",
-    };
+      };
+    }
+    obj.stem = q.stem || "";
     if (detailLevel === "full") {
       obj.options = q.options || [];
       obj.images = q.images || [];
-      obj.allAccepted = Boolean(q.allAccepted);
-      obj.appealNote = q.appealNote || "";
-      obj.explanation = q.explanation || "";
-    } else if (detailLevel === "compact") {
+      if (includeAnswers) {
+        obj.allAccepted = Boolean(q.allAccepted);
+        obj.appealNote = q.appealNote || "";
+        obj.explanation = q.explanation || "";
+      }
+    } else if (detailLevel === "compact" && includeAnswers) {
       obj.allAccepted = Boolean(q.allAccepted);
       obj.appealNote = q.appealNote || "";
       obj.explanation = q.explanation || "";
     }
-    if (q.aiAnswers) {
+    if (includeAnswers && q.aiAnswers) {
       obj.aiAnswers = true;
     }
     if ((config.notesScope || "all") !== "none") {
@@ -809,6 +843,7 @@
 
   function buildJsonOutput(items, config, ctx) {
     const groupBy = config.groupBy || "none";
+    const includeAnswers = config.includeAnswers !== false;
     const groups = groupItems(items, groupBy);
     const payload = {
       exportedAt: new Date().toISOString(),
@@ -823,6 +858,7 @@
         mergePathology: config.mergePathology !== false,
         notesScope: config.notesScope || "all",
         detailLevel: config.detailLevel || "full",
+        includeAnswers,
         groupBy,
       },
       groups: groups.map((g) => {

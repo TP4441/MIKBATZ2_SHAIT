@@ -1361,10 +1361,17 @@
           </div>
         </section>
 
-        <!-- 5. Notes & Content Detail -->
-        <section class="export-section" aria-label="הגדרות הערות ופירוט">
+        <!-- 5. Answers, Notes & Content Detail -->
+        <section class="export-section" aria-label="הגדרות תשובות, הערות ופירוט">
           <div class="export-section-head">
-            <span class="export-section-title">💬 5. הערות ורמת פירוט</span>
+            <span class="export-section-title">💬 5. תשובות, הערות ורמת פירוט</span>
+          </div>
+          <div class="export-subblock">
+            <span class="export-sublabel">תשובות וסטטוס מענה:</span>
+            <div class="chips-wrap" id="exportAnswersChips">
+              <button type="button" class="chip active" data-export-answers="with">✅ עם תשובות (פתרון, הסבר וסטטוס מענה)</button>
+              <button type="button" class="chip" data-export-answers="without">🙈 ללא תשובות (כאילו פותרים בפעם הראשונה)</button>
+            </div>
           </div>
           <div class="export-subblock">
             <span class="export-sublabel">אילו הערות לכלול?</span>
@@ -2675,7 +2682,7 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script defer src="asset-versions.js?v=04f18c179a"></script>
+  <script defer src="asset-versions.js?v=c81a71a496"></script>
   <script defer src="questions_data.js?v=32f5d9e383"></script>
   <script defer src="dialog-controls.js?v=195df32154"></script>
   <script defer src="recall-groups.js?v=a8e1b516be"></script>
@@ -2686,6 +2693,6 @@
   <script defer src="lazy-loader.js?v=1fa096c90e"></script>
   <script defer src="shared-constants.js?v=7435170808"></script>
   <script defer src="home-dashboard.js?v=a86851b458"></script>
-  <script defer src="app.js?v=48c67548ef"></script>
+  <script defer src="app.js?v=463ff20d59"></script>
 </body>
 </html>

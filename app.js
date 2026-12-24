@@ -12463,6 +12463,7 @@
     mergePathology: true,
     notesScope: "all", // "all" | "mine" | "none"
     detailLevel: "full", // "full" | "compact" | "notes_only"
+    includeAnswers: true,
     groupBy: "subject", // "none" | "subject" | "year" | "subject_year" | "year_subject" | "correctness"
     format: "md", // "md" | "zip" | "csv" | "json"
     activePreset: null,
@@ -12509,18 +12510,19 @@
 
   function buildExportFilenameBase() {
     const dateStr = todayKey();
+    const answersSuffix = exportState.includeAnswers ? "" : "_ללא_תשובות";
     if (exportState.detailLevel === "notes_only") {
       return exportState.notesScope === "mine"
-        ? `ההערות_שלי_מקבץ_2_${dateStr}`
-        : `כל_ההערות_מקבץ_2_${dateStr}`;
+        ? `ההערות_שלי_מקבץ_2${answersSuffix}_${dateStr}`
+        : `כל_ההערות_מקבץ_2${answersSuffix}_${dateStr}`;
     }
     if (exportState.attempts.size === 1 && exportState.attempts.has("wrong")) {
-      return `שאלות_שטעיתי_מקבץ_2_${dateStr}`;
+      return `שאלות_שטעיתי_מקבץ_2${answersSuffix}_${dateStr}`;
     }
     if (exportState.attempts.size === 1 && exportState.attempts.has("correct")) {
-      return `שאלות_שצדקתי_מקבץ_2_${dateStr}`;
+      return `שאלות_שצדקתי_מקבץ_2${answersSuffix}_${dateStr}`;
     }
-    return `ייצוא_שאלות_מקבץ_2_${dateStr}`;
+    return `ייצוא_שאלות_מקבץ_2${answersSuffix}_${dateStr}`;
   }
 
   function applyExportPreset(presetId) {
@@ -12597,6 +12599,7 @@
     exportState.mergePathology = Boolean(filters.mergePathology);
     exportState.notesScope = "all";
     exportState.detailLevel = "full";
+    exportState.includeAnswers = true;
     exportState.groupBy = "subject";
     exportState.format = "md";
     renderExportModalUI();
@@ -12609,6 +12612,9 @@
       exportState.notesScope = "mine";
     }
     if (exportState.format === "zip" && exportState.groupBy === "none") {
+      exportState.groupBy = "subject";
+    }
+    if (!exportState.includeAnswers && exportState.groupBy === "correctness") {
       exportState.groupBy = "subject";
     }
 
@@ -12680,20 +12686,46 @@
     }
     el("btnClearExportSearch")?.classList.toggle("hidden", !exportState.search);
 
+    el("exportAnswersChips")?.querySelectorAll(".chip[data-export-answers]").forEach((c) => {
+      const wantAnswers = c.dataset.exportAnswers === "with";
+      c.classList.toggle("active", exportState.includeAnswers === wantAnswers);
+    });
+
     el("exportNotesScopeChips")?.querySelectorAll(".chip[data-export-notes]").forEach((c) => {
       const val = c.dataset.exportNotes;
       c.classList.toggle("active", exportState.notesScope === val);
       c.disabled = exportState.detailLevel === "notes_only" && val === "none";
     });
 
+    const hasNotesInExport = exportState.notesScope !== "none";
     el("exportDetailChips")?.querySelectorAll(".chip[data-export-detail]").forEach((c) => {
-      c.classList.toggle("active", exportState.detailLevel === c.dataset.exportDetail);
+      const val = c.dataset.exportDetail;
+      c.classList.toggle("active", exportState.detailLevel === val);
+      if (val === "full") {
+        c.textContent = exportState.includeAnswers
+          ? hasNotesInExport
+            ? "📋 מלא (שאלה + מסיחים + תשובה + הערות)"
+            : "📋 מלא (שאלה + מסיחים + תשובה)"
+          : hasNotesInExport
+            ? "📋 מלא (שאלה + מסיחים + הערות)"
+            : "📋 מלא (שאלה + מסיחים)";
+      } else if (val === "compact") {
+        c.textContent = exportState.includeAnswers
+          ? hasNotesInExport
+            ? "🎯 תמציתי (שאלה + תשובה + הערות)"
+            : "🎯 תמציתי (שאלה + תשובה)"
+          : hasNotesInExport
+            ? "🎯 תמציתי (שאלה + הערות)"
+            : "🎯 תמציתי (נוסח השאלה בלבד)";
+      }
     });
 
     el("exportGroupByChips")?.querySelectorAll(".chip[data-export-group]").forEach((c) => {
       const val = c.dataset.exportGroup;
       c.classList.toggle("active", exportState.groupBy === val);
-      c.disabled = exportState.format === "zip" && val === "none";
+      c.disabled =
+        (exportState.format === "zip" && val === "none") ||
+        (!exportState.includeAnswers && val === "correctness");
     });
 
     el("exportFormatChips")?.querySelectorAll(".chip[data-export-format]").forEach((c) => {
@@ -12734,7 +12766,12 @@
       }
       if (summaryEl) summaryEl.textContent = `נמצאו ${matched.length} שאלות לייצוא`;
       if (metaEl) {
-        metaEl.textContent = `${wrongN} טעיתי · ${correctN} צדקתי · ${notesQ} שאלות עם הערות (${totalNotes} הערות)`;
+        const answersMeta = exportState.includeAnswers
+          ? ""
+          : exportState.notesScope === "none"
+            ? " · ללא תשובות וללא הערות"
+            : " · ללא תשובות";
+        metaEl.textContent = `${wrongN} טעיתי · ${correctN} צדקתי · ${notesQ} שאלות עם הערות (${totalNotes} הערות)${answersMeta}`;
       }
     }
   }
@@ -13346,6 +13383,18 @@
       exportState.activePreset = null;
       exportState.search = "";
       renderExportModalUI();
+    });
+
+    el("exportAnswersChips")?.querySelectorAll(".chip[data-export-answers]").forEach((c) => {
+      c.addEventListener("click", () => {
+        const wantAnswers = c.dataset.exportAnswers === "with";
+        const wasWithAnswers = exportState.includeAnswers;
+        exportState.includeAnswers = wantAnswers;
+        if (!wantAnswers && wasWithAnswers && exportState.detailLevel !== "notes_only") {
+          exportState.notesScope = "none";
+        }
+        renderExportModalUI();
+      });
     });
 
     el("exportNotesScopeChips")?.querySelectorAll(".chip[data-export-notes]").forEach((c) => {
