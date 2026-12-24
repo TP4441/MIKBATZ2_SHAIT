@@ -447,8 +447,8 @@ test("app.js initializes the progress limits before it loads saved progress", ()
   }
 });
 
-test("daily expansion: 25 entries, 142 total, dog & companions integrate cleanly", () => {
-  assert.equal(cosmetics.CATALOG.length, 142);
+test("daily expansion: 25 entries, dog & companions integrate cleanly", () => {
+  assert.equal(cosmetics.CATALOG.length, 163);
   assert.equal(cosmetics.SLOTS.length, 12);
   assert.equal(cosmetics.DAILY1_ITEMS.length, 25);
   const paid = cosmetics.DAILY1_ITEMS.filter((e) => e.price > 0);
@@ -464,7 +464,9 @@ test("daily expansion: 25 entries, 142 total, dog & companions integrate cleanly
   assert.equal(cosmetics.byId("pet-none").price, 0);
 
   // No duplicate IDs or names against the original 117 items.
-  const prior = cosmetics.CATALOG.filter((e) => !cosmetics.DAILY1_ITEMS.includes(e));
+  const prior = cosmetics.CATALOG.filter(
+    (e) => !cosmetics.DAILY1_ITEMS.includes(e) && !cosmetics.DAILY2_ITEMS.includes(e)
+  );
   const priorIds = new Set(prior.map((e) => e.id));
   const priorNames = new Set(prior.map((e) => e.name));
   for (const entry of cosmetics.DAILY1_ITEMS) {
@@ -482,7 +484,7 @@ test("daily expansion: 25 entries, 142 total, dog & companions integrate cleanly
   assert.doesNotMatch(dressedDog, /class="cat-ears"/);
   assert.ok(dressedDog.includes("#4b3a8f"), "fur color repaints the dog");
   assert.ok(!dressedDog.includes("#f49a42"), "orange fur gone under galaxy");
-  for (const hatId of ["hat-surgical", "hat-santa", "hat-headlamp", "hat-wizard"]) {
+  for (const hatId of ["hat-surgical", "hat-santa", "hat-headlamp", "hat-wizard", "hat-beret"]) {
     const onCat = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, hat: hatId });
     const onDog = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: "character-dog", hat: hatId });
     assert.match(onCat, /class="cat-ears"/, `${hatId} keeps ears on cat`);
@@ -501,4 +503,69 @@ test("daily expansion: 25 entries, 142 total, dog & companions integrate cleanly
   const baseLen = cosmetics.renderCatSvg(shop.DEFAULT_EQUIPPED).length;
   assert.ok(cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, pet: "pet-dog" }).length > baseLen);
   assert.ok(cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, pet: "pet-kitten" }).length > baseLen);
+});
+
+test("daily expansion day 2: 21 entries, 163 total, panda integrates cleanly with hats/glasses/colors/worker", () => {
+  const daily = cosmetics.DAILY2_ITEMS;
+  assert.equal(daily.length, 21);
+  assert.ok(daily.every((e) => e.price > 0 && !e.tiered && !e.beta));
+  for (const slot of cosmetics.SLOTS) {
+    const entries = daily.filter((e) => e.slot === slot.id);
+    const expected = slot.id === "character" ? 1 : slot.id === "pet" ? 0 : 2;
+    assert.equal(entries.length, expected, `${slot.id}: ${entries.length}`);
+  }
+  assert.equal(daily.filter((e) => e.rarity === "epic").length, 3);
+  assert.equal(daily.filter((e) => e.rarity === "legendary").length, 0);
+
+  // No duplicate IDs or names against everything before day 2.
+  const prior = cosmetics.CATALOG.filter((e) => !daily.includes(e));
+  const priorIds = new Set(prior.map((e) => e.id));
+  const priorNames = new Set(prior.map((e) => e.name));
+  for (const entry of daily) {
+    assert.ok(!priorIds.has(entry.id), `dup id: ${entry.id}`);
+    assert.ok(!priorNames.has(entry.name), `dup name: ${entry.name}`);
+  }
+
+  // Panda wears clothes, fur colors, moods, and hides cat ears on all cat-ear hats.
+  const dressedPanda = cosmetics.renderCatSvg({
+    ...shop.DEFAULT_EQUIPPED, character: "character-panda", hat: "hat-mushroom",
+    glasses: "glasses-cloud", coat: "coat-denim", color: "color-aurora",
+    bg: "bg-bamboo-forest", fx: "fx-butterflies",
+  }, { mood: "happy" });
+  assert.match(dressedPanda, /panda-base-head/);
+  assert.match(dressedPanda, /aria-label="דוקטור פנדה"/);
+  assert.match(dressedPanda, /cat-face/);
+  assert.ok(dressedPanda.includes("#d9fff4"), "fur color light tone repaints the panda");
+  assert.ok(dressedPanda.includes("#161b24"), "black panda markings stay");
+  assert.ok(!dressedPanda.includes("#f49a42"), "orange fur gone under aurora");
+  for (const hatId of ["hat-surgical", "hat-santa", "hat-headlamp", "hat-wizard", "hat-beret"]) {
+    const onPanda = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: "character-panda", hat: hatId });
+    assert.doesNotMatch(onPanda, /class="cat-ears"/, `${hatId} hides cat ears on panda`);
+  }
+  for (const glassesId of ["glasses-round", "glasses-monocle", "glasses-cloud"]) {
+    const onPanda = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: "character-panda", glasses: glassesId });
+    const onCat = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, glasses: glassesId });
+    const onDog = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: "character-dog", glasses: glassesId });
+    assert.notEqual(onPanda, onCat, `${glassesId} keeps panda eyes instead of cat`);
+    assert.notEqual(onPanda, onDog, `${glassesId} keeps panda eyes instead of dog`);
+    assert.ok(onPanda.includes("#161b24"), `${glassesId} retains panda black eye patch`);
+  }
+  for (const mood of ["thinking", "talking", "happy", "sleeping", "sad", "confused"]) {
+    assert.match(cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: "character-panda" }, { mood }), /cat-face/);
+  }
+  // Every catalog item and min-level in cat-cosmetics.js mirrors worker/src/index.js.
+  const workerSrc = fs.readFileSync(path.join(__dirname, "..", "worker", "src", "index.js"), "utf8");
+  const catalogMatch = workerSrc.match(/const CAT_CATALOG_BY_SLOT = (\{[\s\S]*?\n\});/);
+  const levelMatch = workerSrc.match(/const CAT_ITEM_MIN_LEVEL = (\{[\s\S]*?\n\});/);
+  assert.ok(catalogMatch && levelMatch, "worker catalog constants found");
+  const workerCatalog = vm.runInNewContext(`(${catalogMatch[1]})`);
+  const workerLevels = vm.runInNewContext(`(${levelMatch[1]})`);
+  for (const slot of cosmetics.SLOTS) {
+    const clientIds = cosmetics.CATALOG.filter((e) => e.slot === slot.id).map((e) => e.id).sort();
+    const serverIds = [...(workerCatalog[slot.id] || [])].sort();
+    assert.deepEqual(serverIds, clientIds, `worker slot ${slot.id} mirrors catalog`);
+  }
+  for (const entry of cosmetics.CATALOG) {
+    assert.equal(workerLevels[entry.id] || 1, entry.level, `worker min level matches ${entry.id}`);
+  }
 });

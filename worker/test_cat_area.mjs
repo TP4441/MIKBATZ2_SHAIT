@@ -35,6 +35,8 @@ console.log("Running cat area unit tests...");
   assert.equal(ok.equipped.pet, "pet-none", "pet defaults to none");
   assert.equal(validateCatEquipped({ character: "character-dog", pet: "pet-kitten" }).ok, true,
     "dog character + kitten companion accepted");
+  assert.equal(validateCatEquipped({ character: "character-panda", hat: "hat-beret", glasses: "glasses-cloud", coat: "coat-neon", bg: "bg-observatory", fx: "fx-butterflies" }).ok, true,
+    "panda character + day-2 items accepted");
   assert.equal(validateCatEquipped({ character: "pet-dog" }).ok, false, "companion is not a character");
   assert.equal(validateCatEquipped({ hat: "coat-gold" }).ok, false, "item in wrong slot rejected");
   assert.equal(validateCatEquipped({ hat: "hat-nope" }).ok, false, "unknown item rejected");

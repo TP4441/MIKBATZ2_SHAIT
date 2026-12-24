@@ -165,6 +165,44 @@
     { className: "dog-base-back" });
   const DOG_BASE_HEAD = draw([DOG_HEAD, DOG_COLLAR, DOG_TAG], { className: "dog-base-head" });
 
+  // ---- Panda character (alternative main character, daily-2 expansion) ----
+  // Same 40x40 grid, same body/feet silhouette, centered around x=19.5 with
+  // matching eye glints at (13,12)/(24,12) and nose at (19..20,15), so hats,
+  // glasses, clothes and fur colors line up identically to cat and dog.
+  // Main fur uses c/C so fur-color items tint the panda in their light tone;
+  // round black ears, eye patches and feet (K) and the white belly (w) stay
+  // unmistakably panda under every fur color.
+  const PANDA_HEAD = px(8, 5, [
+    ".kkkkk............kkkkk.",
+    "kKKKKKk.kkkkkkkk.kKKKKKk",
+    "kKKKKkkcccccccccckkKKKKk",
+    ".kkkkcccccccccccccckkkk.",
+    "..kcccccccccccccccccck..",
+    "..kcccccccccccccccccck..",
+    "..kccKKKKccccccKKKKcck..",
+    "..kcKwKKKccccccKwKKKck..",
+    "..kcKKKKKccccccKKKKKck..",
+    "..kccKKKKccKKccKKKKcck..",
+    "..kcCCcccccKKcccccCCck..",
+    "...kccCCccckkcccCCcck...",
+    "...kcccccckcckcccccck...",
+    "....kcccccccccccccck....",
+    ".....kkkkkkkkkkkkkk.....",
+  ]);
+  const PANDA_TAIL = px(29, 28, [
+    ".kkk.",
+    "kwwwk",
+    "kwwwk",
+    ".kkk.",
+  ]);
+  // Clean cream torso without cat-stripe speckles; white belly and black feet.
+  const PANDA_BODY = px(BODY.x, BODY.y, tint(BODY.rows, { o: "c", O: "c", c: "w" }));
+  const PANDA_FEET = px(FEET.x, FEET.y, tint(FEET.rows, { c: "K" }));
+  const PANDA_BASE_BACK = draw(
+    [box(11, 34, 20, 2, "z"), box(9, 35, 25, 1, "z"), PANDA_TAIL, PANDA_BODY, PANDA_FEET],
+    { className: "panda-base-back" });
+  const PANDA_BASE_HEAD = draw([PANDA_HEAD], { className: "panda-base-head" });
+
   // ---- Item helpers ----
   const worn = (...pieces) => draw(pieces, { clip: BODY_MASK });
   const over = (piece) => ({ ...piece, over: true }); // may cross the body outline
@@ -1135,8 +1173,10 @@
   // Eye patches stamped over translucent glasses so each character keeps its own eyes.
   const CAT_ROUND_EYES_SVG = draw([px(13, 13, HEAD.rows.slice(8, 11).map((row) => `${row.slice(5, 8)}........${row.slice(16, 19)}`))]);
   const DOG_ROUND_EYES_SVG = draw([px(13, 12, DOG_HEAD.rows.slice(7, 9).map((row) => `${row.slice(5, 8)}........${row.slice(16, 19)}`))]);
+  const PANDA_ROUND_EYES_SVG = draw([px(13, 12, PANDA_HEAD.rows.slice(7, 9).map((row) => `${row.slice(5, 8)}........${row.slice(16, 19)}`))]);
   const CAT_MONOCLE_EYE_SVG = draw([px(24, 13, HEAD.rows.slice(8, 11).map((row) => row.slice(16, 19)))]);
   const DOG_MONOCLE_EYE_SVG = draw([px(24, 12, DOG_HEAD.rows.slice(7, 9).map((row) => row.slice(16, 19)))]);
+  const PANDA_MONOCLE_EYE_SVG = draw([px(24, 12, PANDA_HEAD.rows.slice(7, 9).map((row) => row.slice(16, 19)))]);
 
   // Daily expansion pack (25 entries: 23 new items + 2 free defaults for the
   // new main-character and companion-pet slots). Kept without `tiered: true`
@@ -1389,8 +1429,237 @@
     ]))),
   ];
 
+  // Daily expansion pack, day 2 (21 entries: 2 new items per category + panda
+  // main character, no companion pet). Kept without `tiered: true` so the
+  // 64-item level-spread invariant stays untouched.
+  const DAILY2_ITEMS = [
+    // fur colors
+    furColor("color-honey-milk", "דבש־חלב", "common", 80, 2,
+      (key, x, y) => (key === "o" && (x + y) % 9 < 2)
+        ? "#d99a2b"
+        : solid("#f2c14e", "#c98f1f", "#fff6e0", "#ffe3a3")(key)),
+    furColor("color-aurora", "זוהר צפוני", "epic", 400, 5,
+      (key, x, y) => {
+        const star = (key === "o" || key === "O") && (x * 5 + y * 7) % 19 === 0;
+        if (star) return "#ffffff";
+        return banded(6, [
+          solid("#1d7a6f", "#14594f", "#d9fff4", "#7fe3c8"),
+          solid("#2fb5a5", "#1b7d78", "#e2fbf6", "#9ce8df"),
+          solid("#3f8fe8", "#2a68b8", "#e0efff", "#a3cbfa"),
+          solid("#7b4bb7", "#5a35a0", "#efe6ff", "#c9adf5"),
+          solid("#2a2a72", "#1b1b4d", "#dcdcff", "#8a8ae0"),
+        ])(key, x, y);
+      }),
+
+    // hats (CAT_EARS_SVG kept separate so dog & panda hide cat ears automatically)
+    item("hat-beret", "hat", "ברט אמן", "common", 80, 2, free(
+      px(7, 0, [
+        "...........kk...........",
+        "......kkkkkrrkkkkk......",
+        "...kkkrrrrrrrrrrrrkkk...",
+        "..krrfrrrrrrrrrrrrrrRk..",
+        ".krrfrrrrrrrrrrrrrrrRRk.",
+        ".krrrrrrrrrrrrrrrrrrRRk.",
+        "..kRRRRRRRRRRRRRRRRRRk..",
+        "...kkkkkkkkkkkkkkkkkk...",
+      ])) + CAT_EARS_SVG),
+    item("hat-mushroom", "hat", "כובע פטרייה", "rare", 150, 3, free(
+      px(7, -1, [
+        ".......kkkkkkkkkk.......",
+        "....kkkrrwwrrrrrrkkk....",
+        "..kkrrrrrwwrrrrwwrrrkk..",
+        ".krrwwrrrrrrrrrwwrrrrrk.",
+        "krrrwwrrrrwwrrrrrrrrrrrk",
+        "krrrrrrrrrwwrrrrrrwwrrrk",
+        "kRRRRRRRRRRRRRRRRRRRRRRk",
+        ".kkkkkkkkkkkkkkkkkkkkkk.",
+      ]),
+      px(11, 7, [".kcccccccccccccck."]))),
+
+    // glasses (translucent cloud lenses preserve each character's own eyes)
+    item("glasses-cloud", "glasses", "משקפי ענן", "rare", 150, 3, free(px(8, 11, [
+      "..kkk.kkk....kkk.kkk..",
+      ".kwwwkwwwk..kwwwkwwwk.",
+      "kwWwwiiiiwwwwiiiiwwWwk",
+      "kwWwwiiiiwwwwiiiiwwWwk",
+      "kWwwwiiiiwkkwiiiiwwwWk",
+      ".kWWwkWWwk..kWWwkWWwk.",
+      "..kkk.kkk....kkk.kkk..",
+    ])) + CAT_ROUND_EYES_SVG),
+    item("glasses-xray", "glasses", "משקפי רנטגן", "rare", 150, 3, free(px(9, 12, [
+      "KKKKKKKKKKKKKKKKKKKKKK",
+      "KBBBBBBKKKKKKKKBBBBBBK",
+      "KBwKKwBKSS..SSKBwKKwBK",
+      "KBBBBBBK......KBBBBBBK",
+      ".KKKKKK........KKKKKK.",
+    ]))),
+
+    // shirts
+    item("shirt-bamboo", "shirt", "חולצת במבוק", "common", 80, 2, worn(
+      torso(Array(10).fill("aaaaaaaaaaaaaaaaaaaaaa")),
+      px(16, 20, ["GGGGGGGG", ".GGGGGG."]),
+      px(11, 20, ["G", "g", "G", "a", "G", "g", "G", "a", "G", "g"]),
+      px(17, 21, ["G", "a", "G", "g", "G", "a", "G", "g", "G"]),
+      px(23, 20, ["g", "G", "a", "G", "g", "G", "a", "G", "g", "G"]),
+      px(12, 22, ["GG", ".G"]), px(24, 24, ["GG", "G."]), px(18, 26, [".GG", "G.."]))),
+    item("shirt-icecream", "shirt", "חולצת גלידה", "rare", 150, 3, worn(
+      torso(Array(10).fill("HHHHHHHHHHHHHHHHHHHHHH")),
+      px(16, 20, ["hhhhhhhh", ".hhhhhh."]),
+      px(16, 21, [
+        "...krk..",
+        ".kkwwkk.",
+        "kwywwhwk",
+        "khhwwhhk",
+        ".kkkkkk.",
+        "..keYe..",
+        "..kYek..",
+        "...kk...",
+      ]),
+      px(12, 22, ["h", ".h"]), px(26, 23, ["h", "h."]),
+      px(12, 27, ["w"]), px(26, 27, ["w"]))),
+
+    // pants (5 rows y=27..31 so bottom meets cuffs at y=32 cleanly)
+    item("pants-corduroy", "pants", "מכנסי קורדרוי", "common", 50, 1, worn(
+      torso([
+        "MMMMMMMMMMyyMMMMMMMMMM",
+        "mMmMmMmMmMmmMmMmMmMmMm",
+        "mMmMmMmMmMmmMmMmMmMmMm",
+        "mMmMmMmMmMmmMmMmMmMmMm",
+        "mMmMmMmMmkkkkmMmMmMmMm",
+      ], 27), cuffs("MMMM"))),
+    item("pants-ski", "pants", "מכנסי סקי", "rare", 150, 3, worn(
+      torso([
+        "KKKKKKKKKKssKKKKKKKKKK",
+        "bbbbbbbbbbqqbbbbbbbbbb",
+        "bBBbbbbbbbqqbbbbbbbBBb",
+        "wwwwwwwwwwqqwwwwwwwwww",
+        "bbbbbbbbbbkkkkbbbbbbbb",
+      ], 27), cuffs("wwww"))),
+
+    // coats
+    item("coat-denim", "coat", "ז׳קט ג׳ינס", "rare", 150, 3, worn(
+      torso(COAT_ROWS),
+      px(12, 23, ["y"]), px(12, 26, ["y"]), px(27, 23, ["y"]), px(27, 26, ["y"]),
+      px(11, 28, ["qqqq", "qBBq"]), px(25, 28, ["qqqq", "qBBq"]))),
+    item("coat-neon", "coat", "חלוק ניאון", "epic", 400, 5, worn(
+      torso(tint(COAT_ROWS, { b: "N", q: "t", B: "v", k: "t" })),
+      px(11, 22, ["t", "t", "t", "t", "t", "t", "t"]),
+      px(28, 22, ["h", "h", "h", "h", "h", "h", "h"]),
+      px(14, 21, ["l"]), px(25, 21, ["l"]),
+      px(12, 28, ["t"]), px(27, 28, ["h"]))),
+
+    // shoes
+    item("shoes-rain-boots", "shoes", "מגפי גשם", "common", 80, 2, pair(29, [
+      ".kkkkkk.",
+      "kylyyyyk",
+      "kylyyyyk",
+      "kyyyyyyk",
+      "kYYYYYYk",
+      "kddddddk",
+      ".kkkkkk.",
+    ])),
+    item("shoes-climbing", "shoes", "נעלי טיפוס", "rare", 150, 3, pair(30, [
+      ".kkkkkk.",
+      "krrrrrrk",
+      "kwwwwwwk",
+      "krRRRRrk",
+      "kKKKKKKk",
+      ".kkkkkk.",
+    ])),
+
+    // accessories
+    item("item-bamboo", "item", "קנה במבוק", "common", 50, 1, free(
+      px(3, 6, ["kk", "gg", "GG", "gg", "gg", "GG", "gg", "gg", "GG", "gg", "gg", "GG", "gg", "gg"]),
+      px(5, 8, ["kG.", "GGG", ".G."]), px(0, 11, [".Gk", "GGG", ".G."]), px(5, 14, ["GG", ".k"]),
+      ARM)),
+    item("item-microscope", "item", "מיקרוסקופ", "rare", 150, 3, free(
+      px(0, 10, [
+        "..kkkk...",
+        ".kddddk..",
+        ".kdBBdk..",
+        "..kddk...",
+        "...kdk...",
+        "...kddk..",
+        "..kdk.k..",
+        ".kdy..k..",
+        "kddddddk.",
+        "kkkkkkkk.",
+      ]), ARM)),
+
+    // backgrounds
+    item("bg-bamboo-forest", "bg", "יער במבוק", "common", 80, 2, scene(
+      box(0, 0, 40, 29, "u"), box(0, 29, 40, 11, "g"), box(0, 28, 40, 1, "a"),
+      // Soft distant bamboo silhouettes (kept calm behind the character)
+      ...[11, 28].map((x) => box(x, 0, 2, 29, "a")),
+      ...[1, 5, 33, 37].map((x) => box(x, 0, 2, 29, "G")),
+      ...[1, 5, 33, 37].flatMap((x) => [6, 13, 20, 26].map((y) => box(x, y, 2, 1, "a"))),
+      px(0, 0, ["GGGgGG", ".GG.GG"]), px(32, 0, ["GGGGGGGG", ".GG.GGG."]),
+      px(3, 4, ["GGG", ".G."]), px(30, 8, ["GGG", ".G."]),
+      px(7, 15, ["GG", ".G"]), px(34, 18, ["GGG", ".G."]),
+      ...[[3, 33, "w"], [35, 35, "y"], [7, 36, "h"], [31, 33, "w"], [14, 37, "l"], [26, 36, "h"]]
+        .map(([x, y, c]) => px(x, y, [c, "G"])))),
+    item("bg-observatory", "bg", "מצפה כוכבים", "epic", 400, 5, scene(
+      box(0, 0, 40, 29, "N"), box(0, 29, 40, 11, "Q"),
+      box(0, 29, 40, 1, "d"), box(0, 30, 40, 1, "S"),
+      // Distant purple mountain ridge + twinkling stars
+      box(0, 27, 40, 2, "Q"),
+      ...[[3, 3], [9, 6], [16, 2], [23, 4], [28, 7], [37, 2], [6, 10], [35, 11]]
+        .map(([x, y]) => px(x, y, ["w"])),
+      glint(12, 1), glint(29, 2),
+      // Crescent moon (top-right, clear of every character)
+      px(33, 3, [".lly.", "lyy..", "lyy..", "lyyy.", ".lly."]),
+      // Observatory dome framed on the left side (stays visible beside the character)
+      px(0, 14, [
+        "..kkkkkk..",
+        ".kssssssk.",
+        "kssWWWWssk",
+        "ksskkkkssk",
+        "kssk..kssk",
+        "kssk..kssk",
+        "kssSSSSssk",
+        "kkkkkkkkkk",
+      ]),
+      box(0, 22, 9, 7, "d"), box(2, 24, 2, 3, "l"),
+      // Angled telescope on the right terrace (x=32..38 stays clear of every head)
+      px(32, 14, [
+        "....kkk",
+        "...kBBk",
+        "..kwwBk",
+        ".ksskk.",
+        "kkkkk..",
+        "...k...",
+        "..ksk..",
+        "..k.k..",
+        ".k...k.",
+        ".k...k.",
+        "k.....k",
+        "k.....k",
+        "k.....k",
+        "k.....k",
+        "k.....k",
+      ]))),
+
+    // fx
+    item("fx-autumn-leaves", "fx", "עלי שלכת", "common", 50, 1, draw([
+      ...[[2, 3, "f", "F"], [34, 2, "y", "Y"], [5, 13, "r", "R"], [35, 14, "f", "F"],
+        [2, 23, "y", "Y"], [35, 25, "r", "R"], [7, 32, "f", "F"], [31, 33, "y", "Y"]]
+        .map(([x, y, c, C], idx) => idx % 2 === 0
+          ? px(x, y, [`.k${c}k.`, `k${c}${C}${c}k`, `..k${c}k`, "...k."])
+          : px(x, y, [`..k${c}k`, `.k${c}${C}k`, `k${c}${c}k.`, "k...."])),
+    ], { className: "cat-anim-sparkle" })),
+    item("fx-butterflies", "fx", "פרפרים", "rare", 150, 3, draw([
+      px(1, 3, [".kk..kk.", "khhkkhhk", "kHhkhhHk", ".k.kk.k.", ".khkkhk.", "..k..k.."]),
+      px(31, 7, [".kk..kk.", "kvvkkvvk", "kxvkxvxk", ".k.kk.k.", ".kvkkvk.", "..k..k.."]),
+      px(2, 21, [".kk..kk.", "kBBkkBBk", "kwBkBwBk", ".k.kk.k.", ".kBkkBk.", "..k..k.."]),
+      px(31, 25, [".kk..kk.", "kyykkyyk", "klyklylk", ".k.kk.k.", ".kykkyk.", "..k..k.."]),
+    ], { className: "cat-anim-sparkle" })),
+
+    // main character (alternative to Dr. Cat & Dr. Dog; shares clothes, colors, moods)
+    item("character-panda", "character", "דוקטור פנדה", "rare", 150, 3, PANDA_BASE_BACK + PANDA_BASE_HEAD),
+  ];
+
   // Shown in the shop from the first level to the last.
-  const CATALOG = [...FIRST_ITEMS, ...TIERED_ITEMS, ...DAILY1_ITEMS]
+  const CATALOG = [...FIRST_ITEMS, ...TIERED_ITEMS, ...DAILY1_ITEMS, ...DAILY2_ITEMS]
     .sort((a, b) => a.level - b.level || a.price - b.price);
 
   const SLOTS = [
@@ -1457,6 +1726,23 @@
     confused: dogFace([px(13, 9, ["kk"]), px(32, 6, ["y.y", ".y.", "y.y"])]),
   };
 
+  // Panda mood faces, aligned to the black eye patches (y=11..14) and muzzle.
+  // Light marks (c/w) stay crisp over the black patches (K).
+  const PANDA_MOOD_FACES = {
+    thinking: dogFace([px(13, 10, ["kk"]), px(24, 10, ["kk"]),
+      px(14, 12, ["cc", "cc"]), px(25, 12, ["cc", "cc"])]),
+    talking: dogFace([px(19, 17, ["RR", "kk"])]),
+    happy: dogFace([px(13, 12, [".cc.", "c..c"]), px(23, 12, [".cc.", "c..c"]),
+      px(11, 15, ["pp"]), px(27, 15, ["pp"]), px(19, 17, ["pp"])]),
+    sleeping: dogFace([px(13, 12, ["ccc."]), px(23, 12, [".ccc"]),
+      px(13, 13, ["KKKK"]), px(23, 13, ["KKKK"]),
+      px(33, 6, ["BBB", "..B", ".B.", "BBB"])]),
+    sad: dogFace([px(13, 10, ["k.", ".k"]), px(25, 10, [".k", "k."]),
+      px(13, 12, ["wK", "KK"]), px(25, 12, ["Kw", "KK"]),
+      px(13, 14, ["B", "B"]), px(19, 17, ["cc"])]),
+    confused: dogFace([px(13, 9, ["kk"]), px(32, 6, ["y.y", ".y.", "y.y"])]),
+  };
+
   // Main characters swap base body/head/mood faces while sharing all clothes,
   // fur colors, hats, glasses, companions, backgrounds and effects.
   const CHARACTERS = {
@@ -1464,7 +1750,12 @@
       label: "דוקטור חתול", back: BASE_BACK, head: BASE_HEAD, faces: MOOD_FACES, hasCatFeatures: true,
     },
     "character-dog": {
-      label: "דוקטור כלב", back: DOG_BASE_BACK, head: DOG_BASE_HEAD, faces: DOG_MOOD_FACES, hasCatFeatures: false,
+      label: "דוקטור כלב", back: DOG_BASE_BACK, head: DOG_BASE_HEAD, faces: DOG_MOOD_FACES,
+      hasCatFeatures: false, roundEyes: DOG_ROUND_EYES_SVG, monocleEye: DOG_MONOCLE_EYE_SVG,
+    },
+    "character-panda": {
+      label: "דוקטור פנדה", back: PANDA_BASE_BACK, head: PANDA_BASE_HEAD, faces: PANDA_MOOD_FACES,
+      hasCatFeatures: false, roundEyes: PANDA_ROUND_EYES_SVG, monocleEye: PANDA_MONOCLE_EYE_SVG,
     },
   };
 
@@ -1474,8 +1765,8 @@
     if (slot === "hat") return svg.replaceAll(CAT_EARS_SVG, "");
     if (slot === "glasses") {
       return svg
-        .replaceAll(CAT_ROUND_EYES_SVG, DOG_ROUND_EYES_SVG)
-        .replaceAll(CAT_MONOCLE_EYE_SVG, DOG_MONOCLE_EYE_SVG);
+        .replaceAll(CAT_ROUND_EYES_SVG, character.roundEyes)
+        .replaceAll(CAT_MONOCLE_EYE_SVG, character.monocleEye);
     }
     return svg;
   }
@@ -1527,7 +1818,7 @@
   }
 
   const api = {
-    icon, CATALOG, DAILY1_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
+    icon, CATALOG, DAILY1_ITEMS, DAILY2_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
     BASE, BASE_BACK, BASE_HEAD, CHARACTERS, byId, renderCatSvg, renderBackdropSvg, MOOD_FACES,
   };
   if (typeof window !== "undefined") window.CatCosmetics = api;
