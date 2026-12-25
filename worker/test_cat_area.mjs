@@ -21,6 +21,7 @@ import {
   handleDeleteMyCat,
   handleListCats,
   handleLikeCat,
+  fetchLeaderboardBaseEntries,
 } from "./src/index.js";
 
 console.log("Running cat area unit tests...");
@@ -398,5 +399,42 @@ console.log("✓ cat points admin checks OK");
   assert.equal(count(sqlite, "cat_points"), 0, "points are removed with the account content");
 }
 console.log("✓ cat points removal checks OK");
+
+// Leaderboard returns cat avatar/level only for opt-in public profiles, never for opt-out.
+{
+  const { env, sqlite } = makeEnv();
+  const optedIn = { userId: "u-cat-on", secret: "secret-on" };
+  const optedOut = { userId: "u-cat-off", secret: "secret-off" };
+  register(sqlite, optedIn, "תפוח");
+  register(sqlite, optedOut, "תות");
+  const now = Date.now();
+  sqlite.prepare("INSERT INTO user_progress (user_id, progress_json, updated_at, version) VALUES (?, ?, ?, 1)")
+    .run(optedIn.userId, JSON.stringify({ attempts: { q1: { isCorrect: true }, q2: { isCorrect: false } } }), now);
+  sqlite.prepare("INSERT INTO user_progress (user_id, progress_json, updated_at, version) VALUES (?, ?, ?, 1)")
+    .run(optedOut.userId, JSON.stringify({ attempts: { q1: { isCorrect: true } } }), now);
+  await handlePutMyCat(
+    req("PUT", "/api/cats/me", { ...optedIn, body: { visible: true, equipped: { hat: "hat-santa" }, level: 4 } }),
+    env
+  );
+  await handlePutMyCat(
+    req("PUT", "/api/cats/me", { ...optedOut, body: { visible: false } }),
+    env
+  );
+
+  const entries = await fetchLeaderboardBaseEntries(env.DB);
+  const onEntry = entries.find((e) => e.userId === optedIn.userId);
+  const offEntry = entries.find((e) => e.userId === optedOut.userId);
+  assert.ok(onEntry?.cat, "opt-in user exposes cat on leaderboard");
+  assert.equal(onEntry.cat.level, 4);
+  assert.equal(onEntry.cat.equipped.hat, "hat-santa");
+  assert.equal(offEntry?.cat, null, "opt-out user never exposes cat on leaderboard");
+
+  // Fallback when cat_profiles table is absent (pre-0015 DB)
+  sqlite.exec("DROP TABLE cat_profiles");
+  const fallbackEntries = await fetchLeaderboardBaseEntries(env.DB);
+  assert.equal(fallbackEntries.length, 2);
+  assert.equal(fallbackEntries.find((e) => e.userId === optedIn.userId)?.cat, null);
+}
+console.log("✓ leaderboard opt-in cat privacy checks OK");
 
 console.log("All cat area unit tests passed.");

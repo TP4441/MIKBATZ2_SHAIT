@@ -834,7 +834,10 @@
         <div class="cat-shop-head">
           <h2>${cosmetics.icon("bag")}<span>חנות<span class="cat-shop-title-more"> דוקטור חתול</span></span></h2>
           <span class="cat-shop-balance" aria-label="יתרת נקודות">${cosmetics.icon("coin")}<strong class="cat-shop-balance-num"></strong></span>
-          <button type="button" class="cat-hud-btn is-quiet is-small cat-shop-more" aria-expanded="false" aria-controls="catShopInfo">עוד</button>
+          <div class="cat-shop-head-actions">
+            <button type="button" class="cat-hud-btn is-quiet is-small cat-shop-ach-btn" aria-expanded="false" aria-controls="catShopAchievements">הישגים</button>
+            <button type="button" class="cat-hud-btn is-quiet is-small cat-shop-more" aria-expanded="false" aria-controls="catShopInfo">עוד</button>
+          </div>
           <button type="button" class="cat-hud-btn is-quiet cat-win-close cat-shop-close" aria-label="סגור חנות">${cosmetics.icon("close")}</button>
         </div>
         <div class="cat-shop-main">
@@ -890,6 +893,15 @@
               <ul class="cat-shop-log"></ul>
             </div>
           </section>
+          <section class="cat-shop-side cat-shop-achievements hidden" id="catShopAchievements" aria-label="הישגים">
+            <div class="cat-shop-scroll">
+              <div class="cat-ach-summary">
+                <span>תגי הישג קליניים</span>
+                <strong class="tabular-text cat-ach-summary-count">0/12</strong>
+              </div>
+              <ul class="cat-ach-grid"></ul>
+            </div>
+          </section>
         </div>
         <svg class="cat-shop-probe" viewBox="0 0 400 400" aria-hidden="true"><g></g></svg>
       </div>`;
@@ -904,7 +916,9 @@
       void setPublicCat(event.target.checked);
     });
     modalEl.querySelector(".cat-shop-more").addEventListener("click", () =>
-      showInfo(modalEl.querySelector(".cat-shop-info").classList.contains("hidden")));
+      showPanel(modalEl.querySelector(".cat-shop-info").classList.contains("hidden") ? "info" : "shelf"));
+    modalEl.querySelector(".cat-shop-ach-btn").addEventListener("click", () =>
+      showPanel(modalEl.querySelector(".cat-shop-achievements").classList.contains("hidden") ? "achievements" : "shelf"));
     const tabs = modalEl.querySelector(".cat-shop-tabs");
     tabs.addEventListener("click", (event) => {
       const tab = event.target.closest("[data-slot]");
@@ -954,13 +968,57 @@
     });
   }
 
-  // Sharing, the public cat and the points details take the place of the items.
-  function showInfo(show) {
-    modalEl.querySelector(".cat-shop-info").classList.toggle("hidden", !show);
-    modalEl.querySelector(".cat-shop-shelf").classList.toggle("hidden", show);
-    const btn = modalEl.querySelector(".cat-shop-more");
-    btn.textContent = show ? "לחנות" : "עוד";
-    btn.setAttribute("aria-expanded", String(show));
+  // Side panel switcher: "shelf" | "info" | "achievements".
+  function showPanel(panel) {
+    modalEl.querySelector(".cat-shop-shelf").classList.toggle("hidden", panel !== "shelf");
+    modalEl.querySelector(".cat-shop-info").classList.toggle("hidden", panel !== "info");
+    modalEl.querySelector(".cat-shop-achievements").classList.toggle("hidden", panel !== "achievements");
+    const moreBtn = modalEl.querySelector(".cat-shop-more");
+    moreBtn.textContent = panel === "info" ? "לחנות" : "עוד";
+    moreBtn.setAttribute("aria-expanded", String(panel === "info"));
+    const achBtn = modalEl.querySelector(".cat-shop-ach-btn");
+    achBtn.textContent = panel === "achievements" ? "לחנות" : "הישגים";
+    achBtn.setAttribute("aria-expanded", String(panel === "achievements"));
+    achBtn.classList.toggle("is-gold", panel === "achievements");
+    achBtn.classList.toggle("is-quiet", panel !== "achievements");
+    if (panel === "achievements") renderAchievements();
+  }
+
+  function renderAchievements() {
+    if (!modalEl) return;
+    const grid = modalEl.querySelector(".cat-ach-grid");
+    const countEl = modalEl.querySelector(".cat-ach-summary-count");
+    if (!grid || !countEl) return;
+    const prog = window.CatProgression;
+    const data = (() => {
+      try { return window.MikbatzAchievements?.() || null; } catch { return null; }
+    })();
+    if (!data || !Array.isArray(data.items)) {
+      countEl.textContent = "—";
+      grid.innerHTML = '<li class="muted">ההישגים ייטענו בעוד רגע…</li>';
+      return;
+    }
+    countEl.textContent = `${data.unlockedCount} מתוך ${data.totalCount} הישגים`;
+    grid.innerHTML = data.items.map((item) => {
+      const pct = Math.min(100, Math.round((item.current / Math.max(1, item.target)) * 100));
+      const ico = prog?.iconSvg ? prog.iconSvg(item.icon) : "";
+      return `<li class="cat-ach-card${item.unlocked ? " is-unlocked" : ""}">
+        <span class="cat-ach-icon" aria-hidden="true">${ico}</span>
+        <div class="cat-ach-body">
+          <div class="cat-ach-title">${item.title}</div>
+          <div class="cat-ach-desc">${item.desc}</div>
+          <div class="cat-ach-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${item.target}" aria-valuenow="${item.current}"><i style="width:${pct}%"></i></div>
+          <div class="cat-ach-count">${item.unlocked ? "הושג" : `${item.current}/${item.target}`}</div>
+        </div>
+      </li>`;
+    }).join("");
+    try { prog?.markAchievementsSeen?.(data.unlockedIds); } catch { /* ignore */ }
+  }
+
+  function unlockedAtLevel(level) {
+    const lvl = Number(level);
+    if (!Number.isFinite(lvl) || lvl < 1) return [];
+    return cosmetics.CATALOG.filter((entry) => Number(entry.level) === lvl);
   }
 
   // The part of the 400x400 picture that shows the item: x, y, size. Measured
@@ -968,12 +1026,12 @@
   const SLOT_CROPS = {
     character: [40, 50, 350], color: [40, 50, 350], hat: [80, 30, 240], glasses: [80, 60, 240],
     shirt: [90, 165, 220], coat: [80, 160, 240], pants: [100, 200, 200], shoes: [90, 180, 220],
-    item: [40, 50, 350], pet: [40, 50, 350], fx: [0, 0, 400],
+    item: [0, 0, 400], pet: [0, 0, 400], fx: [0, 0, 400],
   };
   const crops = new Map();
   function cropOf(entry) {
     const base = SLOT_CROPS[entry.slot] || SLOT_CROPS.fx;
-    if (!entry.svg || entry.slot === "fx" || entry.slot === "color" || entry.slot === "character" || entry.slot === "pet") {
+    if (!entry.svg || entry.slot === "fx" || entry.slot === "color" || entry.slot === "character" || entry.slot === "pet" || entry.slot === "item") {
       return base;
     }
     if (!crops.has(entry.id)) {
@@ -1122,13 +1180,18 @@
     pickNote = null;
     refreshState();
     modalEl.classList.remove("hidden"); // first, so the item pictures can be measured
-    showInfo(false);
+    showPanel("shelf");
     renderShop();
     window.MikbatzCatDialogs?.opened(modalEl, closeShop);
     modalEl.querySelector(".cat-shop-close")?.focus();
     syncHistory();
     void refreshUploads();
     scheduleSync(URGENT_SYNC_MS);
+  }
+
+  function openAchievements() {
+    openShop();
+    if (modalEl) showPanel("achievements");
   }
 
   function closeShop() {
@@ -1189,10 +1252,15 @@
 
   function shareCat() {
     const charName = cosmetics.byId(state.equipped.character)?.name || "דוקטור חתול";
+    const lvl = levelForLifetime(state.lifetime).level;
+    const ach = (() => {
+      try { return window.MikbatzAchievements?.() || null; } catch { return null; }
+    })();
+    const achPart = ach ? ` · ${ach.unlockedCount}/${ach.totalCount} הישגים` : "";
     return shareSvg(
       cosmetics.renderCatSvg(state.equipped, { label: charName }),
       `ה${charName} של ${nickname()}`,
-      `רמה ${levelForLifetime(state.lifetime).level} · ⭐ ${state.lifetime} נקודות נצברו · מקבץ 2`
+      `רמה ${lvl}${achPart} · ${state.lifetime} נקודות · מקבץ 2`
     );
   }
 
@@ -1236,13 +1304,16 @@
     syncProfile: () => scheduleSync(URGENT_SYNC_MS),
     syncHistory,
     openShop,
+    openAchievements,
     closeShop,
     openCatArea,
+    unlockedAtLevel,
+    renderItemThumb: (entry) => renderThumb(entry),
     levelInfo: () => {
       refreshState();
       return levelForLifetime(state.lifetime);
     },
     getState: () => JSON.parse(JSON.stringify(state)),
-    renderCatSvg: (equipped) => cosmetics.renderCatSvg(equipped || state.equipped),
+    renderCatSvg: (equipped, opts) => cosmetics.renderCatSvg(equipped || state.equipped, opts),
   };
 })();

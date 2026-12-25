@@ -11,6 +11,18 @@
   "theme_color": "#DFD3EE",
   "icons": [
     {
+      "src": "assets/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
       "src": "assets/favicon-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
@@ -27,6 +39,29 @@
       "sizes": "32x32",
       "type": "image/png",
       "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "תרגול",
+      "short_name": "תרגול",
+      "description": "מעבר ישיר למסך התרגול",
+      "url": "./?mode=practice",
+      "icons": [{ "src": "assets/favicon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "סימולציה",
+      "short_name": "סימולציה",
+      "description": "התחלת סימולציית מבחן מתוזמנת",
+      "url": "./?mode=exam",
+      "icons": [{ "src": "assets/favicon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "תיקון טעויות",
+      "short_name": "טעויות",
+      "description": "חזרה ממוקדת על שאלות שטעית בהן",
+      "url": "./?mode=drill",
+      "icons": [{ "src": "assets/favicon-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

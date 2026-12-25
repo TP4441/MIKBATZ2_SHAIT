@@ -24,6 +24,7 @@ const ASSETS = [
   "community-delta.js",
   "lazy-loader.js",
   "shared-constants.js",
+  "cat-progression.js",
   "home-dashboard.js",
   "app.js",
   "qr.js",

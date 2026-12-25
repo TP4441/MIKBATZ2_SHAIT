@@ -3,6 +3,12 @@
 
   const STORAGE_KEY = "med_exam_cluster2_progress_v1";
   const THEME_KEY = "med_exam_theme_v1";
+  const UI_STYLE_KEY = "med_exam_ui_style_v1";
+  const DEFAULT_UI_STYLE = "rpg";
+  const THEME_META_COLORS = {
+    rpg: { light: "#E9DEFA", dark: "#171036" },
+    classic: { light: "#DFD3EE", dark: "#241142" },
+  };
   const TOPBAR_HIDDEN_KEY = "med_exam_topbar_hidden_v1";
   const SIM_HIDE_TIMER_KEY = "med_exam_sim_hide_timer_v1";
   const SIM_CONTINUOUS_VIEW_KEY = "med_exam_sim_continuous_v1";
@@ -402,6 +408,9 @@
   // Home dashboard state.
   let lastStudyMode = "practice";
   let pendingCatNotice = "";
+  let pendingLevelUp = null; // { level: number } shown when leaving active study
+  let sessionCatPoints = 0;
+  let leaderboardCatRequested = false;
   let homeRefreshTimer = null;
   let homeCloudReady = false;
   let homeLeaderboardTriedAt = 0;
@@ -443,6 +452,16 @@
   let leaderboardLoading = false;
   let leaderboardError = false;
   let leaderboardSort = "answers"; // "answers" | "notes"
+
+  function uiConfirm(options) {
+    if (window.MikbatzDialogs?.confirm) return window.MikbatzDialogs.confirm(options);
+    return Promise.resolve(window.confirm(options?.message || options?.title || "אישור?"));
+  }
+
+  function uiPrompt(options) {
+    if (window.MikbatzDialogs?.prompt) return window.MikbatzDialogs.prompt(options);
+    return Promise.resolve(window.prompt(options?.message || options?.title || "", options?.defaultValue ?? ""));
+  }
   let leaderboardLastFetchedAt = 0;
   let cloudCommunityLoaded = false;
   let lastNoteMutationAt = 0;
@@ -639,18 +658,184 @@
   // and flushed on load, so answering never waits for the shop code.
   function awardCatPoints(action, refId, meta = {}) {
     try {
-      if (window.MikbatzCat?.award) return window.MikbatzCat.award(action, refId, meta);
+      if (window.MikbatzCat?.award) {
+        const granted = window.MikbatzCat.award(action, refId, meta);
+        if (granted > 0) sessionCatPoints += granted;
+        return granted;
+      }
       const key = "med_exam_cluster2_cat_queue_v1";
       const queue = JSON.parse(localStorage.getItem(key) || "[]");
       if (Array.isArray(queue)) {
         queue.push({ action, refId: String(refId || ""), meta, ts: Date.now() });
         localStorage.setItem(key, JSON.stringify(queue.slice(-200)));
       }
+      const est = action === "answer-correct" ? 2 : action === "answer-wrong" ? 1 : action === "note" ? 5 : action === "upload" ? 10 : 0;
+      if (est > 0 && (action === "answer-correct" || action === "answer-wrong")) sessionCatPoints += est;
       window.MikbatzLazy?.scheduleIdle("cat");
     } catch {
       /* cosmetics must never break studying */
     }
     return 0;
+  }
+
+  function getCachedCatLevelInfo() {
+    if (window.MikbatzCat?.levelInfo) {
+      try { return window.MikbatzCat.levelInfo(); } catch { /* ignore */ }
+    }
+    const thresholds = [0, 50, 150, 300, 550, 900, 1400, 2100, 3000, 4200];
+    let lifetime = 0;
+    try {
+      const state = JSON.parse(localStorage.getItem("med_exam_cluster2_cat_v1") || "null");
+      lifetime = Number.isFinite(state?.lifetime) ? Math.max(0, state.lifetime) : 0;
+    } catch { /* ignore */ }
+    let level = 1;
+    thresholds.forEach((at, i) => { if (lifetime >= at) level = i + 1; });
+    if (lifetime >= 4200) level = 10 + Math.floor((lifetime - 4200) / 1500);
+    const currentAt = level <= 10 ? thresholds[level - 1] : 4200 + (level - 10) * 1500;
+    const nextAt = level < 10 ? thresholds[level] : 4200 + (level - 9) * 1500;
+    return { level, currentAt, nextAt, intoLevel: lifetime - currentAt, levelSpan: nextAt - currentAt };
+  }
+
+  function computeAppAchievements() {
+    const prog = window.CatProgression;
+    if (!prog?.evaluateAchievements) return null;
+    const attempts = progress.attempts || {};
+    const home = window.MikbatzHome;
+    const subjectRows = home?.subjectReadiness
+      ? home.subjectReadiness(QUESTIONS, attempts, getSubject, getUniqueSubjects())
+      : [];
+    const simHistory = getSimHistoryList().map((entry) => {
+      const a = computeSimEntryAnalysis(entry);
+      return { totalCount: a.totalCount, correctCount: a.correctCount, scorePct: a.scorePct };
+    });
+    const notesCount = getMyLocalNotesCount();
+    const catLevel = getCachedCatLevelInfo().level;
+    return prog.evaluateAchievements({
+      attempts,
+      drillStreak: progress.drillStreak || {},
+      dailyStats: progress.dailyStats || {},
+      todayKey: todayKey(),
+      simHistory,
+      subjectRows,
+      localNotes: progress.notes || {},
+      notesCount,
+      catLevel,
+    });
+  }
+
+  window.MikbatzAchievements = () => computeAppAchievements();
+
+  function renderLevelUpDialog(level) {
+    const lvl = Math.max(2, Math.floor(Number(level) || 2));
+    let dialog = el("catLevelUpDialog");
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.id = "catLevelUpDialog";
+      dialog.className = "cat-levelup-dialog";
+      dialog.setAttribute("closedby", "any");
+      dialog.setAttribute("aria-labelledby", "catLevelUpTitle");
+      dialog.innerHTML = `
+        <div class="cat-win cat-levelup-box">
+          <div class="cat-levelup-kicker">עליית רמה!</div>
+          <h1 class="cat-levelup-title" id="catLevelUpTitle"></h1>
+          <div class="cat-hud-art cat-levelup-stage"><div id="catLevelUpArt"></div></div>
+          <p class="cat-levelup-sub" id="catLevelUpSub"></p>
+          <ul class="cat-levelup-items" id="catLevelUpItems"></ul>
+          <div class="cat-levelup-actions">
+            <button type="button" class="cat-hud-btn is-gold" id="btnLevelUpShop">למדידה בחנות</button>
+            <button type="button" class="cat-hud-btn is-quiet" id="btnLevelUpClose">המשך</button>
+          </div>
+        </div>`;
+      document.body.appendChild(dialog);
+      dialog.addEventListener("cancel", (e) => {
+        e.preventDefault();
+        void (window.MikbatzDialogs?.closeAnimated?.(dialog) ?? dialog.close());
+      });
+      dialog.querySelector("#btnLevelUpClose")?.addEventListener("click", () => {
+        void (window.MikbatzDialogs?.closeAnimated?.(dialog) ?? dialog.close());
+      });
+      dialog.querySelector("#btnLevelUpShop")?.addEventListener("click", () => {
+        dialog.close();
+        void window.MikbatzLazy?.load("cat").then((api) => api?.openShop()).catch(() => {});
+      });
+      window.MikbatzDialogs?.installLightDismissFallback?.(dialog);
+    }
+    const catApi = window.MikbatzCat;
+    el("catLevelUpTitle").textContent = `רמה ${lvl}`;
+    el("catLevelUpArt").innerHTML = catApi?.renderCatSvg
+      ? catApi.renderCatSvg(null, { mood: "happy", label: "דוקטור חתול שמח" })
+      : '<img src="assets/dr-gemma/happy.png" alt="" />';
+    const unlocked = catApi?.unlockedAtLevel ? catApi.unlockedAtLevel(lvl) : [];
+    const itemsEl = el("catLevelUpItems");
+    if (unlocked.length) {
+      el("catLevelUpSub").textContent = `נפתחו ${unlocked.length} פריטים חדשים בחנות ד״ר חתול`;
+      itemsEl.innerHTML = unlocked
+        .map((entry) => {
+          const thumb = catApi?.renderItemThumb ? catApi.renderItemThumb(entry) : "";
+          return `<li class="cat-levelup-item">${thumb}<span>${escapeHtml(entry.name)}</span></li>`;
+        })
+        .join("");
+      itemsEl.classList.remove("hidden");
+    } else {
+      el("catLevelUpSub").textContent = "כל הכבוד על ההתמדה! ממשיכים לטפס.";
+      itemsEl.innerHTML = "";
+      itemsEl.classList.add("hidden");
+    }
+    if (!dialog.open) dialog.showModal();
+    el("btnLevelUpShop")?.focus({ preventScroll: true });
+  }
+
+  function flushPendingLevelUp() {
+    if (!pendingLevelUp) return;
+    if (document.querySelector("dialog[open]")) return;
+    const { level } = pendingLevelUp;
+    pendingLevelUp = null;
+    const show = () => renderLevelUpDialog(level);
+    if (window.MikbatzCat?.unlockedAtLevel) show();
+    else void window.MikbatzLazy?.load("cat").then(show).catch(show);
+  }
+
+  function renderProgressBridgeHtml({ pointsEarned = 0, mood = "happy", newAchIds = [], extraClass = "summary-cat-card" } = {}) {
+    const info = getCachedCatLevelInfo();
+    const xpPct = Math.min(100, Math.round((info.intoLevel / Math.max(1, info.levelSpan)) * 100));
+    const remainingXp = Math.max(0, info.nextAt - (info.currentAt + info.intoLevel));
+    const avatar = window.MikbatzCat?.renderCatSvg
+      ? window.MikbatzCat.renderCatSvg(null, { mood, label: "דוקטור חתול" })
+      : `<img src="assets/dr-gemma/${escapeHtml(mood)}.png" alt="" />`;
+    const prog = window.CatProgression;
+    const goal = prog?.computeDailyGoal
+      ? prog.computeDailyGoal(progress.dailyStats, todayKey(), prog.readDailyGoal())
+      : null;
+    const achData = computeAppAchievements();
+    const newAchPills = (newAchIds || [])
+      .map((id) => achData?.byId?.[id])
+      .filter(Boolean)
+      .map((item) => `<span class="summary-ach-pill">${prog?.iconSvg ? prog.iconSvg(item.icon) : ""}<span>הישג חדש: ${escapeHtml(item.title)}</span></span>`)
+      .join("");
+    const ptsBadge = pointsEarned > 0
+      ? `<span class="summary-cat-pts">+${pointsEarned} נקודות</span>`
+      : `<span class="summary-cat-pts">רמה ${info.level}</span>`;
+    const goalText = goal
+      ? goal.completed
+        ? `יעד יומי הושלם (${goal.todayAnswered}/${goal.goal})`
+        : `יעד יומי: ${goal.todayAnswered}/${goal.goal}`
+      : "";
+    return `
+      <div class="${extraClass}">
+        <div class="summary-cat-avatar" aria-hidden="true">${avatar}</div>
+        <div class="summary-cat-body">
+          <div class="summary-cat-top">
+            <strong>ד״ר חתול · רמה ${info.level}</strong>
+            ${ptsBadge}
+          </div>
+          <div class="summary-xp-bar" role="progressbar" aria-label="התקדמות לרמה הבאה" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${xpPct}"><i style="width:${xpPct}%"></i></div>
+          <div class="summary-cat-meta">
+            <span>עוד ${remainingXp} נקודות לרמה ${info.level + 1}</span>
+            ${goalText ? `<span>${escapeHtml(goalText)}</span>` : ""}
+          </div>
+          ${newAchPills ? `<div class="summary-ach-strip">${newAchPills}</div>` : ""}
+        </div>
+      </div>`;
   }
 
   // Stage B: identity + API base for the cat-area sync (same identity
@@ -733,7 +918,15 @@
       scheduleHomeRefresh();
     };
     document.addEventListener("cat-level-up", (event) => {
-      announceCat(`🎉 עלית לרמה ${event.detail?.level}! פריטים חדשים נפתחו בחנות דוקטור חתול`);
+      const level = Number(event.detail?.level) || 0;
+      if (level >= 2) {
+        pendingLevelUp = { level };
+        if (currentMode === "home") flushPendingLevelUp();
+        else pendingCatNotice = "";
+      } else {
+        announceCat(`עלית לרמה ${level}! פריטים חדשים נפתחו בחנות דוקטור חתול`);
+      }
+      scheduleHomeRefresh();
     });
     document.addEventListener("cat-history-credited", (event) => {
       const { points, level, leveledUp } = event.detail || {};
@@ -4483,6 +4676,7 @@
   }
 
   function openOnlineUsersPopover() {
+    closeThemePopover();
     const popoverEl = el("onlineUsersPopover");
     const btnEl = el("btnOnlineUsers");
     if (!popoverEl) return;
@@ -5801,19 +5995,121 @@
     return cloudWriteQueue;
   }
 
-  // Theme
-  function initTheme() {
-    const saved = localStorage.getItem(THEME_KEY) || "light";
-    document.documentElement.setAttribute("data-theme", saved);
-    el("btnTheme").title = saved === "dark" ? "עבור למצב בהיר" : "עבור למצב כהה";
+  // Theme & Visual Style (Dual Theme: Dr. Cat RPG World / Calm Purple Classic)
+  function normalizeUiStyle(val) {
+    return val === "classic" ? "classic" : "rpg";
   }
 
-  function toggleTheme() {
-    const cur = document.documentElement.getAttribute("data-theme");
-    const next = cur === "dark" ? "light" : "dark";
+  function normalizeColorScheme(val) {
+    return val === "dark" ? "dark" : "light";
+  }
+
+  function syncThemeMeta(theme, uiStyle) {
+    const scheme = normalizeColorScheme(theme);
+    const style = normalizeUiStyle(uiStyle || document.documentElement.getAttribute("data-ui-style"));
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) meta.setAttribute("content", scheme);
+    const palette = THEME_META_COLORS[style] || THEME_META_COLORS.rpg;
+    const lightMeta = document.querySelector('meta[name="theme-color"][media*="light"]');
+    const darkMeta = document.querySelector('meta[name="theme-color"][media*="dark"]');
+    if (lightMeta) lightMeta.setAttribute("content", palette.light);
+    if (darkMeta) darkMeta.setAttribute("content", palette.dark);
+  }
+
+  function updateThemePickerUI() {
+    const curStyle = normalizeUiStyle(document.documentElement.getAttribute("data-ui-style"));
+    const curTheme = normalizeColorScheme(document.documentElement.getAttribute("data-theme"));
+    const styleLabel = curStyle === "classic" ? "סגול נקי" : "עולם דוקטור חתול";
+    const modeLabel = curTheme === "dark" ? "כהה" : "בהיר";
+    const btn = el("btnTheme");
+    if (btn) {
+      btn.title = `תצוגה ועיצוב (${styleLabel} · ${modeLabel})`;
+    }
+    document.querySelectorAll("[data-ui-style-choice]").forEach((node) => {
+      node.setAttribute("aria-pressed", node.dataset.uiStyleChoice === curStyle ? "true" : "false");
+    });
+    document.querySelectorAll("[data-color-scheme-choice]").forEach((node) => {
+      node.setAttribute("aria-pressed", node.dataset.colorSchemeChoice === curTheme ? "true" : "false");
+    });
+  }
+
+  function applyTheme(theme, { persist = true, notify = false } = {}) {
+    const next = normalizeColorScheme(theme);
     document.documentElement.setAttribute("data-theme", next);
-    localStorage.setItem(THEME_KEY, next);
-    el("btnTheme").title = next === "dark" ? "עבור למצב בהיר" : "עבור למצב כהה";
+    const style = normalizeUiStyle(document.documentElement.getAttribute("data-ui-style"));
+    syncThemeMeta(next, style);
+    if (persist) {
+      try { localStorage.setItem(THEME_KEY, next); } catch {}
+    }
+    updateThemePickerUI();
+    if (notify) showToast(next === "dark" ? "מצב כהה" : "מצב בהיר", { duration: 1800 });
+  }
+
+  function applyUiStyle(style, { persist = true, notify = false } = {}) {
+    const next = normalizeUiStyle(style);
+    document.documentElement.setAttribute("data-ui-style", next);
+    const theme = normalizeColorScheme(document.documentElement.getAttribute("data-theme"));
+    syncThemeMeta(theme, next);
+    if (persist) {
+      try { localStorage.setItem(UI_STYLE_KEY, next); } catch {}
+    }
+    updateThemePickerUI();
+    if (notify) {
+      showToast(next === "classic" ? "עיצוב: סגול נקי" : "עיצוב: עולם דוקטור חתול", { duration: 2000 });
+    }
+  }
+
+  function initTheme() {
+    let savedTheme = "light";
+    let savedStyle = DEFAULT_UI_STYLE;
+    try {
+      savedTheme = localStorage.getItem(THEME_KEY) || "light";
+      savedStyle = localStorage.getItem(UI_STYLE_KEY) || DEFAULT_UI_STYLE;
+    } catch {}
+    const theme = normalizeColorScheme(savedTheme);
+    const style = normalizeUiStyle(savedStyle);
+    document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.setAttribute("data-ui-style", style);
+    syncThemeMeta(theme, style);
+    updateThemePickerUI();
+  }
+
+  function toggleTheme(options = {}) {
+    const cur = document.documentElement.getAttribute("data-theme");
+    applyTheme(cur === "dark" ? "light" : "dark", { persist: true, notify: Boolean(options?.notify) });
+  }
+
+  function toggleUiStyle(options = {}) {
+    const cur = normalizeUiStyle(document.documentElement.getAttribute("data-ui-style"));
+    applyUiStyle(cur === "rpg" ? "classic" : "rpg", { persist: true, notify: Boolean(options?.notify) });
+  }
+
+  function openThemePopover() {
+    closeOnlineUsersPopover();
+    const popoverEl = el("themePopover");
+    const btnEl = el("btnTheme");
+    if (!popoverEl) return;
+    updateThemePickerUI();
+    popoverEl.classList.remove("hidden");
+    if (btnEl) btnEl.setAttribute("aria-expanded", "true");
+  }
+
+  function closeThemePopover({ returnFocus = false } = {}) {
+    const popoverEl = el("themePopover");
+    const btnEl = el("btnTheme");
+    if (!popoverEl || popoverEl.classList.contains("hidden")) return;
+    popoverEl.classList.add("hidden");
+    if (btnEl) {
+      btnEl.setAttribute("aria-expanded", "false");
+      if (returnFocus) btnEl.focus();
+    }
+  }
+
+  function toggleThemePopover() {
+    const popoverEl = el("themePopover");
+    if (!popoverEl) return;
+    if (popoverEl.classList.contains("hidden")) openThemePopover();
+    else closeThemePopover();
   }
 
   // Topbar Hide / Show
@@ -5821,6 +6117,9 @@
     const isHidden = Boolean(hidden);
     if (isHidden && typeof closeOnlineUsersPopover === "function") {
       closeOnlineUsersPopover();
+    }
+    if (isHidden && typeof closeThemePopover === "function") {
+      closeThemePopover();
     }
     document.body.classList.toggle("topbar-hidden", isHidden);
     const toggleBtn = el("btnToggleTopbar");
@@ -6887,7 +7186,12 @@
         }
         const existingDrNote = communityNotes[qId]?.[DR_HATUL_USER_ID];
         if (existingDrNote && String(existingDrNote.text || "").trim()) {
-          if (!confirm('כבר קיימת הערת קהילה של ד"ר חתול לשאלה זו. להחליף אותה בהסבר החדש?')) {
+          const ok = await uiConfirm({
+            title: "החלפת הערת ד״ר חתול",
+            message: "כבר קיימת הערת קהילה של ד״ר חתול לשאלה זו. להחליף אותה בהסבר החדש?",
+            confirmLabel: "החלף הערה",
+          });
+          if (!ok) {
             return false;
           }
         }
@@ -8000,10 +8304,16 @@
     const body = el("sessionSummaryBody");
     const modal = el("sessionSummaryModal");
     if (!body || !modal) return;
+    const prog = window.CatProgression;
+    const achData = computeAppAchievements();
+    const newAchIds = achData && prog?.peekNewAchievements ? prog.peekNewAchievements(achData.unlockedIds) : [];
     if (sessionAnswered === 0) {
-      body.innerHTML = `<p class="muted">עוד לא ענית על שאלות בסשן הזה. קדימה, שאלה ראשונה 💪</p>`;
+      const bridgeHtml = renderProgressBridgeHtml({ pointsEarned: sessionCatPoints, mood: "idle", newAchIds });
+      body.innerHTML = `${bridgeHtml}<p class="muted">עוד לא ענית על שאלות בסשן הזה. קדימה, שאלה ראשונה.</p>`;
     } else {
       const pct = Math.round((sessionCorrect / sessionAnswered) * 100);
+      const mood = pct >= 75 ? "happy" : pct >= 50 ? "talking" : "sad";
+      const bridgeHtml = renderProgressBridgeHtml({ pointsEarned: sessionCatPoints, mood, newAchIds });
       let best = 0, run = 0;
       for (const ok of sessionResults) { run = ok ? run + 1 : 0; best = Math.max(best, run); }
       const subjects = [...sessionBySubject.entries()]
@@ -8012,17 +8322,20 @@
       const weak = subjects[0];
       const strong = subjects[subjects.length - 1];
       body.innerHTML = `
+        ${bridgeHtml}
         <div class="summary-grid">
-          <div class="kpi-card"><div class="kpi-label">נענו בסשן</div><div class="kpi-value">${sessionAnswered}</div></div>
-          <div class="kpi-card"><div class="kpi-label">דיוק</div><div class="kpi-value">${pct}%</div></div>
-          <div class="kpi-card"><div class="kpi-label">רצף מיטבי</div><div class="kpi-value">🔥 ${best}</div></div>
+          <div class="kpi-card"><div class="kpi-label">נענו בסשן</div><div class="kpi-value tabular-text">${sessionAnswered}</div></div>
+          <div class="kpi-card"><div class="kpi-label">דיוק</div><div class="kpi-value tabular-text">${pct}%</div></div>
+          <div class="kpi-card"><div class="kpi-label">רצף מיטבי</div><div class="kpi-value tabular-text">${best}</div></div>
         </div>
-        ${weak && weak.acc < 1 ? `<p>📌 לחזק: <strong>${escapeHtml(formatSubject(weak.s))}</strong> (${weak.correct}/${weak.answered})</p>` : ""}
-        ${strong && strong !== weak ? `<p>💪 חזק במיוחד: <strong>${escapeHtml(formatSubject(strong.s))}</strong> (${strong.correct}/${strong.answered})</p>` : ""}
-        <p class="muted">${pct >= 80 ? "סשן מצוין — ככה נראית מוכנות למבחן." : pct >= 60 ? "התקדמות טובה. תיקון טעויות קצר יסגור את הפערים." : "סשן קשה הוא סשן מלמד. עבור על הטעויות בעדינות."}</p>`;
+        ${weak && weak.acc < 1 ? `<p>לחזק: <strong>${escapeHtml(formatSubject(weak.s))}</strong> (<bdi class="tabular-text">${weak.correct}/${weak.answered}</bdi>)</p>` : ""}
+        ${strong && strong !== weak ? `<p>חזק במיוחד: <strong>${escapeHtml(formatSubject(strong.s))}</strong> (<bdi class="tabular-text">${strong.correct}/${strong.answered}</bdi>)</p>` : ""}
+        <p class="muted">${pct >= 80 ? "סשן מצוין — ככה נראית מוכנות למבחן." : pct >= 60 ? "התקדמות טובה. תיקון טעויות קצר יסגור את הפערים." : "סשן קשה הוא סשן מלמד. כדאי לעבור על הטעויות בנחת."}</p>`;
     }
+    if (newAchIds.length && prog?.markAchievementsSeen) prog.markAchievementsSeen(newAchIds);
     modal.classList.remove("hidden");
     el("btnSummaryContinue")?.focus();
+    if (pendingLevelUp) setTimeout(flushPendingLevelUp, 120);
   }
   function initSessionSummary() {
     el("btnSessionSummary") && (el("btnSessionSummary").onclick = () => openSessionSummary());
@@ -10078,9 +10391,15 @@
     });
   }
 
-  function deleteSimHistoryEntry(simId) {
+  async function deleteSimHistoryEntry(simId) {
     if (!simId) return;
-    if (!confirm("למחוק את הסימולציה הזו מההיסטוריה? הפעולה תסונכרן בין המכשירים.")) return;
+    const ok = await uiConfirm({
+      title: "מחיקת סימולציה",
+      message: "למחוק את הסימולציה הזו מההיסטוריה? הפעולה תסונכרן בין המכשירים.",
+      confirmLabel: "מחק",
+      danger: true,
+    });
+    if (!ok) return;
     const now = Date.now();
     progress.simHistory = getSimHistoryList().filter((item) => item && item.id !== simId);
     if (!progress.simHistoryDeleted) progress.simHistoryDeleted = {};
@@ -10169,26 +10488,43 @@
       : "ללא טיימר";
 
     const showCombinedBtn = wrongOrUnsureIds.length > wrongAndSkippedIds.length && wrongOrUnsureIds.length > unsureIds.length;
+    const simProg = typeof window !== "undefined" ? window.CatProgression : null;
+    const simAchData = !fromHistory && typeof computeAppAchievements === "function" ? computeAppAchievements() : null;
+    const simNewAchIds = simAchData && simProg?.peekNewAchievements
+      ? simProg.peekNewAchievements(simAchData.unlockedIds).filter((id) => id === "sim-first" || id === "sim-ace" || id === "subject-master" || id === "cat-lvl-5" || id === "cat-lvl-10")
+      : [];
+    const simCatPoints = !fromHistory ? analysis.correctCount * 2 + analysis.wrongCount : 0;
+    const simMood = analysis.scorePct >= 75 ? "happy" : analysis.scorePct >= 50 ? "talking" : "sad";
+    const simCatCardHtml = !fromHistory && typeof renderProgressBridgeHtml === "function"
+      ? renderProgressBridgeHtml({
+          pointsEarned: simCatPoints,
+          mood: simMood,
+          newAchIds: simNewAchIds,
+          extraClass: "sim-cat-summary",
+        })
+      : "";
+    if (simNewAchIds.length && simProg?.markAchievementsSeen) simProg.markAchievementsSeen(simNewAchIds);
 
     resEl.innerHTML = `
       <div class="sim-results-top">
         <button type="button" class="btn-secondary btn-sm" id="btnBackToExamHome">→ חזרה למבחנים ולהיסטוריה</button>
         <div class="sim-results-meta muted tabular-text">
-          <span>📅 ${escapeHtml(formatSimDate(entry.completedAt))}</span>
+          <span>${escapeHtml(formatSimDate(entry.completedAt))}</span>
           <span>${escapeHtml(timeText)}</span>
         </div>
       </div>
 
       <div class="sim-results-title-row">
-        <h2>${fromHistory ? "📊 סיכום מבחן שמור" : "🏁 תוצאות הסימולציה"} · ${escapeHtml(entry.label || "")}</h2>
+        <h2>${fromHistory ? "סיכום מבחן שמור" : "תוצאות הסימולציה"} · ${escapeHtml(entry.label || "")}</h2>
       </div>
 
       <div class="kpi-grid" style="margin-top:14px;">
         <div class="kpi-card"><div class="kpi-label">ציון סופי</div><div class="kpi-value ${tierCls}">${analysis.scorePct}%</div></div>
         <div class="kpi-card"><div class="kpi-label">תשובות נכונות</div><div class="kpi-value">${analysis.correctCount} / ${analysis.totalCount}</div></div>
         <div class="kpi-card"><div class="kpi-label">טעויות / דילוגים</div><div class="kpi-value">${analysis.mistakesCount}</div><div class="kpi-sub">${analysis.wrongCount} טעויות · ${analysis.skippedCount} דילוגים</div></div>
-        <div class="kpi-card"><div class="kpi-label">🤔 התלבטתי</div><div class="kpi-value">${analysis.unsureCount}</div></div>
+        <div class="kpi-card"><div class="kpi-label">התלבטתי</div><div class="kpi-value">${analysis.unsureCount}</div></div>
       </div>
+      ${simCatCardHtml}
 
       <div class="sim-results-actions">
         <button type="button" class="btn-primary" id="btnOpenSimReviewMistakes" ${analysis.mistakesCount === 0 ? "hidden" : ""}>❌ עבור על הטעויות והדילוגים (${analysis.mistakesCount})</button>
@@ -10798,7 +11134,7 @@
     const starredCount = Object.values(progress.flags).filter((f) => f.star).length;
 
     el("analyticsKpis").innerHTML = `
-      <div class="kpi-card"><div class="kpi-label">📈 התקדמות כוללת</div><div class="kpi-value">${totalSolved} / ${QUESTIONS.length}</div></div>
+      <div class="kpi-card"><div class="kpi-label">📈 התקדמות כוללת</div><div class="kpi-value"><bdi dir="ltr">${totalSolved} / ${QUESTIONS.length}</bdi></div></div>
       <div class="kpi-card"><div class="kpi-label">🎯 דיוק מצטבר</div><div class="kpi-value">${acc}%</div></div>
       <div class="kpi-card"><div class="kpi-label">📅 נפתרו היום</div><div class="kpi-value">${today.answered}</div></div>
       <div class="kpi-card"><div class="kpi-label">⭐ מועדפים לחזרה</div><div class="kpi-value">${starredCount}</div></div>
@@ -10978,6 +11314,7 @@
         notesCount,
         lastSeenAt: Number(item.lastSeenAt) || 0,
         isOnline: isDrHatul ? false : (isMe || Boolean(item.isOnline) || onlineSet.has(item.userId)),
+        cat: item.cat && typeof item.cat === "object" && item.cat.equipped ? item.cat : null,
       });
     });
 
@@ -11074,8 +11411,28 @@
   }
 
   function openLeaderboardView() {
+    if (!window.MikbatzCat && !leaderboardCatRequested) {
+      leaderboardCatRequested = true;
+      void window.MikbatzLazy?.load("cat").then(() => {
+        if (currentMode === "leaderboard") renderLeaderboard();
+      }).catch(() => {});
+    }
     renderLeaderboard();
     fetchLeaderboard({ force: !leaderboardLoaded || lastNoteMutationAt > leaderboardLastFetchedAt });
+  }
+
+  function renderLeaderboardAvatarHtml(entry, fallbackClass, catClass = "") {
+    if (entry?.cat?.equipped && window.MikbatzCat?.renderCatSvg) {
+      const svg = window.MikbatzCat.renderCatSvg(entry.cat.equipped, { label: `החתול של ${entry.emoji || "משתתף"}` });
+      return `<button type="button" class="lb-cat-avatar ${catClass}" data-lb-open-cat-area="1" title="צפה באזור החתולים" aria-label="פתיחת אזור החתולים">${svg}</button>`;
+    }
+    return `<span class="${fallbackClass}" aria-hidden="true">${escapeHtml(entry?.emoji || "👤")}</span>`;
+  }
+
+  function renderLeaderboardLevelPill(entry) {
+    const lvl = Number(entry?.cat?.level);
+    if (!Number.isInteger(lvl) || lvl < 1) return "";
+    return `<span class="lb-cat-level">רמה ${lvl}</span>`;
   }
 
   function setLeaderboardSort(sortBy) {
@@ -11214,13 +11571,18 @@
           ? "כתוב הערה ראשונה כדי להיכנס לדירוג"
           : "פתור שאלה ראשונה כדי להיכנס לדירוג";
       }
+      const myCatHtml = myEntry?.cat?.equipped && window.MikbatzCat?.renderCatSvg
+        ? renderLeaderboardAvatarHtml(myEntry, "lb-my-emoji")
+        : `<span class="lb-my-emoji" aria-hidden="true">${escapeHtml(userIdentity.emoji)}</span>`;
+      const myLevelHtml = myEntry ? renderLeaderboardLevelPill(myEntry) : "";
       myStripEl.innerHTML = `
         <div class="lb-my-identity">
-          <span class="lb-my-emoji" aria-hidden="true">${escapeHtml(userIdentity.emoji)}</span>
+          ${myCatHtml}
           <div class="lb-my-text">
             <div class="lb-my-name-row">
               <strong>${escapeHtml(userIdentity.name)}</strong>
               <span class="lb-me-badge">את/ה</span>
+              ${myLevelHtml}
             </div>
             <span class="lb-my-rank-pill tabular-text${myMedal ? ` ${myMedal.cls}` : ""}">${escapeHtml(rankBadgeText)}</span>
           </div>
@@ -11274,12 +11636,13 @@
                   ${entry.isOnline ? `<span class="lb-online-tag" title="פעיל/ה עכשיו"><span class="online-user-dot" aria-hidden="true"></span>מחובר/ת</span>` : ""}
                 </div>
                 <div class="podium-user">
-                  <span class="podium-user-emoji" aria-hidden="true">${escapeHtml(entry.emoji)}</span>
+                  ${renderLeaderboardAvatarHtml(entry, "podium-user-emoji", "podium-cat-avatar")}
                   <div class="podium-user-names">
                     <div class="podium-user-name-line">
                       <strong>${escapeHtml(entry.name)}</strong>
                       ${isMe ? `<span class="lb-me-badge">את/ה</span>` : ""}
                       ${isDrHatul ? `<span class="lb-ai-badge">AI</span>` : ""}
+                      ${renderLeaderboardLevelPill(entry)}
                     </div>
                   </div>
                 </div>
@@ -11340,11 +11703,12 @@
             <td class="lb-col-rank">${rankCell}</td>
             <td class="lb-col-user">
               <div class="lb-user-cell">
-                <span class="lb-user-emoji" aria-hidden="true">${escapeHtml(entry.emoji)}</span>
+                ${renderLeaderboardAvatarHtml(entry, "lb-user-emoji")}
                 <div class="lb-user-info">
                   <span class="lb-user-name">${escapeHtml(entry.name)}</span>
                   ${isMe ? `<span class="lb-me-badge">את/ה</span>` : ""}
                   ${isDrHatul ? `<span class="lb-ai-badge">AI</span>` : ""}
+                  ${renderLeaderboardLevelPill(entry)}
                   ${entry.isOnline ? `<span class="online-user-dot" title="פעיל/ה עכשיו" aria-label="מחובר/ת עכשיו"></span>` : ""}
                 </div>
               </div>
@@ -13076,6 +13440,11 @@
       .subjectReadiness(QUESTIONS, attempts, getSubject, getUniqueSubjects())
       .map((row) => ({ ...row, label: formatSubject(row.key) }));
     const lastSim = getSimHistoryList()[0];
+    const prog = window.CatProgression;
+    const dailyGoal = prog?.computeDailyGoal
+      ? prog.computeDailyGoal(progress.dailyStats, today, prog.readDailyGoal())
+      : null;
+    const ach = computeAppAchievements();
     return {
       activeSim: getHomeSim(),
       hasHistory:
@@ -13090,6 +13459,8 @@
       subjects,
       week: home.lastSevenDays(progress.dailyStats, today),
       streak: home.computeStreak(progress.dailyStats, today),
+      dailyGoal,
+      achievements: ach ? { unlockedCount: ach.unlockedCount, totalCount: ach.totalCount } : null,
       community: getHomeCommunity(home),
       cat: getHomeCat(),
     };
@@ -13116,6 +13487,9 @@
     if (pendingCatNotice) {
       showToast(pendingCatNotice);
       pendingCatNotice = "";
+    }
+    if (pendingLevelUp) {
+      flushPendingLevelUp();
     }
     if (!window.MikbatzCat && !homeCatRequested) {
       homeCatRequested = true;
@@ -13158,6 +13532,17 @@
       void window.MikbatzLazy?.load("cat")
         .then((api) => api?.openCatArea())
         .catch(() => showToast("אזור החתולים לא נטען — נסו שוב"));
+    } else if (action === "achievements") {
+      void window.MikbatzLazy?.load("cat")
+        .then((api) => (api?.openAchievements ? api.openAchievements() : api?.openShop()))
+        .catch(() => showToast("חנות דוקטור חתול לא נטענה — נסו שוב"));
+    } else if (action === "daily-goal") {
+      const nextGoal = Number(target.dataset.goal);
+      if (window.CatProgression?.writeDailyGoal && Number.isFinite(nextGoal)) {
+        const saved = window.CatProgression.writeDailyGoal(nextGoal);
+        showToast(`יעד יומי עודכן ל־${saved} שאלות ביום`);
+        renderHome();
+      }
     } else switchMode(action, { fromUser: true }); // practice | exam | drill | leaderboard
   }
 
@@ -13174,15 +13559,29 @@
     el("btnResumeSim")?.addEventListener("click", () => resumeSavedSimulation());
     el("btnReconnectDevice")?.addEventListener("click", () => void reconnectThisDevice());
     el("btnDismissReconnect")?.addEventListener("click", dismissDeviceRejected);
-    el("btnDiscardSim")?.addEventListener("click", () => {
-      if (confirm("למחוק את הסימולציה השמורה? פעולה זו תמחק אותה בכל המכשירים המחוברים.")) {
+    el("btnDiscardSim")?.addEventListener("click", async () => {
+      const ok = await uiConfirm({
+        title: "מחיקת סימולציה שמורה",
+        message: "למחוק את הסימולציה השמורה? הפעולה תמחק אותה בכל המכשירים המחוברים.",
+        confirmLabel: "מחק סימולציה",
+        danger: true,
+      });
+      if (ok) {
         clearActiveSimulation({ syncCloud: true, immediateCloud: true });
-        showToast("🗑️ הסימולציה השמורה נמחקה.");
+        showToast("הסימולציה השמורה נמחקה.");
+        if (currentMode === "home") renderHome();
       }
     });
 
     el("btnLbSortAnswers")?.addEventListener("click", () => setLeaderboardSort("answers"));
     el("btnLbSortNotes")?.addEventListener("click", () => setLeaderboardSort("notes"));
+    el("leaderboardView")?.addEventListener("click", (e) => {
+      if (e.target.closest("[data-lb-open-cat-area]")) {
+        void window.MikbatzLazy?.load("cat")
+          .then((api) => api?.openCatArea())
+          .catch(() => showToast("אזור החתולים לא נטען — נסו שוב"));
+      }
+    });
     el("btnRefreshLeaderboard")?.addEventListener("click", () => fetchLeaderboard({ force: true, showFeedback: true }));
     el("btnLbJumpToMe")?.addEventListener("click", () => {
       const myRow = el("lbMyRow");
@@ -13265,7 +13664,30 @@
       }
     });
 
-    el("btnTheme").onclick = toggleTheme;
+    el("btnTheme")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleThemePopover();
+    });
+    el("btnCloseThemePopover")?.addEventListener("click", () => closeThemePopover({ returnFocus: true }));
+    el("themePopover")?.querySelectorAll("[data-ui-style-choice]").forEach((btn) => {
+      btn.addEventListener("click", () => applyUiStyle(btn.dataset.uiStyleChoice, { persist: true }));
+    });
+    el("themePopover")?.querySelectorAll("[data-color-scheme-choice]").forEach((btn) => {
+      btn.addEventListener("click", () => applyTheme(btn.dataset.colorSchemeChoice, { persist: true }));
+    });
+    document.addEventListener("click", (e) => {
+      const wrap = el("themePickerWrap");
+      if (wrap && !wrap.contains(e.target)) {
+        closeThemePopover();
+      }
+    });
+    window.addEventListener("storage", (e) => {
+      if (e.key === THEME_KEY) {
+        applyTheme(e.newValue || "light", { persist: false });
+      } else if (e.key === UI_STYLE_KEY) {
+        applyUiStyle(e.newValue || DEFAULT_UI_STYLE, { persist: false });
+      }
+    });
     el("btnToggleTopbar")?.addEventListener("click", () => toggleTopbarHidden({ manageFocus: true }));
     el("btnRestoreTopbar")?.addEventListener("click", () => setTopbarHidden(false, { persist: true, manageFocus: true }));
     el("btnExportObsidian").onclick = openExportModal;
@@ -14298,8 +14720,14 @@
       reader.readAsText(file);
     };
 
-    el("btnResetProgress").onclick = () => {
-      if (confirm("בטוח שברצונך למחוק את כל ההתקדמות, הסימונים וההערות?")) {
+    el("btnResetProgress").onclick = async () => {
+      const ok = await uiConfirm({
+        title: "איפוס כל ההתקדמות",
+        message: "למחוק את כל ההתקדמות, הסימונים וההערות? אי אפשר לבטל את הפעולה.",
+        confirmLabel: "מחק הכל",
+        danger: true,
+      });
+      if (ok) {
         progress = defaultProgress();
         progress.resetAt = Date.now();
         shuffledQuestionOrder = null;
@@ -14519,8 +14947,10 @@
         return;
       }
       if (e.key === "Escape") {
+        const themeOpen = !el("themePopover")?.classList.contains("hidden");
         const hasOpenModal =
           hasBlockingShortcutModal() ||
+          themeOpen ||
           !el("onlineUsersPopover")?.classList.contains("hidden");
         if (!hasOpenModal && window.MikbatzMedGemmaChat?.isOpen()) {
           window.MikbatzMedGemmaChat.close();
@@ -14532,6 +14962,7 @@
           return;
         }
         closeLightbox();
+        closeThemePopover({ returnFocus: themeOpen });
         closeOnlineUsersPopover();
         closeFeedbackModal();
         closeSupportModal();
@@ -14574,6 +15005,12 @@
       if (lowerKey === "h") {
         e.preventDefault();
         toggleTopbarHidden();
+        return;
+      }
+      if (lowerKey === "t") {
+        e.preventDefault();
+        if (e.shiftKey) toggleTheme({ notify: true });
+        else toggleUiStyle({ notify: true });
         return;
       }
       if (lowerKey === "m") {
@@ -15250,8 +15687,14 @@
     }
     const examLabel = baseQ.exam || (baseQ.kind === "practice" ? PRACTICE_EXAM_NAME : baseQ.examName) || PRACTICE_EXAM_NAME;
     const refLabel = baseQ.num ? `שאלה ${baseQ.num} (${examLabel})` : `שאלה (${examLabel})`;
-    if (shouldHide && !confirm(`להסיר את ${refLabel} מהבנק עבור כל המשתמשים? ניתן לשחזר מלוח הבקרה.`)) {
-      return;
+    if (shouldHide) {
+      const ok = await uiConfirm({
+        title: "הסרת שאלה מהבנק",
+        message: `להסיר את ${refLabel} מהבנק עבור כל המשתמשים? ניתן לשחזר מלוח הבקרה.`,
+        confirmLabel: "הסר שאלה",
+        danger: true,
+      });
+      if (!ok) return;
     }
     try {
       const data = await questionOverrideFetch(`/api/admin/overrides/${encodeURIComponent(qId)}`, {
@@ -15274,7 +15717,13 @@
   }
 
   async function resetAdminQuestionOverride(qId) {
-    if (!confirm("לאפס שאלה זו חזרה לנוסח המקורי מ-questions_data.js?")) return;
+    const ok = await uiConfirm({
+      title: "איפוס שאלה למקור",
+      message: "לאפס שאלה זו חזרה לנוסח המקורי מ-questions_data.js?",
+      confirmLabel: "אפס",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await questionOverrideFetch(`/api/admin/overrides/${encodeURIComponent(qId)}`, {
         method: "DELETE",
@@ -15293,7 +15742,13 @@
   }
 
   async function adminDeleteNote(qId, targetUserId) {
-    if (!confirm("למחוק את הערת הקהילה של משתמש זה לצמיתות?")) return;
+    const ok = await uiConfirm({
+      title: "מחיקת הערת קהילה",
+      message: "למחוק את הערת הקהילה של משתמש זה לצמיתות?",
+      confirmLabel: "מחק הערה",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await moderatorFetch(`/api/admin/notes/${encodeURIComponent(qId)}/${encodeURIComponent(targetUserId)}`, {
         method: "DELETE",
@@ -15332,7 +15787,13 @@
   }
 
   async function adminDeleteNoteReply(qId, noteUserId, replyId) {
-    if (!confirm(isFullAdmin() ? "למחוק תגובה זו (ותגובות המשנה שלה) כמנהל?" : "למחוק תגובה זו (ותגובות המשנה שלה) כמפקח?")) return;
+    const ok = await uiConfirm({
+      title: "מחיקת תגובה",
+      message: isFullAdmin() ? "למחוק תגובה זו (ותגובות המשנה שלה) כמנהל?" : "למחוק תגובה זו (ותגובות המשנה שלה) כמפקח?",
+      confirmLabel: "מחק תגובה",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await moderatorFetch(`/api/admin/note-replies/${encodeURIComponent(replyId)}`, {
         method: "DELETE",
@@ -15350,7 +15811,13 @@
   }
 
   async function adminClearProblemFlags(qId, problemUserId) {
-    if (!confirm("לנקות את כל סימוני האי-דיוק מדיווח בעיה זה?")) return;
+    const ok = await uiConfirm({
+      title: "ניקוי סימוני אי-דיוק",
+      message: "לנקות את כל סימוני האי-דיוק מדיווח בעיה זה?",
+      confirmLabel: "נקה סימונים",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await moderatorFetch(`/api/admin/problem-flags/${encodeURIComponent(qId)}/${encodeURIComponent(problemUserId)}`, {
         method: "DELETE",
@@ -15371,7 +15838,13 @@
   }
 
   async function adminDeleteProblem(qId, targetUserId) {
-    if (!confirm("להסיר את דיווח הבעיה של משתמש זה לצמיתות?")) return;
+    const ok = await uiConfirm({
+      title: "הסרת דיווח בעיה",
+      message: "להסיר את דיווח הבעיה של משתמש זה לצמיתות?",
+      confirmLabel: "הסר דיווח",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await moderatorFetch(`/api/admin/problems/${encodeURIComponent(qId)}/${encodeURIComponent(targetUserId)}`, {
         method: "DELETE",
@@ -15513,7 +15986,13 @@
     const confirmMsg = isPromoting
       ? `למנות את "${name}" (${userId}) למפקח? למפקח יש גישה לדאשבורד למפקח: עריכה והסרה של שאלות ומודרציית תגובות ודיווחים.`
       : `להסיר את הרשאת המפקח מ-"${name}" (${userId})?`;
-    if (!confirm(confirmMsg)) return;
+    const ok = await uiConfirm({
+      title: isPromoting ? "מינוי מפקח" : "הסרת הרשאת מפקח",
+      message: confirmMsg,
+      confirmLabel: isPromoting ? "מנה למפקח" : "הסר הרשאה",
+      danger: !isPromoting,
+    });
+    if (!ok) return;
     try {
       await adminFetch(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
         method: "POST",
@@ -15538,7 +16017,13 @@
     const confirmMsg = isSelf
       ? "לנתק את סשן המנהל הנוכחי שלך?"
       : `לנתק את חיבור המנהל של ${label || sessionId}?`;
-    if (!confirm(confirmMsg)) return;
+    const ok = await uiConfirm({
+      title: "ניתוק חיבור מנהל",
+      message: confirmMsg,
+      confirmLabel: "נתק",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await adminFetch(`/api/admin/sessions/${encodeURIComponent(sessionId)}/revoke`, {
         method: "POST",
@@ -15559,7 +16044,13 @@
   }
 
   async function adminReleaseNickname(userId, name) {
-    if (!confirm(`לשחרר את הכינוי "${name}" (${userId}) כך שיהיה פנוי למשתמש חדש?`)) return;
+    const ok = await uiConfirm({
+      title: "שחרור כינוי",
+      message: `לשחרר את הכינוי "${name}" (${userId}) כך שיהיה פנוי למשתמש חדש?`,
+      confirmLabel: "שחרר כינוי",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await adminFetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
         method: "DELETE",
@@ -15600,7 +16091,13 @@
         `נמצאו ${count} כינויים ריקים ולא פעילים לשחרור` +
         (parts.length ? ` (${parts.join(" · ")})` : "") +
         `.\nלא יימחק אף משתמש עם התקדמות, הערות, דיווחים, מכשירים מקושרים, הרשאה או חסימה.${sample}\n\nלשחרר את כולם כעת?`;
-      if (!confirm(confirmMsg)) return;
+      const ok = await uiConfirm({
+        title: "שחרור כינויים לא פעילים",
+        message: confirmMsg,
+        confirmLabel: "שחרר את כולם",
+        danger: true,
+      });
+      if (!ok) return;
 
       const res = await adminFetch("/api/admin/users/cleanup-unused", {
         method: "POST",
@@ -15769,7 +16266,13 @@
   }
 
   async function adminDeletePoolName(name) {
-    if (!confirm(`להסיר את "${name}" ממאגר השמות המותאמים? (משתמש שכבר קיבל שם זה ישמור עליו)`)) return;
+    const ok = await uiConfirm({
+      title: "הסרת שם מהמאגר",
+      message: `להסיר את "${name}" ממאגר השמות המותאמים? (משתמש שכבר קיבל שם זה ישמור עליו)`,
+      confirmLabel: "הסר",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await adminFetch(`/api/admin/identities/pool/${encodeURIComponent(name)}`, {
         method: "DELETE",
@@ -15841,7 +16344,12 @@
   }
 
   async function adminUnblockUser(userId, name) {
-    if (!confirm(`לבטל את החסימה עבור "${name}" (${userId})?`)) return;
+    const ok = await uiConfirm({
+      title: "ביטול חסימה",
+      message: `לבטל את החסימה עבור "${name}" (${userId})?`,
+      confirmLabel: "בטל חסימה",
+    });
+    if (!ok) return;
     try {
       await adminFetch(`/api/admin/users/${encodeURIComponent(userId)}/unblock`, {
         method: "POST",
@@ -15940,7 +16448,14 @@
   }
 
   async function adminSetCatPoints(u) {
-    const raw = window.prompt(`כמה נקודות יהיו ל־${u.name}? (כעת: ${u.catPoints})`, String(u.catPoints));
+    const raw = await uiPrompt({
+      title: "עדכון נקודות ד״ר חתול",
+      message: `כמה נקודות יהיו ל־${u.name}? (כעת: ${u.catPoints})`,
+      defaultValue: String(u.catPoints),
+      inputMode: "numeric",
+      dir: "ltr",
+      confirmLabel: "עדכן נקודות",
+    });
     if (raw === null) return;
     const points = Number(raw.trim());
     if (!raw.trim() || !Number.isInteger(points) || points < 0 || points > 10000000) {
@@ -16568,7 +17083,13 @@
   }
 
   async function adminDeleteFeedback(feedbackId) {
-    if (!confirm("למחוק הודעה זו לצמיתות?")) return;
+    const ok = await uiConfirm({
+      title: "מחיקת הודעה",
+      message: "למחוק הודעה זו לצמיתות?",
+      confirmLabel: "מחק",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await adminFetch(`/api/admin/feedback/${encodeURIComponent(feedbackId)}`, {
         method: "DELETE",
@@ -17220,7 +17741,13 @@
   }
 
   async function handleAdminClearBroadcast() {
-    if (!confirm("להסיר את ההודעה הפעילה מהאתר?")) return;
+    const ok = await uiConfirm({
+      title: "הסרת הודעה פעילה",
+      message: "להסיר את ההודעה הפעילה מהאתר?",
+      confirmLabel: "הסר",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await adminFetch("/api/admin/announcement", { method: "DELETE" });
       adminBroadcastCache = null;
@@ -18334,7 +18861,13 @@
       showToast("⚠️ סנכרון הענן אינו זמין כרגע.");
       return;
     }
-    if (!confirm("להפיק קוד סנכרון חדש? הקוד וקישורי הקסם הקודמים יפסיקו לעבוד (מכשירים שכבר מחוברים ימשיכו לפעול).")) {
+    const ok = await uiConfirm({
+      title: "הפקת קוד סנכרון חדש",
+      message: "הקוד וקישורי הקסם הקודמים יפסיקו לעבוד. מכשירים שכבר מחוברים ימשיכו לפעול.",
+      confirmLabel: "הפק קוד חדש",
+      danger: true,
+    });
+    if (!ok) {
       return;
     }
     await registerIdentityPing(false);
@@ -18373,7 +18906,13 @@
       showToast("⚠️ סנכרון הענן אינו זמין כרגע.");
       return;
     }
-    if (!confirm("לנתק את כל שאר המכשירים המחוברים לפרופיל זה? מכשיר זה יישאר מחובר.")) {
+    const ok = await uiConfirm({
+      title: "ניתוק מכשירים אחרים",
+      message: "לנתק את כל שאר המכשירים המחוברים לפרופיל זה? מכשיר זה יישאר מחובר.",
+      confirmLabel: "נתק מכשירים",
+      danger: true,
+    });
+    if (!ok) {
       return;
     }
     try {
@@ -18705,26 +19244,25 @@
       {
         target: "#homeEntries",
         mode: "home",
-        title: "🏠 הדאשבורד",
+        title: "דף הבית והיעד היומי",
         html: `
           <ul class="tour-points">
-            <li>זה עמוד הכניסה: <strong>המשך מאיפה שעצרת</strong>, וכניסה לתרגול, לסימולציה ולתיקון טעויות.</li>
-            <li>בהמשך העמוד: <strong>מוכנות לפי מקצוע</strong>, השבוע שלך, הקהילה ו<strong>דוקטור חתול</strong> עם הרמה, הנקודות והחנות.</li>
-            <li><strong>עריכת סדר הבלוקים</strong> מסדרת את הדף לפי הנוחות שלך. מספר ה<strong>מחוברים עכשיו</strong> נמצא בסרגל העליון, ולחיצה עליו מציגה את השמות.</li>
+            <li>זה עמוד הכניסה: <strong>המשך מאיפה שעצרת</strong>, וכניסה מהירה לתרגול, לסימולציה ולתיקון טעויות.</li>
+            <li>בבלוק <strong>השבוע שלי</strong> אפשר לבחור יעד יומי (10/20/40/60 שאלות) ולעקוב אחרי הרצף.</li>
+            <li>בהמשך העמוד: <strong>מוכנות לפי מקצוע</strong>, הקהילה ו<strong>דוקטור חתול</strong> עם הרמה, הנקודות, 12 ההישגים והחנות.</li>
           </ul>
         `,
       },
       {
         target: "#modeTabs",
         mode: "home",
-        title: "🧭 ניווט ומצבי לימוד",
+        title: "ניווט ומצבי לימוד",
         html: `
           <ul class="tour-points">
-            <li><strong>תרגול:</strong> פתרון חופשי עם משוב מיידי, הערות ותצוגה אחת אחת או <strong>ברצף</strong> (<span class="tour-tag">📜</span>).</li>
-            <li><strong>סימולציית מבחן:</strong> מבחן עבר מלא או מותאם אישית עם טיימר (ניתן להסתרה והשהייה), מפת שאלות, תצוגה <strong>ברצף</strong> והיסטוריית מבחנים לתחקור טעויות.</li>
+            <li><strong>תרגול:</strong> פתרון חופשי עם משוב מיידי, הערות ותצוגה אחת אחת או <strong>ברצף</strong>.</li>
+            <li><strong>סימולציית מבחן:</strong> מבחן עבר מלא או מותאם אישית עם טיימר, מפת שאלות, היסטוריית מבחנים וסיכום התקדמות של ד״ר חתול.</li>
             <li><strong>תיקון טעויות:</strong> חזרה ממוקדת עד <strong>2 הצלחות ברצף</strong> לכל שאלה.</li>
-            <li>בסרגל (ומה שלא נכנס ברוחב החלון — תחת <strong>עוד</strong>): <strong>כרטיסיות, אנליטיקה ולידרבורד:</strong> שינון מהיר, מעקב מוכנות לפי מקצוע ודירוג משתתפים.</li>
-            <li><strong>חכמת ההמונים:</strong> עיון מרוכז בכל השאלות עם הערות ופנינים של הקהילה, מסודר לפי מקצוע ושנה.</li>
+            <li>תחת <strong>עוד</strong>: כרטיסיות, אנליטיקה, <strong>לידרבורד עם דמויות חתול פומביות</strong> וחכמת ההמונים.</li>
           </ul>
         `,
       },
@@ -18756,25 +19294,24 @@
         target: "#filterPanel",
         mode: "practice",
         compactTarget: "#filterPanel .filter-header",
-        title: "🔍 חיפוש, סינון, ערבוב ותצוגה ברצף",
+        title: "חיפוש, סינון, ערבוב ותצוגה ברצף",
         html: `
           <ul class="tour-points">
             <li>חיפוש חופשי בכל השאלות, המסיחים וההערות.</li>
-            <li>ערבוב שאלות/מסיחים (<span class="tour-tag">🔀</span> / <span class="tour-tag">🎲</span>) וכפתור <span class="tour-tag">📜 ברצף</span> להצגת שאלות בגלילה רציפה במקום אחת אחת.</li>
-            <li>פתיחת <strong>סינון</strong> לפילוח לפי שנה, מקצוע וסטטוס (לא נפתרו, טעיתי, מועדפים, התלבטתי, בעייתיות, עם תמונה/הערות) או קפיצה ישירה לשאלה.</li>
+            <li>כפתורי ערבוב שאלות ומסיחים, וכפתור <strong>ברצף</strong> להצגת שאלות בגלילה רציפה במקום אחת אחת.</li>
+            <li>פתיחת <strong>סינון</strong> לפילוח לפי שנה, מקצוע, תת-נושא וסטטוס — וקפיצה ישירה לשאלה.</li>
           </ul>
         `,
       },
       {
         target: "#questionCard .q-header",
         mode: "practice",
-        title: "🎨 לוח ציור, מרקר, סימונים ופסילה",
+        title: "כלי שאלה, לוח ציור ומיקוד",
         html: `
           <ul class="tour-points">
-            <li><strong>לוח ציור אישי</strong> (<span class="tour-tag">לוח</span> / <span class="tour-tag">D</span>): כתיבה ושרטוט לצד השאלה, כולל שליחת תמונות מהשאלה ישירות ללוח.</li>
-            <li><strong>מרקר צהוב</strong> (<span class="tour-tag">🖍️</span> / <span class="tour-tag">M</span>): סימון מילות מפתח בגוף השאלה (נשמר אוטומטית) וניקוי (<span class="tour-tag">🧹</span>).</li>
-            <li><span class="tour-tag">⭐</span> מועדפים (<span class="tour-tag">S</span>), <span class="tour-tag">🤔</span> התלבטתי, <span class="tour-tag">⚠️</span> דיווח בעיה לכולם, וקישור <span class="tour-tag">📖</span> לעמוד במבחן המקורי.</li>
-            <li><strong>בשאלה עצמה:</strong> <span class="tour-tag">✂️</span> (או קליק ימני / <span class="tour-tag">Shift+1–5</span>) לפסילת מסיח, ולחיצה על תמונה פותחת זום.</li>
+            <li><strong>לוח ציור אישי</strong> (<span class="tour-tag">D</span>): כתיבה ושרטוט לצד השאלה, כולל שליחת תמונות מהשאלה ישירות ללוח.</li>
+            <li><strong>מרקר צהוב</strong> (<span class="tour-tag">M</span>) לסימון מילות מפתח, <strong>מצב ריכוז</strong> להסתרת הסחות, מועדפים (<span class="tour-tag">S</span>), התלבטתי ודיווח בעיה.</li>
+            <li><strong>סיכום סשן:</strong> מציג בסוף התרגול את הדיוק, הרצף, הנקודות שנצברו וההישגים החדשים של ד״ר חתול — בלי לקפוץ באמצע שאלה.</li>
           </ul>
         `,
       },
@@ -20058,7 +20595,12 @@
     try {
       let reviewNote = item.reviewNote || "";
       if (nextStatus === "rejected") {
-        const prompted = window.prompt("הערת דחייה לשולח (אופציונלי — אפשר להשאיר ריק):", reviewNote);
+        const prompted = await uiPrompt({
+          title: "הערת דחייה לשולח",
+          message: "אופציונלי — אפשר להשאיר ריק.",
+          defaultValue: reviewNote,
+          confirmLabel: "שלח דחייה",
+        });
         if (prompted === null) return;
         reviewNote = prompted.trim();
       }
@@ -20079,7 +20621,13 @@
   }
 
   async function deleteAdminCustomQuestion(item) {
-    if (!window.confirm("למחוק את השאלה הזו לצמיתות?")) return;
+    const ok = await uiConfirm({
+      title: "מחיקת שאלה",
+      message: "למחוק את השאלה הזו לצמיתות?",
+      confirmLabel: "מחק",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       noteOwnCustomQuestionChange(
         await moderatorFetch(`/api/admin/custom-questions/${encodeURIComponent(item.id)}`, {
@@ -20286,7 +20834,13 @@
         await navigator.clipboard.writeText(url);
         showToast("🔗 קישור העלאת השאלות הועתק! אפשר לשלוח לחברים בוואטסאפ.");
       } catch {
-        window.prompt("העתק את הקישור לשיתוף עם חברים:", url);
+        await uiPrompt({
+          title: "קישור לשיתוף",
+          message: "העתק את הקישור לשיתוף עם חברים:",
+          defaultValue: url,
+          dir: "ltr",
+          confirmLabel: "סגור",
+        });
       }
     });
 
@@ -20428,7 +20982,12 @@
     el("btnAdminApproveAllPending")?.addEventListener("click", async () => {
       const pendingIds = adminCustomQuestionsCache.filter((it) => it.status === "pending").map((it) => it.id);
       if (!pendingIds.length) return;
-      if (!window.confirm(`לאשר ולפרסם מיד את כל ${pendingIds.length} השאלות הממתינות?`)) return;
+      const ok = await uiConfirm({
+        title: "אישור כל השאלות הממתינות",
+        message: `לאשר ולפרסם מיד את כל ${pendingIds.length} השאלות הממתינות?`,
+        confirmLabel: "אשר ופרסם הכל",
+      });
+      if (!ok) return;
       try {
         noteOwnCustomQuestionChange(
           await moderatorFetch("/api/admin/custom-questions/bulk-action", {

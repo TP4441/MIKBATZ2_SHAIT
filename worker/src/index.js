@@ -2327,57 +2327,123 @@ function adjustLeaderboardNotesInCache(userId, delta, profile = null, now = Date
 }
 
 async function fetchLeaderboardBaseEntries(db) {
-  const { results } = await db
-    .prepare(
-      `WITH notes_agg AS (
+  let results;
+  try {
+    ({ results } = await db
+      .prepare(
+        `WITH notes_agg AS (
+           SELECT
+             user_id,
+             COUNT(*) AS cnt,
+             MAX(updated_at) AS max_updated_at
+           FROM community_notes
+           WHERE TRIM(text) != ''
+              OR (images_json IS NOT NULL AND images_json != '' AND images_json != '[]')
+           GROUP BY user_id
+         )
          SELECT
-           user_id,
-           COUNT(*) AS cnt,
-           MAX(updated_at) AS max_updated_at
-         FROM community_notes
-         WHERE TRIM(text) != ''
-            OR (images_json IS NOT NULL AND images_json != '' AND images_json != '[]')
-         GROUP BY user_id
-       )
-       SELECT
-         i.user_id AS userId,
-         i.name,
-         i.emoji,
-         i.category,
-         i.last_seen_at AS lastSeenAt,
-         up.progress_json AS progressJson,
-         COALESCE(n.cnt, 0) AS notesCount
-       FROM identities i
-       LEFT JOIN user_progress up
-         ON i.user_id = up.user_id
-       LEFT JOIN notes_agg n
-         ON i.user_id = n.user_id
-       WHERE i.name != ''
-         AND COALESCE(i.blocked, 0) = 0
-         AND i.user_id NOT IN (SELECT user_id FROM blocked_users)
-       UNION ALL
-       SELECT
-         ? AS userId,
-         ? AS name,
-         ? AS emoji,
-         ? AS category,
-         n.max_updated_at AS lastSeenAt,
-         NULL AS progressJson,
-         n.cnt AS notesCount
-       FROM notes_agg n
-       WHERE n.user_id = ?
-         AND n.cnt > 0
-         AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = ?)`
-    )
-    .bind(
-      DR_HATUL_NOTE_USER_ID,
-      DR_HATUL_NOTE_AUTHOR,
-      DR_HATUL_NOTE_EMOJI,
-      DR_HATUL_NOTE_CATEGORY,
-      DR_HATUL_NOTE_USER_ID,
-      DR_HATUL_NOTE_USER_ID
-    )
-    .all();
+           i.user_id AS userId,
+           i.name,
+           i.emoji,
+           i.category,
+           i.last_seen_at AS lastSeenAt,
+           up.progress_json AS progressJson,
+           COALESCE(n.cnt, 0) AS notesCount,
+           cp.level AS catLevel,
+           cp.equipped_json AS catEquippedJson
+         FROM identities i
+         LEFT JOIN user_progress up
+           ON i.user_id = up.user_id
+         LEFT JOIN notes_agg n
+           ON i.user_id = n.user_id
+         LEFT JOIN cat_profiles cp
+           ON i.user_id = cp.user_id
+         WHERE i.name != ''
+           AND COALESCE(i.blocked, 0) = 0
+           AND i.user_id NOT IN (SELECT user_id FROM blocked_users)
+         UNION ALL
+         SELECT
+           ? AS userId,
+           ? AS name,
+           ? AS emoji,
+           ? AS category,
+           n.max_updated_at AS lastSeenAt,
+           NULL AS progressJson,
+           n.cnt AS notesCount,
+           NULL AS catLevel,
+           NULL AS catEquippedJson
+         FROM notes_agg n
+         WHERE n.user_id = ?
+           AND n.cnt > 0
+           AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = ?)`
+      )
+      .bind(
+        DR_HATUL_NOTE_USER_ID,
+        DR_HATUL_NOTE_AUTHOR,
+        DR_HATUL_NOTE_EMOJI,
+        DR_HATUL_NOTE_CATEGORY,
+        DR_HATUL_NOTE_USER_ID,
+        DR_HATUL_NOTE_USER_ID
+      )
+      .all());
+  } catch (err) {
+    if (!/no such table.*cat_profiles/i.test(String(err?.message || err))) throw err;
+    ({ results } = await db
+      .prepare(
+        `WITH notes_agg AS (
+           SELECT
+             user_id,
+             COUNT(*) AS cnt,
+             MAX(updated_at) AS max_updated_at
+           FROM community_notes
+           WHERE TRIM(text) != ''
+              OR (images_json IS NOT NULL AND images_json != '' AND images_json != '[]')
+           GROUP BY user_id
+         )
+         SELECT
+           i.user_id AS userId,
+           i.name,
+           i.emoji,
+           i.category,
+           i.last_seen_at AS lastSeenAt,
+           up.progress_json AS progressJson,
+           COALESCE(n.cnt, 0) AS notesCount,
+           NULL AS catLevel,
+           NULL AS catEquippedJson
+         FROM identities i
+         LEFT JOIN user_progress up
+           ON i.user_id = up.user_id
+         LEFT JOIN notes_agg n
+           ON i.user_id = n.user_id
+         WHERE i.name != ''
+           AND COALESCE(i.blocked, 0) = 0
+           AND i.user_id NOT IN (SELECT user_id FROM blocked_users)
+         UNION ALL
+         SELECT
+           ? AS userId,
+           ? AS name,
+           ? AS emoji,
+           ? AS category,
+           n.max_updated_at AS lastSeenAt,
+           NULL AS progressJson,
+           n.cnt AS notesCount,
+           NULL AS catLevel,
+           NULL AS catEquippedJson
+         FROM notes_agg n
+         WHERE n.user_id = ?
+           AND n.cnt > 0
+           AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = ?)`
+      )
+      .bind(
+        DR_HATUL_NOTE_USER_ID,
+        DR_HATUL_NOTE_AUTHOR,
+        DR_HATUL_NOTE_EMOJI,
+        DR_HATUL_NOTE_CATEGORY,
+        DR_HATUL_NOTE_USER_ID,
+        DR_HATUL_NOTE_USER_ID
+      )
+      .all());
+  }
 
   const entries = [];
   for (const r of results || []) {
@@ -2387,6 +2453,12 @@ async function fetchLeaderboardBaseEntries(db) {
       : 0;
     const notesCount = Number(r.notesCount) || 0;
     if (solvedCount <= 0 && notesCount <= 0) continue;
+    const catEquipped = r.catEquippedJson ? parseJsonSafe(r.catEquippedJson, null) : null;
+    const catLevel = Number(r.catLevel);
+    const cat =
+      catEquipped && typeof catEquipped === "object" && Number.isInteger(catLevel) && catLevel >= 1
+        ? { level: catLevel, equipped: catEquipped }
+        : null;
     entries.push({
       userId: r.userId,
       name: r.name,
@@ -2395,6 +2467,7 @@ async function fetchLeaderboardBaseEntries(db) {
       solvedCount,
       notesCount,
       lastSeenAt: Number(r.lastSeenAt) || 0,
+      cat,
     });
   }
 
@@ -7082,7 +7155,10 @@ async function saveCatState(db, userId, input) {
 
 async function publishCat(db, userId, state, lifetime, profile) {
   if (!state.public.on) {
-    if (profile) await db.batch(catProfileRemovalStatements(db, userId));
+    if (profile) {
+      await db.batch(catProfileRemovalStatements(db, userId));
+      invalidateLeaderboardCache();
+    }
     return;
   }
   const equipped = JSON.stringify(catLedger.equippedIds(state));
@@ -7091,6 +7167,7 @@ async function publishCat(db, userId, state, lifetime, profile) {
   // Over the limit the public cat waits for a later sync; the state is saved.
   if (!(await checkCatWriteRate(db, userId))) return;
   await upsertCatProfile(db, userId, equipped, level, Date.now());
+  invalidateLeaderboardCache();
 }
 
 async function upsertCatProfile(db, userId, equippedJson, level, now) {
@@ -7156,6 +7233,7 @@ async function handlePutMyCat(request, env) {
   if (body.visible === false) {
     await hideSharedCat(env.DB, auth.userId);
     await env.DB.batch(catProfileRemovalStatements(env.DB, auth.userId));
+    invalidateLeaderboardCache();
     return jsonResponse({ ok: true, visible: false });
   }
   if (body.visible !== true) return errorResponse("visible must be true or false", 400);
@@ -7175,6 +7253,7 @@ async function handlePutMyCat(request, env) {
   }
 
   await upsertCatProfile(env.DB, auth.userId, JSON.stringify(validated.equipped), level, now);
+  invalidateLeaderboardCache();
   const row = await env.DB
     .prepare(`${CAT_SELECT_SQL} WHERE p.user_id = ?`)
     .bind(auth.userId)

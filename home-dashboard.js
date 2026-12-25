@@ -14,7 +14,12 @@
     practice: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
     exam: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/>',
     drill: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/>',
+    trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
   };
+  const GOAL_OPTIONS = [10, 20, 40, 60];
 
   function escapeHtml(value) {
     return String(value ?? "")
@@ -137,10 +142,20 @@
       sub = "אפשר להתחיל מכל מקצוע, ההתקדמות נשמרת לבד";
       actions = button("continue", "התחל לתרגל", true) + button("tour", "מדריך קצר", false);
     }
+    const g = model.dailyGoal;
+    const goalPill = g
+      ? `<div class="home-hero-goal tabular-text${g.completed ? " is-done" : ""}">${ico(g.completed ? "check" : "target")}<span>${
+          g.completed
+            ? `היעד היומי הושלם (${g.todayAnswered}/${g.goal})`
+            : g.todayAnswered > 0
+              ? `עוד ${g.remaining} שאלות להשלמת היעד היומי`
+              : `יעד יומי: ${g.goal} שאלות`
+        }</span></div>`
+      : "";
     return `<section class="card home-hero">
       <div><div class="home-kicker">${kicker}</div>
       <h2 class="home-title">${escapeHtml(title)}</h2>
-      <div class="home-sub tabular-text">${escapeHtml(sub)}</div></div>
+      <div class="home-sub tabular-text">${escapeHtml(sub)}</div>${goalPill}</div>
       <div class="home-actions">${actions}</div></section>`;
   }
 
@@ -172,16 +187,35 @@
 
   function renderWeek(model) {
     const total = model.week.reduce((sum, d) => sum + d.count, 0);
+    const g = model.dailyGoal;
+    const goalBox = g
+      ? `<div class="home-goal-box">
+          <div class="home-goal-head">
+            <span class="home-goal-label tabular-text${g.completed ? " is-done" : ""}">${ico(g.completed ? "check" : "target")}היום: <bdi dir="ltr">${g.todayAnswered} / ${g.goal}</bdi> שאלות</span>
+            <div class="home-goal-presets" role="group" aria-label="בחירת יעד יומי">
+              ${GOAL_OPTIONS.map((n) => `<button type="button" class="home-goal-chip${g.goal === n ? " active" : ""}" data-home-action="daily-goal" data-goal="${n}" aria-pressed="${g.goal === n}">${n}</button>`).join("")}
+            </div>
+          </div>
+          <div class="home-goal-bar${g.completed ? " is-done" : ""}" role="progressbar" aria-label="התקדמות ליעד היומי" aria-valuemin="0" aria-valuemax="${g.goal}" aria-valuenow="${Math.min(g.todayAnswered, g.goal)}"><i style="width:${g.pct}%"></i></div>
+        </div>`
+      : "";
     if (!total && !model.streak) {
-      return '<section class="card home-card"><h2>השבוע שלי</h2><p class="home-empty">לא נענו שאלות בשבעת הימים האחרונים.</p></section>';
+      return `<section class="card home-card"><h2>השבוע שלי</h2>${goalBox}<p class="home-empty">לא נענו שאלות בשבעת הימים האחרונים.</p></section>`;
     }
     const max = Math.max(1, ...model.week.map((d) => d.count));
     const bars = model.week
-      .map((d) => `<div class="home-day"><span class="tabular-text">${d.count}</span><i class="${d.count ? "" : "zero"}" style="height:${Math.round((d.count / max) * 70)}px"></i><span class="home-cap">${d.label}</span></div>`)
+      .map((d) => {
+        const met = g ? d.count >= g.goal : false;
+        return `<div class="home-day"><span class="home-day-mark" aria-hidden="true">${met ? "✓" : ""}</span><span class="tabular-text">${d.count}</span><i class="${d.count ? (met ? "met-goal" : "") : "zero"}" style="height:${Math.round((d.count / max) * 62)}px"></i><span class="home-cap">${d.label}</span></div>`;
+      })
       .join("");
+    const weekDone = g
+      ? `<span class="home-cap tabular-text">יעד הושלם ב־${g.weekCompletedDays}/7 ימים</span>`
+      : "";
     return `<section class="card home-card"><h2>השבוע שלי<small class="tabular-text">${total} שאלות ב־7 ימים</small></h2>
+      ${goalBox}
       <div class="home-week">${bars}</div>
-      <div class="home-streak">רצף נוכחי: <b class="tabular-text">${model.streak === 1 ? "יום אחד" : `${model.streak} ימים`}</b></div></section>`;
+      <div class="home-week-meta"><div class="home-streak">רצף נוכחי: <b class="tabular-text">${model.streak === 1 ? "יום אחד" : `${model.streak} ימים`}</b></div>${weekDone}</div></section>`;
   }
 
   function renderRanking(model) {
@@ -220,9 +254,16 @@
            <i style="width:${pct(cat.into, cat.span)}%"></i><b class="tabular-text" dir="ltr">${cat.into} / ${cat.span}</b></div>
          <p class="cat-hud-next tabular-text">עוד ${cat.span - cat.into} נקודות לרמה ${cat.level + 1}</p>`
       : '<div class="cat-hud-bar"></div><p class="cat-hud-next">טוען את ההתקדמות…</p>';
+    const ach = model.achievements;
+    const achBtn = ach
+      ? `<button type="button" class="cat-hud-ach" data-home-action="achievements" aria-label="פתיחת הישגים: ${ach.unlockedCount} מתוך ${ach.totalCount}">
+           <span class="cat-hud-ach-left">${ico("trophy")}<span>הישגים</span></span>
+           <span class="tabular-text">${ach.unlockedCount}/${ach.totalCount}</span>
+         </button>`
+      : "";
     return `<div class="cat-hud-art" aria-hidden="true"><div>${art}</div></div>
       <div class="cat-hud-pips" aria-hidden="true">${pips}</div>
-      <div class="cat-hud-progress">${progress}</div>`;
+      <div class="cat-hud-progress">${progress}${achBtn}</div>`;
   }
 
   // One HTML string per mount element in index.html.
@@ -358,7 +399,9 @@
         if (on) node.appendChild(toolsFor(id));
         else node.querySelector(".home-block-tools")?.remove();
       }
-      editBtn.textContent = on ? "✓ סיום עריכה" : "✎ עריכת סדר הבלוקים";
+      editBtn.innerHTML = on
+        ? `${ico("check")}<span>סיום עריכה</span>`
+        : `${ico("edit")}<span>עריכת סדר הבלוקים</span>`;
       editBtn.setAttribute("aria-pressed", String(on));
       resetBtn.classList.toggle("hidden", !on);
       status.textContent = on ? "גררו בלוק למקום הרצוי, או השתמשו בחצים." : "";
