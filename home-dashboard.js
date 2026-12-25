@@ -15,6 +15,7 @@
     flashcard: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M7 3h10"/><path d="M7 11h6"/><path d="M7 15h4"/>',
     shop: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
     cat: '<path d="M4 4l3 3h10l3-3v8a8 8 0 0 1-16 0V4Z"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/><path d="M11 16h2"/>',
+    paw: '<circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.05Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/>',
     exam: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/>',
     drill: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
@@ -23,7 +24,8 @@
     trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
   };
   const GOAL_OPTIONS = [10, 20, 40, 60];
-  const CAT_PIPS = 10; // the level table has ten named steps; later levels keep all pips lit
+  // Same pixel coin as the top bar.
+  const COIN = '<svg class="hero-coin" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><path fill="#7a4a10" d="M3 0h4v1h2v2h1v4h-1v2h-2v1h-4v-1h-2v-2h-1v-4h1v-2h2z" /><path fill="#ffcf4a" d="M3 1h4v1h1v1h1v4h-1v1h-1v1h-4v-1h-1v-1h-1v-4h1v-1h1z" /><path fill="#fff3b8" d="M3 2h2v1h-2v2h-1v-2h1z" /><path fill="#c47f1c" d="M5 3h1v4h-1z" /></svg>';
 
   function escapeHtml(value) {
     return String(value ?? "")
@@ -178,49 +180,60 @@
       sub = `${model.totalQuestions.toLocaleString("he")} שאלות ממבחני עבר מחכות לך — מתחילים מכל מקצוע`;
       primaryAction = button("continue", "התחל לתרגל", true) + button("tour", "מדריך קצר", false);
     }
-    const shopCta = `<button type="button" class="btn-secondary home-btn" data-home-action="shop">${ico("shop")}<span>לחנות הפריטים</span></button>`;
     const streakLabel = model.streak === 1 ? "רצף יום אחד" : model.streak > 1 ? `רצף ${model.streak} ימים` : "התחל רצף היום";
     const speech = buildCatSpeech(model);
     const g = model.dailyGoal;
-    const goalRow = g
-      ? `<div class="hero-goal-row">
-          <div class="hero-goal-bar-wrap">
-            <div class="hero-goal-label">
-              <span class="tabular-text${g.completed ? " is-done" : ""}">${ico(g.completed ? "check" : "target")}${
-                g.completed
-                  ? `יעד יומי הושלם (<bdi dir="ltr">${g.todayAnswered}/${g.goal}</bdi>)`
-                  : `יעד יומי: <bdi dir="ltr">${g.todayAnswered} / ${g.goal}</bdi> שאלות`
-              }</span>
-              <span class="tabular-text hero-goal-rem">${
-                g.completed ? "בונוס רצף שמור!" : `עוד ${g.remaining} להשלמה`
-              }</span>
-            </div>
-            <div class="home-goal-bar${g.completed ? " is-done" : ""}" role="progressbar" aria-label="התקדמות ליעד היומי" aria-valuemin="0" aria-valuemax="${g.goal}" aria-valuenow="${Math.min(g.todayAnswered, g.goal)}"><i style="width:${g.pct}%"></i><b class="tabular-text" dir="ltr"><span>${g.todayAnswered} / ${g.goal}</span></b></div>
-          </div>
-          <div class="home-goal-presets" role="group" aria-label="בחירת יעד יומי">
-            <span class="home-goal-preset-lbl">יעד:</span>
-            ${GOAL_OPTIONS.map((n) => `<button type="button" class="home-goal-chip${g.goal === n ? " active" : ""}" data-home-action="daily-goal" data-goal="${n}" aria-pressed="${g.goal === n}">${n}</button>`).join("")}
-          </div>
-        </div>`
+    const meter = (cls, now, max, width, label) =>
+      `<div class="home-goal-bar ${cls}" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${Math.min(now, max)}"><i style="width:${width}%"></i><b class="tabular-text" dir="ltr"><span>${now} / ${max}</span></b></div>`;
+    const xpMeter = `<div class="hero-meter">
+        <div class="hero-meter-head tabular-text">
+          <span class="hero-meter-name">הדרך לרמה ${cat.level + 1}</span>
+          <span class="hero-meter-note">${cat.span ? `עוד ${cat.span - cat.into} נקודות` : "טוען את ההתקדמות…"}</span>
+        </div>
+        ${cat.span ? meter("is-xp", cat.into, cat.span, pct(cat.into, cat.span), "התקדמות לרמה הבאה") : '<div class="home-goal-bar is-xp"></div>'}
+      </div>`;
+    const goalMeter = g
+      ? `<div class="hero-meter">
+        <div class="hero-meter-head tabular-text">
+          <span class="hero-meter-name${g.completed ? " is-done" : ""}">${ico(g.completed ? "check" : "target")}${g.completed ? "יעד יומי הושלם" : "יעד יומי"}</span>
+          <span class="hero-meter-note">${g.completed ? "בונוס רצף שמור!" : `עוד ${g.remaining} להשלמה`}</span>
+          <span class="home-goal-presets" role="group" aria-label="בחירת יעד יומי">${GOAL_OPTIONS.map((n) => `<button type="button" class="home-goal-chip${g.goal === n ? " active" : ""}" data-home-action="daily-goal" data-goal="${n}" aria-pressed="${g.goal === n}" title="יעד של ${n} שאלות ביום">${n}</button>`).join("")}</span>
+        </div>
+        ${meter(g.completed ? "is-goal is-done" : "is-goal", g.todayAnswered, g.goal, g.pct, "התקדמות ליעד היומי")}
+      </div>`
       : "";
+    const fc = model.flashcards || { dueCount: 0, personalCount: 0 };
+    const ach = model.achievements;
+    const points = Number(cat.points) || 0;
+    const stat = (action, icon, value, label) =>
+      `<button type="button" class="hero-stat" data-home-action="${action}">${icon}<b class="tabular-text">${value}</b><span>${label}</span></button>`;
+    // #catPointsBalance and #btnCatShop are updated live by cat-shop.js.
     return `<section class="card home-hero">
-      <div class="home-hero-grid">
-        <div class="hero-avatar-wrap">
-          <div class="cat-portrait-frame cat-bob" aria-hidden="true"><div class="cat-portrait-inner">${art}</div></div>
-          <span class="hero-level-ribbon tabular-text">רמה ${cat.level}</span>
-        </div>
-        <div class="home-hero-copy">
-          <div class="hero-bubble">${escapeHtml(speech)}</div>
-          <div class="home-kicker">
-            <span class="hero-kicker-badge">${kicker}</span>
-            <span class="hero-streak-text tabular-text">${escapeHtml(streakLabel)}</span>
-          </div>
-          <h2 class="home-title">${escapeHtml(title)}</h2>
-          <div class="home-sub tabular-text">${escapeHtml(sub)}</div>
-        </div>
-        <div class="home-actions hero-ctas">${primaryAction}${shopCta}</div>
+      <div class="hero-avatar-wrap">
+        <div class="cat-portrait-frame cat-bob" aria-hidden="true"><div class="cat-portrait-inner">${art}</div></div>
+        <span class="hero-level-ribbon tabular-text">רמה ${cat.level}</span>
       </div>
-      ${goalRow}
+      <div class="home-hero-copy">
+        <div class="home-kicker">
+          <span class="hero-kicker-badge">${kicker}</span>
+          <span class="hero-streak-text tabular-text">${escapeHtml(streakLabel)}</span>
+        </div>
+        <h2 class="home-title">${escapeHtml(title)}</h2>
+        <div class="home-sub tabular-text">${escapeHtml(sub)}</div>
+      </div>
+      <div class="hero-bubble">${escapeHtml(speech)}</div>
+      <div class="hero-ctas">
+        ${primaryAction}
+        <button type="button" class="btn-secondary home-btn hero-cta-half is-gold cat-shop-btn" id="btnCatShop" data-home-action="shop" aria-haspopup="dialog">${ico("shop")}<span>חנות</span></button>
+        <button type="button" class="btn-secondary home-btn hero-cta-half" data-home-action="cat-area" aria-haspopup="dialog">${ico("paw")}<span>אזור החתולים</span></button>
+      </div>
+      <div class="hero-meters">${xpMeter}${goalMeter}</div>
+      <div class="hero-stats">
+        ${stat("shop", COIN, `<span id="catPointsBalance">${points.toLocaleString("he")}</span>`, "נקודות")}
+        ${stat("flashcard", ico("flashcard"), fc.dueCount, "כרטיסיות לחזרה")}
+        ${stat("flashcard-personal", ico("edit"), fc.personalCount, "הכרטיסיות שלי")}
+        ${ach ? stat("achievements", ico("trophy"), `<bdi dir="ltr">${ach.unlockedCount}/${ach.totalCount}</bdi>`, "הישגים") : ""}
+      </div>
     </section>`;
   }
 
@@ -276,24 +289,6 @@
   function renderWeek(model) {
     const total = model.week.reduce((sum, d) => sum + d.count, 0);
     const g = model.dailyGoal;
-    const cat = model.cat || { level: 1, into: 0, span: 0 };
-    const ach = model.achievements;
-    const pips = Array.from({ length: CAT_PIPS }, (_, i) => `<i${i < cat.level ? ' class="on"' : ""}></i>`).join("");
-    const xpLabel = cat.span
-      ? `רמה ${cat.level} · <bdi dir="ltr">${cat.into}/${cat.span} XP</bdi>`
-      : `רמה ${cat.level}`;
-    const miniStrip = `<div class="mini-cat-strip">
-      <div class="mini-cat-xp">
-        <div class="mini-cat-label tabular-text">${xpLabel}</div>
-        <div class="pips-row" aria-hidden="true">${pips}</div>
-      </div>
-      ${ach
-        ? `<button type="button" class="cat-hud-ach mini-ach-btn" data-home-action="achievements" aria-label="פתיחת הישגים: ${ach.unlockedCount} מתוך ${ach.totalCount}">
-            <span class="cat-hud-ach-left">${ico("trophy")}<span>הישגים</span></span>
-            <span class="tabular-text">${ach.unlockedCount}/${ach.totalCount}</span>
-          </button>`
-        : ""}
-    </div>`;
     const headBadge = g
       ? `<span class="home-head-badge tabular-text">${g.weekCompletedDays}/7 ימי יעד</span>`
       : `<small class="tabular-text">${total} שאלות</small>`;
@@ -301,7 +296,6 @@
       return `<section class="card home-card">
         <div class="home-card-head"><h2>השבוע שלי</h2>${headBadge}</div>
         <p class="home-empty">לא נענו שאלות בשבעת הימים האחרונים.</p>
-        ${miniStrip}
       </section>`;
     }
     const max = Math.max(1, ...model.week.map((d) => d.count));
@@ -318,7 +312,6 @@
         <div class="home-streak">רצף נוכחי: <b class="tabular-text">${model.streak === 1 ? "יום אחד" : `${model.streak} ימים`}</b></div>
         ${g ? `<span class="home-cap tabular-text">יעד יומי: ${g.goal} שאלות</span>` : ""}
       </div>
-      ${miniStrip}
     </section>`;
   }
 
@@ -345,40 +338,6 @@
     return `<div class="home-subhead">הערות אחרונות</div>${list}`;
   }
 
-  // Level and points are static in index.html (ids used by cat-shop.js).
-  function renderCat(model) {
-    const cat = model.cat;
-    // svg is produced by the site's own cosmetics module, never from user text.
-    const art = cat.svg || '<img src="assets/dr-gemma/idle.png" alt="" />';
-    const pips = Array.from({ length: CAT_PIPS }, (_, i) => `<i${i < cat.level ? ' class="on"' : ""}></i>`).join("");
-    const progress = cat.span
-      ? `<div class="cat-hud-bar" role="img" aria-label="התקדמות לרמה הבאה: ${cat.into} מתוך ${cat.span} נקודות">
-           <i style="width:${pct(cat.into, cat.span)}%"></i><b class="tabular-text" dir="ltr">${cat.into} / ${cat.span}</b></div>
-         <p class="cat-hud-next tabular-text">עוד ${cat.span - cat.into} נקודות לרמה ${cat.level + 1}</p>`
-      : '<div class="cat-hud-bar"></div><p class="cat-hud-next">טוען את ההתקדמות…</p>';
-    const fc = model.flashcards || { dueCount: 0, personalCount: 0 };
-    const fcSummary = `<div class="cat-fc-stats">
-      <button type="button" class="cat-fc-chip" data-home-action="flashcard">
-        <span>כרטיסיות לחזרה</span>
-        <b class="tabular-text">${fc.dueCount}</b>
-      </button>
-      <button type="button" class="cat-fc-chip" data-home-action="flashcard-personal">
-        <span>הכרטיסיות שלי</span>
-        <b class="tabular-text">${fc.personalCount}</b>
-      </button>
-    </div>`;
-    const ach = model.achievements;
-    const achBtn = ach
-      ? `<button type="button" class="cat-hud-ach" data-home-action="achievements" aria-label="פתיחת הישגים: ${ach.unlockedCount} מתוך ${ach.totalCount}">
-           <span class="cat-hud-ach-left">${ico("trophy")}<span>הישגים</span></span>
-           <span class="tabular-text">${ach.unlockedCount}/${ach.totalCount}</span>
-         </button>`
-      : "";
-    return `<div class="cat-hud-art" aria-hidden="true"><div>${art}</div></div>
-      <div class="cat-hud-pips" aria-hidden="true">${pips}</div>
-      <div class="cat-hud-progress">${progress}${fcSummary}${achBtn}</div>`;
-  }
-
   // One HTML string per mount element in index.html.
   function renderSections(model) {
     return {
@@ -388,7 +347,6 @@
       homeWeek: renderWeek(model),
       homeRanking: renderRanking(model),
       homeNotes: renderNotes(model),
-      homeCat: renderCat(model),
     };
   }
 
@@ -396,7 +354,7 @@
   // The order is kept on this device only. Hero and the entry buttons always take
   // a full row; the other blocks share a row in pairs.
   const LAYOUT_KEY = "mikbatz2_home_layout_v1";
-  const DEFAULT_ORDER = ["hero", "entries", "subjects", "community", "week", "cat"];
+  const DEFAULT_ORDER = ["hero", "entries", "subjects", "community", "week"];
   const FULL_BLOCKS = ["hero", "entries"];
   const BLOCK_NAMES = {
     hero: "המרפאה של ד״ר חתול",
@@ -404,7 +362,6 @@
     subjects: "מפת מוכנות",
     community: "הקהילה",
     week: "השבוע שלי",
-    cat: "אזור החתולים ומרכז הכרטיסיות",
   };
 
   // Unknown or repeated ids are dropped, blocks added later are appended.

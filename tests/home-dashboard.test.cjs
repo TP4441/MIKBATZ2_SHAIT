@@ -102,8 +102,9 @@ test("recent notes are newest first and never carry the note text", () => {
 });
 
 test("block order drops unknown ids and appends missing blocks", () => {
-  assert.deepEqual(home.normalizeOrder(null), ["hero", "entries", "subjects", "community", "week", "cat"]);
-  assert.deepEqual(home.normalizeOrder(["cat", "nope", "cat", "hero"]), ["cat", "hero", "entries", "subjects", "community", "week"]);
+  assert.deepEqual(home.normalizeOrder(null), ["hero", "entries", "subjects", "community", "week"]);
+  // "cat" was merged into the hero; orders saved before that still load.
+  assert.deepEqual(home.normalizeOrder(["cat", "week", "nope", "week", "hero"]), ["week", "hero", "entries", "subjects", "community"]);
 });
 
 test("moving a block clamps to the ends", () => {
@@ -113,9 +114,9 @@ test("moving a block clamps to the ends", () => {
 });
 
 test("a half block with no partner spans the row, so the grid has no holes", () => {
-  assert.deepEqual(home.wideBlocks(home.normalizeOrder(null)), ["hero", "entries"]);
-  assert.deepEqual(home.wideBlocks(["subjects", "hero", "week", "cat", "community", "entries"]), ["subjects", "hero", "community", "entries"]);
-  assert.deepEqual(home.wideBlocks(["hero", "entries", "cat"]), ["hero", "entries", "cat"]);
+  assert.deepEqual(home.wideBlocks(home.normalizeOrder(null)), ["hero", "entries", "week"]);
+  assert.deepEqual(home.wideBlocks(["subjects", "hero", "week", "community", "entries"]), ["subjects", "hero", "entries"]);
+  assert.deepEqual(home.wideBlocks(["hero", "entries", "week"]), ["hero", "entries", "week"]);
 });
 
 test("daily goal, quest doors, overall readiness, and achievements render cleanly", () => {
@@ -134,9 +135,15 @@ test("daily goal, quest doors, overall readiness, and achievements render cleanl
     dailyGoal: { goal: 20, todayAnswered: 16, remaining: 4, pct: 80, completed: false, weekCompletedDays: 1 },
     flashcards: { dueCount: 7, personalCount: 3 },
     achievements: { unlockedCount: 3, totalCount: 12 },
+    cat: { level: 73, points: 88849, into: 1409, span: 1500, svg: "" },
   }));
   assert.match(html, /המרפאה של ד״ר חתול/);
-  assert.match(html, /יעד יומי: <bdi dir="ltr">16 \/ 20<\/bdi> שאלות/);
+  assert.match(html, /<span>16 \/ 20<\/span>/);
+  assert.match(html, /<span>1409 \/ 1500<\/span>/);
+  assert.match(html, /הדרך לרמה 74<\/span>\s*<span class="hero-meter-note">עוד 91 נקודות</);
+  assert.match(html, /id="catPointsBalance">88,849</);
+  for (const id of ["btnCatShop", "catPointsBalance"]) assert.equal(html.split(`id="${id}"`).length, 2);
+  assert.match(html, /data-home-action="cat-area"/);
   assert.match(html, /עוד 4 להשלמה/);
   assert.match(html, /data-home-action="daily-goal" data-goal="40"/);
   assert.match(html, /data-home-action="flashcard"/);

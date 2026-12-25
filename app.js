@@ -890,33 +890,34 @@
     }, 1200);
   }
 
-  function initCatShop() {
-    const btn = el("btnCatShop");
-    const topBtn = el("btnTopbarCatCoins");
-    if (!btn && !topBtn) return;
+  // Balance and level from this device's saved cat, for use before the cat module loads.
+  function readSavedCat() {
     try {
       const state = JSON.parse(localStorage.getItem("med_exam_cluster2_cat_v1") || "null");
-      const balance = el("catPointsBalance");
-      const topBalance = el("topbarCatPoints");
-      if (Number.isFinite(state?.points)) {
-        if (balance) balance.textContent = String(state.points);
-        if (topBalance) topBalance.textContent = String(state.points);
-      }
-      const thresholds = [0, 50, 150, 300, 550, 900, 1400, 2100, 3000, 4200];
+      const points = Number.isFinite(state?.points) ? state.points : 0;
       const lifetime = Number.isFinite(state?.lifetime) ? state.lifetime : 0;
+      const thresholds = [0, 50, 150, 300, 550, 900, 1400, 2100, 3000, 4200];
       let level = 1;
       thresholds.forEach((at, i) => { if (lifetime >= at) level = i + 1; });
       if (lifetime >= 4200) level = 10 + Math.floor((lifetime - 4200) / 1500);
-      const levelBadge = el("catLevelBadge");
-      if (levelBadge) levelBadge.textContent = String(level);
-    } catch { /* ignore */ }
+      return { points, level };
+    } catch {
+      return { points: 0, level: 1 };
+    }
+  }
+
+  // The dashboard shop button is rendered by home-dashboard.js and opens through data-home-action.
+  function initCatShop() {
+    const topBtn = el("btnTopbarCatCoins");
+    if (!topBtn) return;
+    const topBalance = el("topbarCatPoints");
+    if (topBalance) topBalance.textContent = String(readSavedCat().points);
     const openCatShop = () => {
       void window.MikbatzLazy?.load("cat")
         .then((api) => api?.openShop())
         .catch(() => showToast("חנות דוקטור חתול לא נטענה — נסו שוב"));
     };
-    btn?.addEventListener("click", openCatShop);
-    topBtn?.addEventListener("click", openCatShop);
+    topBtn.addEventListener("click", openCatShop);
     // Cat news waits for the dashboard instead of popping up mid-question.
     const announceCat = (message) => {
       if (currentMode === "home") showToast(message);
@@ -14471,9 +14472,9 @@
 
   function getHomeCat() {
     const api = window.MikbatzCat;
-    if (!api?.levelInfo) return { level: 1, into: 0, span: 0, svg: "" };
+    if (!api?.levelInfo) return { ...readSavedCat(), into: 0, span: 0, svg: "" };
     const info = api.levelInfo();
-    return { level: info.level, into: info.intoLevel, span: info.levelSpan, svg: api.renderCatSvg() };
+    return { level: info.level, into: info.intoLevel, span: info.levelSpan, points: api.getState().points, svg: api.renderCatSvg() };
   }
 
   // Same data and definitions as the analytics view.
@@ -14541,7 +14542,9 @@
     if (!window.MikbatzCat && !homeCatRequested) {
       homeCatRequested = true;
       setTimeout(() => {
-        void window.MikbatzLazy?.load("cat").then(scheduleHomeRefresh).catch(() => {});
+        void window.MikbatzLazy?.load("cat").then(scheduleHomeRefresh).catch(() => {
+          homeCatRequested = false; // the next dashboard render tries again
+        });
       }, 1200);
     }
     loadHomeLeaderboard();
@@ -20452,8 +20455,8 @@
         html: `
           <ul class="tour-points">
             <li>זה עמוד הכניסה: <strong>המשך מאיפה שעצרת</strong>, וכניסה מהירה לתרגול, לסימולציה ולתיקון טעויות.</li>
-            <li>בבלוק <strong>השבוע שלי</strong> אפשר לבחור יעד יומי (10/20/40/60 שאלות) ולעקוב אחרי הרצף.</li>
-            <li>בהמשך העמוד: <strong>מוכנות לפי מקצוע</strong>, הקהילה ו<strong>דוקטור חתול</strong> עם הרמה, הנקודות, 12 ההישגים והחנות.</li>
+            <li>בכרטיס <strong>המרפאה של ד״ר חתול</strong> בראש העמוד: יעד יומי לבחירה (10/20/40/60 שאלות), רצף, רמה, נקודות, הישגים וחנות.</li>
+            <li>בהמשך העמוד: <strong>מוכנות לפי מקצוע</strong>, הקהילה ו<strong>השבוע שלי</strong>.</li>
           </ul>
         `,
       },
