@@ -15795,3 +15795,190 @@ dialog.app-dialog {
     transition: none !important;
   }
 }
+
+/* ===== Centered Celebration GIF Overlay (Daily Goal & Level-Up) =====
+   Transparent full-viewport top-layer popover: background screen remains
+   fully visible, un-dimmed, and interactive; only the centered celebration
+   figure receives pointer events. */
+.celebration-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+  display: none;
+  place-items: center;
+  z-index: 9999;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.28s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+}
+
+.celebration-overlay::backdrop {
+  background: transparent;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .celebration-overlay {
+    transform: scale(0.86);
+  }
+}
+
+.celebration-overlay:is(:popover-open, .\:popover-open, .is-open) {
+  display: grid;
+}
+
+.celebration-overlay:is(:popover-open, .\:popover-open, .is-open):where(:not([data-closing])) {
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1);
+
+    @starting-style {
+      transform: scale(0.86);
+    }
+  }
+}
+
+.celebration-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: min(420px, 88vw);
+  pointer-events: auto;
+}
+
+.celebration-img {
+  display: block;
+  width: min(360px, 76vw);
+  height: auto;
+  max-height: min(360px, 54dvh);
+  object-fit: contain;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  filter: drop-shadow(0 10px 24px rgb(16 11 27 / 0.22));
+}
+
+[data-theme="dark"] .celebration-img {
+  filter: drop-shadow(0 12px 28px rgb(0 0 0 / 0.55));
+}
+
+.celebration-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  padding-inline-start: 14px;
+  padding-inline-end: 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.94);
+  color: var(--primary, #6437a5);
+  border: 1.5px solid rgb(100 55 165 / 0.28);
+  box-shadow: 0 8px 24px rgb(16 11 27 / 0.16);
+  font-family: "Heebo", "Segoe UI", sans-serif;
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1.25;
+  max-width: 100%;
+  text-align: center;
+}
+
+[data-theme="dark"] .celebration-pill {
+  background: rgb(25 18 41 / 0.94);
+  color: #e9ddff;
+  border-color: rgb(196 181 253 / 0.42);
+  box-shadow: 0 10px 26px rgb(0 0 0 / 0.5);
+}
+
+:root[data-ui-style="rpg"] .celebration-pill {
+  border-radius: 0;
+  border: 2px solid var(--hud-line, #2a1c63);
+  box-shadow: 0 4px 0 rgb(23 16 54 / 0.42);
+  background: var(--hud-win, #fffdf6);
+  color: var(--hud-title, #2a1c63);
+}
+
+:root[data-ui-style="rpg"][data-theme="dark"] .celebration-pill {
+  background: var(--hud-win, #23184a);
+  color: var(--hud-gold-hi, #ffe27a);
+  border-color: var(--hud-gold, #f4b73f);
+  box-shadow: 0 4px 0 rgb(0 0 0 / 0.5);
+}
+
+.celebration-pill-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.celebration-close {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(100 55 165 / 0.12);
+  color: inherit;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.celebration-close:hover,
+.celebration-close:focus-visible {
+  background: rgb(100 55 165 / 0.24);
+}
+
+[data-theme="dark"] .celebration-close {
+  background: rgb(196 181 253 / 0.16);
+}
+
+[data-theme="dark"] .celebration-close:hover,
+[data-theme="dark"] .celebration-close:focus-visible {
+  background: rgb(196 181 253 / 0.3);
+}
+
+:root[data-ui-style="rpg"] .celebration-close {
+  border-radius: 0;
+}
+
+@media (max-width: 720px) {
+  .celebration-img {
+    width: min(260px, 74vw);
+    max-height: min(280px, 46dvh);
+  }
+  .celebration-pill {
+    font-size: 0.88rem;
+  }
+  .celebration-close {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .celebration-overlay {
+    transition-duration: 0.12s;
+  }
+}

@@ -25,6 +25,7 @@ const ASSETS = [
   "lazy-loader.js",
   "shared-constants.js",
   "cat-progression.js",
+  "celebration.js",
   "flashcards-engine.js",
   "home-dashboard.js",
   "app.js",

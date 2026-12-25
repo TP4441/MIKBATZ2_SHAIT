@@ -925,14 +925,25 @@
     };
     document.addEventListener("cat-level-up", (event) => {
       const level = Number(event.detail?.level) || 0;
+      const cel = window.MikbatzCelebration;
       if (level >= 2) {
         pendingLevelUp = { level };
-        if (currentMode === "home") flushPendingLevelUp();
-        else pendingCatNotice = "";
+        pendingCatNotice = "";
+        if (cel?.trigger) {
+          cel.trigger({ reason: "level-up", level });
+        } else if (currentMode === "home") {
+          flushPendingLevelUp();
+        }
       } else {
+        if (cel?.trigger) cel.trigger({ reason: "level-up", level });
         announceCat(`עלית לרמה ${level}! פריטים חדשים נפתחו בחנות דוקטור חתול`);
       }
       scheduleHomeRefresh();
+    });
+    document.addEventListener("celebration-ended", (event) => {
+      if (event.detail?.hadLevelUp && pendingLevelUp && currentMode === "home") {
+        flushPendingLevelUp();
+      }
     });
     document.addEventListener("cat-history-credited", (event) => {
       const { points, level, leveledUp } = event.detail || {};
@@ -1699,8 +1710,20 @@
       }
     }
     if (!progress.dailyStats) progress.dailyStats = {};
+    const prevAnswered = Math.max(0, totalAnswered - 1);
     progress.dailyStats[k] = { answered: totalAnswered, correct: totalCorrect };
     progress.dailyStatsUpdatedAt = Date.now();
+
+    const cel = window.MikbatzCelebration;
+    if (cel) {
+      const goal = window.CatProgression?.readDailyGoal?.() || 20;
+      if (totalAnswered === goal - 1) {
+        cel.preloadNext?.();
+      } else if (prevAnswered < goal && totalAnswered >= goal && !cel.hasCelebratedDailyGoal?.(k, goal)) {
+        cel.markDailyGoalCelebrated?.(k, goal);
+        cel.trigger?.({ reason: "daily-goal", goal, todayAnswered: totalAnswered });
+      }
+    }
   }
 
   function showToast(msg, options = {}) {
@@ -9076,7 +9099,7 @@
     if (newAchIds.length && prog?.markAchievementsSeen) prog.markAchievementsSeen(newAchIds);
     modal.classList.remove("hidden");
     el("btnSummaryContinue")?.focus();
-    if (pendingLevelUp) setTimeout(flushPendingLevelUp, 120);
+    if (pendingLevelUp && !window.MikbatzCelebration?.isBusy?.()) setTimeout(flushPendingLevelUp, 120);
   }
   function initSessionSummary() {
     el("btnSessionSummary") && (el("btnSessionSummary").onclick = () => openSessionSummary());
@@ -14243,7 +14266,7 @@
       showToast(pendingCatNotice);
       pendingCatNotice = "";
     }
-    if (pendingLevelUp) {
+    if (pendingLevelUp && !window.MikbatzCelebration?.isBusy?.()) {
       flushPendingLevelUp();
     }
     if (!window.MikbatzCat && !homeCatRequested) {
