@@ -892,11 +892,16 @@
 
   function initCatShop() {
     const btn = el("btnCatShop");
-    if (!btn) return;
+    const topBtn = el("btnTopbarCatCoins");
+    if (!btn && !topBtn) return;
     try {
       const state = JSON.parse(localStorage.getItem("med_exam_cluster2_cat_v1") || "null");
       const balance = el("catPointsBalance");
-      if (balance && Number.isFinite(state?.points)) balance.textContent = String(state.points);
+      const topBalance = el("topbarCatPoints");
+      if (Number.isFinite(state?.points)) {
+        if (balance) balance.textContent = String(state.points);
+        if (topBalance) topBalance.textContent = String(state.points);
+      }
       const thresholds = [0, 50, 150, 300, 550, 900, 1400, 2100, 3000, 4200];
       const lifetime = Number.isFinite(state?.lifetime) ? state.lifetime : 0;
       let level = 1;
@@ -910,7 +915,8 @@
         .then((api) => api?.openShop())
         .catch(() => showToast("חנות דוקטור חתול לא נטענה — נסו שוב"));
     };
-    btn.addEventListener("click", openCatShop);
+    btn?.addEventListener("click", openCatShop);
+    topBtn?.addEventListener("click", openCatShop);
     // Cat news waits for the dashboard instead of popping up mid-question.
     const announceCat = (message) => {
       if (currentMode === "home") showToast(message);
@@ -963,6 +969,9 @@
       activeSimUpdatedAt: 0,
       simHistory: [],
       simHistoryDeleted: {},
+      flashcardSrs: {},
+      customFlashcards: {},
+      customFlashcardsDeleted: {},
       resetAt: 0,
     };
   }
@@ -1259,6 +1268,9 @@
       activeSimUpdatedAt: 0,
       simHistory: [],
       simHistoryDeleted: {},
+      flashcardSrs: {},
+      customFlashcards: {},
+      customFlashcardsDeleted: {},
       resetAt,
     };
 
@@ -1522,6 +1534,54 @@
       .sort((a, b2) => b2.completedAt - a.completedAt)
       .slice(0, MAX_SIM_HISTORY_LEN);
 
+    // Flashcard SRS & Custom Flashcards (LWW per id, respecting resetAt & tombstones)
+    const fcApi = window.MikbatzFlashcards;
+    if (fcApi?.mergeSrsMaps) {
+      merged.flashcardSrs = fcApi.mergeSrsMaps(b.flashcardSrs, i.flashcardSrs, resetAt);
+    } else {
+      const srsIds = new Set([...Object.keys(b.flashcardSrs || {}), ...Object.keys(i.flashcardSrs || {})]);
+      for (const cid of srsIds) {
+        if (!cid || cid.length > 100) continue;
+        const bE = b.flashcardSrs?.[cid];
+        const iE = i.flashcardSrs?.[cid];
+        const bTs = Number(bE?.updatedAt) || 0;
+        const iTs = Number(iE?.updatedAt) || 0;
+        const winTs = Math.max(bTs, iTs);
+        if (winTs <= resetAt) continue;
+        merged.flashcardSrs[cid] = iTs >= bTs ? iE : bE;
+      }
+    }
+    if (fcApi?.mergeCustomFlashcards) {
+      const mergedCustom = fcApi.mergeCustomFlashcards(
+        b.customFlashcards,
+        i.customFlashcards,
+        b.customFlashcardsDeleted,
+        i.customFlashcardsDeleted,
+        resetAt
+      );
+      merged.customFlashcards = mergedCustom.customFlashcards;
+      merged.customFlashcardsDeleted = mergedCustom.customFlashcardsDeleted;
+    } else {
+      const cIds = new Set([
+        ...Object.keys(b.customFlashcards || {}),
+        ...Object.keys(i.customFlashcards || {}),
+        ...Object.keys(b.customFlashcardsDeleted || {}),
+        ...Object.keys(i.customFlashcardsDeleted || {}),
+      ]);
+      for (const cid of cIds) {
+        if (!cid || cid.length > 100) continue;
+        const delTs = Math.max(Number(b.customFlashcardsDeleted?.[cid]) || 0, Number(i.customFlashcardsDeleted?.[cid]) || 0);
+        const bC = b.customFlashcards?.[cid];
+        const iC = i.customFlashcards?.[cid];
+        const bTs = Number(bC?.updatedAt) || 0;
+        const iTs = Number(iC?.updatedAt) || 0;
+        const bestC = iTs >= bTs ? iC : bC;
+        const bestTs = bestC ? (Number(bestC.updatedAt) || 0) : 0;
+        if (bestC && bestTs > Math.max(resetAt, delTs)) merged.customFlashcards[cid] = bestC;
+        else if (delTs > resetAt) merged.customFlashcardsDeleted[cid] = delTs;
+      }
+    }
+
     return merged;
   }
 
@@ -1595,6 +1655,7 @@
       return;
     }
     updateDrillBadge();
+    updateFlashcardBadge();
     if (serverOnline) {
       clearTimeout(saveTimeout);
       saveTimeout = setTimeout(() => {
@@ -2118,6 +2179,7 @@
       if (typeof renderSimTopicChips === "function") renderSimTopicChips();
       if (!simState.active) initExamSetup();
       updateDrillBadge();
+    updateFlashcardBadge();
       renderCurrentView();
       if (recallView && el("recallDialog").open) renderRecallVariants(recallView.questionId);
     }
@@ -6474,6 +6536,7 @@
   function matchesQuestionStatus(statusKey, q, att, fl, myNote, qCommNotes, qProblems) {
     switch (statusKey) {
       case "unsolved": return !att;
+      case "answered": return !!att;
       case "wrong": return !!att && !att.isCorrect;
       case "starred": return !!fl.star;
       case "unsure": return !!fl.unsure;
@@ -6508,6 +6571,7 @@
     document.body.classList.toggle("exam-focus-mode", examFocus);
     if (!simActive) {
       updateDrillBadge();
+    updateFlashcardBadge();
     }
     syncDrawBoardAvailability();
     window.MikbatzDrawBoard?.refreshLayout?.();
@@ -6734,6 +6798,11 @@
       currentIndex = Math.max(0, Math.min(filteredList.length - 1, fallbackIndex));
     } else {
       currentIndex = 0;
+    }
+
+    if (currentMode === "flashcard") {
+      renderFlashcardView({ rebuildQueue: true });
+      return;
     }
 
     renderQuestion();
@@ -8144,22 +8213,694 @@
     renderQuestion();
   }
 
-  // Flashcard actions
-  function revealFlashcard() {
-    if (currentMode !== "flashcard" || filteredList.length === 0) return;
-    flashcardRevealed = true;
-    const q = filteredList[currentIndex];
-    const order = getOptionOrder(q);
-    const btns = el("qOptions").querySelectorAll(".option-btn");
-    order.forEach((origIdx, dispIdx) => {
-      if (q.correct.includes(origIdx) && btns[dispIdx]) {
-        btns[dispIdx].classList.add("correct");
-      }
-    });
-    showFeedbackBox(q, null);
-    el("btnRevealCard").classList.add("hidden");
-    el("flashcardRate").classList.remove("hidden");
+  // ============================================================
+  // Dedicated Flashcards (SRS Active Recall + Custom Cards)
+  // ============================================================
+  const FC_PREFS_KEY = "mikbatz2_fc_prefs_v1";
+  const FC_PEARLS_KEY = "mikbatz2_fc_pearls_v1";
+  const fcState = {
+    deck: "daily",      // daily | answered | weak | personal | new | cram
+    style: "recall",    // recall | tf
+    ratingMode: "4",    // "4" | "2"
+    queue: [],
+    index: 0,
+    flipped: false,
+    hintStep: 0,
+    tfPrompt: null,
+    tfGuess: null,
+    requeuedNotice: "",
+    editingPearl: false,
+    dialogCardId: null,
+    dialogSourceQId: "",
+    dialogCreatedBy: "manual",
+    dialogOnSaved: null,
+  };
+
+  try {
+    const savedPrefs = JSON.parse(localStorage.getItem(FC_PREFS_KEY) || "null");
+    if (savedPrefs && typeof savedPrefs === "object") {
+      if (["daily", "answered", "weak", "personal", "new", "cram"].includes(savedPrefs.deck)) fcState.deck = savedPrefs.deck;
+      if (savedPrefs.style === "recall" || savedPrefs.style === "tf") fcState.style = savedPrefs.style;
+      if (savedPrefs.ratingMode === "4" || savedPrefs.ratingMode === "2") fcState.ratingMode = savedPrefs.ratingMode;
+    }
+  } catch {}
+
+  function saveFcPrefs() {
+    try {
+      localStorage.setItem(FC_PREFS_KEY, JSON.stringify({
+        deck: fcState.deck,
+        style: fcState.style,
+        ratingMode: fcState.ratingMode,
+      }));
+    } catch {}
   }
+
+  function loadFcPearls() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(FC_PEARLS_KEY) || "{}");
+      return raw && typeof raw === "object" ? raw : {};
+    } catch { return {}; }
+  }
+
+  function saveFcPearlForQuestion(qId, text) {
+    if (!qId) return;
+    const map = loadFcPearls();
+    const clean = String(text || "").trim().slice(0, 500);
+    if (clean) map[qId] = clean;
+    else delete map[qId];
+    try { localStorage.setItem(FC_PEARLS_KEY, JSON.stringify(map)); } catch {}
+  }
+
+  function getFcPearlForCard(card) {
+    if (!card) return "";
+    if (card.isCustomFlashcard) return String(card.pearl || "").trim();
+    const map = loadFcPearls();
+    return String(map[card.id] || card.explanation || "").trim();
+  }
+
+  function getFlashcardDeckStats(pool = QUESTIONS) {
+    const fc = window.MikbatzFlashcards;
+    if (!fc?.computeDeckStats) {
+      return { dueCount: 0, learningCount: 0, masteredCount: 0, leechCount: 0, answeredCount: 0, weakCount: 0, personalCount: Object.keys(progress.customFlashcards || {}).length, personalDueCount: 0, newCount: pool.length, totalCards: pool.length };
+    }
+    return fc.computeDeckStats({
+      questions: pool,
+      customFlashcards: progress.customFlashcards || {},
+      srsMap: progress.flashcardSrs || {},
+      attempts: progress.attempts || {},
+      flags: progress.flags || {},
+      now: Date.now(),
+    });
+  }
+
+  function updateFlashcardBadge() {
+    const badge = el("flashcardDueBadge");
+    if (!badge) return;
+    const stats = getFlashcardDeckStats(QUESTIONS);
+    const count = stats.dueCount;
+    badge.textContent = count > 99 ? "99+" : String(count);
+    badge.classList.toggle("hidden", count <= 0);
+  }
+
+  function rebuildFlashcardQueue({ keepCardId = null } = {}) {
+    const fc = window.MikbatzFlashcards;
+    const pool = filteredList.length > 0 || filters.statuses.size > 0 || filters.search.trim() || filters.subjects.size > 0 || filters.exams.size > 0 || (filters.topics && filters.topics.size > 0) || (filters.difficulties && filters.difficulties.size > 0)
+      ? filteredList
+      : QUESTIONS;
+    if (!fc?.buildStudyQueue) {
+      fcState.queue = pool.slice();
+      fcState.index = 0;
+      return;
+    }
+    fcState.queue = fc.buildStudyQueue({
+      deck: fcState.deck,
+      questions: pool,
+      customFlashcards: progress.customFlashcards || {},
+      srsMap: progress.flashcardSrs || {},
+      attempts: progress.attempts || {},
+      flags: progress.flags || {},
+      now: Date.now(),
+      newLimit: 15,
+    });
+    if (keepCardId) {
+      const idx = fcState.queue.findIndex((c) => c.id === keepCardId);
+      fcState.index = idx >= 0 ? idx : 0;
+    } else {
+      fcState.index = 0;
+    }
+    fcState.flipped = false;
+    fcState.hintStep = 0;
+    fcState.tfPrompt = null;
+    fcState.tfGuess = null;
+    fcState.requeuedNotice = "";
+    fcState.editingPearl = false;
+  }
+
+  function getCurrentFcCard() {
+    if (!fcState.queue.length) return null;
+    if (fcState.index < 0) fcState.index = 0;
+    if (fcState.index >= fcState.queue.length) fcState.index = fcState.queue.length - 1;
+    return fcState.queue[fcState.index] || null;
+  }
+
+  function renderFlashcardView({ rebuildQueue = false } = {}) {
+    const view = el("flashcardView");
+    if (!view) return;
+    if (rebuildQueue) rebuildFlashcardQueue();
+
+    const poolForStats = filteredList.length > 0 || filters.statuses.size > 0 || filters.search.trim() || filters.subjects.size > 0 || filters.exams.size > 0 || (filters.topics && filters.topics.size > 0) || (filters.difficulties && filters.difficulties.size > 0)
+      ? filteredList
+      : QUESTIONS;
+    const stats = getFlashcardDeckStats(poolForStats);
+
+    if (el("fcStatDue")) el("fcStatDue").textContent = String(stats.dueCount);
+    if (el("fcStatLearning")) el("fcStatLearning").textContent = String(stats.learningCount);
+    if (el("fcStatMastered")) el("fcStatMastered").textContent = String(stats.masteredCount);
+
+    if (el("fcCntDaily")) el("fcCntDaily").textContent = String(Math.min(stats.dueCount + stats.personalDueCount + Math.min(15, stats.newCount), stats.totalCards));
+    if (el("fcCntAnswered")) el("fcCntAnswered").textContent = String(stats.answeredCount);
+    if (el("fcCntWeak")) el("fcCntWeak").textContent = String(stats.weakCount);
+    if (el("fcCntPersonal")) el("fcCntPersonal").textContent = String(stats.personalCount);
+    if (el("fcCntNew")) el("fcCntNew").textContent = String(stats.newCount);
+
+    document.querySelectorAll("[data-fc-deck]").forEach((btn) => {
+      const active = btn.dataset.fcDeck === fcState.deck;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    document.querySelectorAll("[data-fc-style]").forEach((btn) => {
+      const active = btn.dataset.fcStyle === fcState.style;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    document.querySelectorAll("[data-fc-rating]").forEach((btn) => {
+      const active = btn.dataset.fcRating === fcState.ratingMode;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    if (el("fcKbRateHint")) {
+      el("fcKbRateHint").textContent = fcState.ratingMode === "2" ? "1 ידעתי · 2 לא" : "1–4";
+    }
+
+    const total = fcState.queue.length;
+    const posText = el("fcPosText");
+    const progFill = el("fcProgressFill");
+    const progTrack = el("fcProgressTrack");
+    if (total === 0) {
+      if (posText) posText.textContent = "0 / 0";
+      if (progFill) progFill.style.width = "0%";
+      progTrack?.setAttribute("aria-valuenow", "0");
+      el("fcEmptyState")?.classList.remove("hidden");
+      el("fcStage")?.classList.add("hidden");
+      if (el("fcEmptyTitle")) {
+        el("fcEmptyTitle").textContent = fcState.deck === "personal"
+          ? "עדיין אין כרטיסיות ב״הכרטיסיות שלי״"
+          : fcState.deck === "answered"
+            ? "עוד לא ענית על שאלות בסינון הזה"
+            : "סיימת את החפיסה להיום!";
+      }
+      if (el("fcEmptyDesc")) {
+        el("fcEmptyDesc").textContent = fcState.deck === "personal"
+          ? "לחץ על ״+ כרטיסייה חדשה״ או בקש מד״ר חתול ליצור כרטיסייה ממוקדת מכל שאלה שטעית בה."
+          : fcState.deck === "answered"
+            ? "פתור שאלות בתרגול (גם אם צדקת ולא סימנת כוכב) והן יופיעו כאן אוטומטית לחזרה מרווחת."
+            : "אפשר לעבור לחפיסה אחרת, להפעיל קראם לכל הסינון או להוסיף כרטיסייה אישית חדשה.";
+      }
+      return;
+    }
+
+    el("fcEmptyState")?.classList.add("hidden");
+    el("fcStage")?.classList.remove("hidden");
+
+    const card = getCurrentFcCard();
+    const pct = Math.round(((fcState.index + 1) / total) * 100);
+    if (posText) posText.textContent = `${fcState.index + 1} / ${total}`;
+    if (progFill) progFill.style.width = `${pct}%`;
+    progTrack?.setAttribute("aria-valuenow", String(pct));
+
+    const fc = window.MikbatzFlashcards;
+    const isCustom = Boolean(card.isCustomFlashcard);
+    const srsEntry = progress.flashcardSrs?.[card.id] || null;
+    const cardType = fc?.classifyCard ? fc.classifyCard(card) : (isCustom ? "custom" : "direct");
+
+    const badgesEl = el("fcCardBadges");
+    if (badgesEl) {
+      const badges = [];
+      if (isCustom) {
+        badges.push(`<span class="q-badge fc-badge-personal">${card.createdBy === "dr-cat" ? "🐱 ד״ר חתול" : "✍️ כרטיסייה אישית"}</span>`);
+      } else {
+        badges.push(`<span class="q-badge exam-badge">${escapeHtml(card.exam || "")} · שאלה ${escapeHtml(card.num || "")}</span>`);
+      }
+      const subjLabel = isCustom ? (card.subject || "אישיות") : formatSubject(getSubject(card));
+      badges.push(`<span class="q-badge subject-badge">${escapeHtml(subjLabel)}</span>`);
+      if (card.topic) badges.push(`<span class="q-badge fc-badge-topic">${escapeHtml(card.topic)}</span>`);
+      if (cardType === "negative") badges.push(`<span class="q-badge fc-badge-warn">⚠️ שאלת שלילה</span>`);
+      if (cardType === "open_topic") badges.push(`<span class="q-badge fc-badge-info">🧠 שליפה פתוחה</span>`);
+      if (fc?.isLeech?.(srsEntry)) badges.push(`<span class="q-badge fc-badge-leech">🔁 לחיזוק (${srsEntry.lapses}×)</span>`);
+      if (!isCustom) {
+        const recallCount = getAvailableRecallVariants(card.id).length;
+        if (recallCount > 0) {
+          badges.push(`<span class="q-badge fc-badge-hy">🔥 משוחזרת · ${recallCount + 1} מועדים</span>`);
+        }
+      }
+      if (fcState.deck === "cram") badges.push(`<span class="q-badge fc-badge-info">⚡ קראם (ללא שינוי SRS)</span>`);
+      badgesEl.innerHTML = badges.join("");
+    }
+
+    const starBtn = el("btnFcStar");
+    if (starBtn) {
+      starBtn.classList.toggle("hidden", isCustom);
+      starBtn.classList.toggle("active", !isCustom && Boolean(progress.flags?.[card.id]?.star));
+    }
+    el("btnFcEditCustom")?.classList.toggle("hidden", !isCustom);
+    el("btnFcDeleteCustom")?.classList.toggle("hidden", !isCustom);
+
+    const stemEl = el("fcStem");
+    if (stemEl) stemEl.textContent = isCustom ? card.front : card.stem;
+    const imgWrap = el("fcImages");
+    if (imgWrap) {
+      imgWrap.innerHTML = "";
+      if (!isCustom && Array.isArray(card.images) && card.images.length > 0) {
+        card.images.forEach((imgObj) => {
+          const src = typeof imgObj === "string" ? imgObj : imgObj?.src;
+          if (!src) return;
+          const img = document.createElement("img");
+          img.src = src;
+          img.alt = (typeof imgObj === "object" && imgObj?.caption) || "תמונה קלינית";
+          img.loading = "lazy";
+          img.onclick = () => openLightbox(src, img.alt);
+          imgWrap.appendChild(img);
+        });
+        imgWrap.classList.remove("hidden");
+      } else {
+        imgWrap.classList.add("hidden");
+      }
+    }
+
+    const cardEl = el("fcCard");
+    if (cardEl) cardEl.classList.toggle("is-flipped", fcState.flipped);
+    el("fcFront")?.classList.toggle("hidden", fcState.flipped);
+    el("fcBack")?.classList.toggle("hidden", !fcState.flipped);
+    el("fcRateBar")?.classList.toggle("hidden", !fcState.flipped);
+    if (el("fcRequeueNote")) el("fcRequeueNote").textContent = fcState.requeuedNotice;
+
+    const showTf = !isCustom && fcState.style === "tf" && Array.isArray(card.options) && card.options.length >= 2;
+    el("fcTfBox")?.classList.toggle("hidden", !showTf);
+    el("fcScratchWrap")?.classList.toggle("hidden", showTf);
+    el("fcHintArea")?.classList.toggle("hidden", isCustom || showTf);
+    if (showTf && !fcState.flipped) {
+      if (!fcState.tfPrompt || fcState.tfPrompt.cardId !== card.id) {
+        const prompt = fc?.buildTrueFalsePrompt ? fc.buildTrueFalsePrompt(card, String(fcState.index)) : null;
+        fcState.tfPrompt = prompt ? { ...prompt, cardId: card.id } : null;
+        fcState.tfGuess = null;
+      }
+      if (fcState.tfPrompt) {
+        if (el("fcTfLabel")) {
+          el("fcTfLabel").textContent = fcState.tfPrompt.isNegative
+            ? "שאלת שלילה — האם ההיגד הבא נכון עובדתית ביחס לנושא?"
+            : "אמת או שקר — האם ההיגד הבא נכון ביחס לשאלה?";
+        }
+        if (el("fcTfStatement")) el("fcTfStatement").textContent = fcState.tfPrompt.statement;
+      }
+    }
+
+    const hintContent = el("fcHintContent");
+    const hintStepLabel = el("fcHintStepLabel");
+    const nextHintBtn = el("btnFcNextHint");
+    if (!isCustom && !showTf && hintContent) {
+      if (fcState.hintStep <= 0) {
+        hintContent.classList.add("hidden");
+        hintContent.innerHTML = "";
+        if (hintStepLabel) hintStepLabel.textContent = "";
+        if (nextHintBtn) {
+          nextHintBtn.disabled = false;
+          nextHintBtn.textContent = "💡 רמז 1: תת-נושא ומילת פתיחה (H)";
+        }
+      } else {
+        const h = fc?.buildHintStep ? fc.buildHintStep(card, fcState.hintStep) : null;
+        hintContent.classList.remove("hidden");
+        if (h?.type === "meta") {
+          const bits = [];
+          if (h.topic) bits.push(`<strong>תת-נושא:</strong> ${escapeHtml(h.topic)}`);
+          else if (h.subject) bits.push(`<strong>מקצוע:</strong> ${escapeHtml(formatSubject(h.subject))}`);
+          if (h.opener) bits.push(escapeHtml(h.opener));
+          hintContent.innerHTML = `<div class="fc-hint-meta">${bits.join(" · ") || "נסה למקד באבחנה המבדלת המרכזית."}</div>`;
+        } else if (h?.type === "fifty_fifty") {
+          hintContent.innerHTML = `<div class="fc-hint-opts-title">רמז 50/50 — בחר בראש בין שתי אפשרויות:</div>` +
+            `<ul class="fc-hint-opts">${h.indices.map((idx) => `<li><strong>${HEBREW_LETTERS[idx] || idx + 1}.</strong> ${escapeHtml(card.options[idx]?.text || "")}</li>`).join("")}</ul>`;
+        } else if (h?.type === "all_options") {
+          hintContent.innerHTML = `<div class="fc-hint-opts-title">כל האפשרויות:</div>` +
+            `<ul class="fc-hint-opts">${h.indices.map((idx) => `<li><strong>${HEBREW_LETTERS[idx] || idx + 1}.</strong> ${escapeHtml(card.options[idx]?.text || "")}</li>`).join("")}</ul>`;
+        }
+        if (hintStepLabel) hintStepLabel.textContent = `שלב ${fcState.hintStep} / 3`;
+        if (nextHintBtn) {
+          if (fcState.hintStep >= 3) {
+            nextHintBtn.disabled = true;
+            nextHintBtn.textContent = "הוצגו כל הרמזים";
+          } else {
+            nextHintBtn.disabled = false;
+            nextHintBtn.textContent = fcState.hintStep === 1 ? "💡 רמז 2: 50/50 (H)" : "💡 רמז 3: כל האפשרויות (H)";
+          }
+        }
+      }
+    }
+
+    if (fcState.flipped) {
+      const tfRes = el("fcTfResult");
+      if (tfRes) {
+        if (fcState.tfGuess !== null && fcState.tfPrompt) {
+          const ok = fcState.tfGuess === fcState.tfPrompt.expectedIsTrue;
+          tfRes.className = `fc-tf-result ${ok ? "is-correct" : "is-wrong"}`;
+          tfRes.textContent = ok
+            ? `✅ מדויק! ההיגד אכן ${fcState.tfPrompt.expectedIsTrue ? "אמת" : "שקר"}.`
+            : `❌ לא הפעם — ההיגד הוא למעשה ${fcState.tfPrompt.expectedIsTrue ? "אמת" : "שקר"}.`;
+          tfRes.classList.remove("hidden");
+        } else {
+          tfRes.classList.add("hidden");
+        }
+      }
+
+      const ansBox = el("fcAnswerBox");
+      if (ansBox) {
+        if (isCustom) {
+          ansBox.innerHTML = `<div class="fc-answer-label">תשובה</div><div class="fc-answer-text">${escapeHtml(card.back).replace(/\n/g, "<br>")}</div>`;
+        } else {
+          const correctTexts = (card.correct || []).map((idx) =>
+            `<div class="fc-answer-item"><strong>${HEBREW_LETTERS[idx] || idx + 1}.</strong> ${escapeHtml(card.options?.[idx]?.text || "")}</div>`
+          ).join("");
+          const appealHtml = card.allAccepted
+            ? `<div class="appeal-note">⚖️ כל התשובות התקבלו בשאלה זו.</div>`
+            : card.appealNote
+              ? `<div class="appeal-note">⚖️ ${escapeHtml(card.appealNote)}</div>`
+              : "";
+          ansBox.innerHTML = `<div class="fc-answer-label">התשובה הנכונה${getAiAnswerNoticeHtml(card)}</div>${correctTexts}${appealHtml}`;
+        }
+      }
+
+      const pearlText = getFcPearlForCard(card);
+      const pearlEl = el("fcPearlText");
+      if (pearlEl) {
+        if (fcState.editingPearl) {
+          pearlEl.innerHTML = `<div class="fc-pearl-edit-row"><input type="text" id="fcPearlEditInput" dir="auto" maxlength="500" value="${escapeHtml(pearlText)}" placeholder="כתוב פנינת זיכרון אישית..." /><button type="button" class="btn-primary btn-sm" id="btnFcSavePearl">שמור</button><button type="button" class="btn-ghost btn-sm" id="btnFcCancelPearl">ביטול</button></div>`;
+          setTimeout(() => el("fcPearlEditInput")?.focus(), 0);
+          el("btnFcSavePearl")?.addEventListener("click", () => {
+            const val = el("fcPearlEditInput")?.value || "";
+            if (isCustom) {
+              const c = progress.customFlashcards?.[card.id];
+              if (c) {
+                c.pearl = val.trim().slice(0, 500);
+                c.updatedAt = Date.now();
+                card.pearl = c.pearl;
+                saveProgress();
+              }
+            } else {
+              saveFcPearlForQuestion(card.id, val);
+            }
+            fcState.editingPearl = false;
+            renderFlashcardView({ rebuildQueue: false });
+          });
+          el("btnFcCancelPearl")?.addEventListener("click", () => {
+            fcState.editingPearl = false;
+            renderFlashcardView({ rebuildQueue: false });
+          });
+        } else {
+          pearlEl.textContent = pearlText || "אין עדיין פנינת זיכרון — לחץ ״ערוך״ כדי להוסיף עוגן אישי.";
+          pearlEl.classList.toggle("muted", !pearlText);
+        }
+      }
+
+      const distDetails = el("fcDistractorsDetails");
+      const distList = el("fcDistractorsList");
+      if (distDetails && distList) {
+        if (!isCustom && Array.isArray(card.options) && card.options.length > 0) {
+          distList.innerHTML = card.options.map((opt, idx) => {
+            const ok = (card.correct || []).includes(idx);
+            return `<div class="fc-dist-row${ok ? " is-correct" : ""}"><strong>${HEBREW_LETTERS[idx] || idx + 1}.</strong> <span>${escapeHtml(opt?.text || "")}</span>${ok ? '<span class="fc-dist-tag">נכונה</span>' : ""}</div>`;
+          }).join("");
+          distDetails.classList.remove("hidden");
+        } else {
+          distDetails.classList.add("hidden");
+          distDetails.open = false;
+        }
+      }
+
+      const notesDetails = el("fcNotesDetails");
+      const notesBody = el("fcNotesBody");
+      const notesSummary = el("fcNotesSummary");
+      if (notesDetails && notesBody && notesSummary) {
+        const qId = isCustom ? card.sourceQuestionId : card.id;
+        const notes = qId ? getQuestionCommunityNotesList(qId) : [];
+        if (notes.length > 0) {
+          notesSummary.textContent = `💬 הערות קהילה (${notes.length})`;
+          notesBody.innerHTML = notes.slice(0, 6).map((n) =>
+            `<div class="fc-note-item"><div class="fc-note-author">${escapeHtml(n.emoji || "👤")} ${escapeHtml(n.author || "אנונימי")}</div><div class="fc-note-text">${escapeHtml(n.text || "").replace(/\n/g, "<br>")}</div></div>`
+          ).join("");
+          notesDetails.classList.remove("hidden");
+          notesDetails.open = false;
+        } else {
+          notesDetails.classList.add("hidden");
+          notesDetails.open = false;
+        }
+      }
+
+      const openSrcBtn = el("btnFcOpenSourceQ");
+      if (openSrcBtn) {
+        const srcId = isCustom ? card.sourceQuestionId : card.id;
+        openSrcBtn.classList.toggle("hidden", !srcId || !Q_MAP.has(srcId));
+      }
+
+      const rateBar = el("fcRateBar");
+      if (rateBar) {
+        const intervals = fc?.previewIntervals ? fc.previewIntervals(srsEntry, Date.now()) : { 1: "10 דק׳", 2: "12 ש׳", 3: "יום", 4: "4 ימים" };
+        if (fcState.ratingMode === "2") {
+          rateBar.className = "fc-rate-bar is-fast";
+          rateBar.innerHTML =
+            `<button type="button" class="btn-success fc-rate-btn is-good" data-fc-grade="3"><kbd>1</kbd><span class="fc-rate-lbl">ידעתי ✅</span><span class="fc-rate-int">${escapeHtml(fcState.deck === "cram" ? "המשך" : intervals[3])}</span></button>` +
+            `<button type="button" class="btn-danger fc-rate-btn is-again" data-fc-grade="1"><kbd>2</kbd><span class="fc-rate-lbl">לא ידעתי ❌</span><span class="fc-rate-int">${escapeHtml(fcState.deck === "cram" ? "תחזור בסשן" : "חזרה בסשן")}</span></button>`;
+        } else {
+          rateBar.className = "fc-rate-bar is-sm2";
+          rateBar.innerHTML =
+            `<button type="button" class="btn-danger fc-rate-btn is-again" data-fc-grade="1"><kbd>1</kbd><span class="fc-rate-lbl">שוב</span><span class="fc-rate-int">${escapeHtml(intervals[1])}</span></button>` +
+            `<button type="button" class="btn-secondary fc-rate-btn is-hard" data-fc-grade="2"><kbd>2</kbd><span class="fc-rate-lbl">קשה</span><span class="fc-rate-int">${escapeHtml(intervals[2])}</span></button>` +
+            `<button type="button" class="btn-primary fc-rate-btn is-good" data-fc-grade="3"><kbd>3</kbd><span class="fc-rate-lbl">טוב</span><span class="fc-rate-int">${escapeHtml(intervals[3])}</span></button>` +
+            `<button type="button" class="btn-success fc-rate-btn is-easy" data-fc-grade="4"><kbd>4</kbd><span class="fc-rate-lbl">קל</span><span class="fc-rate-int">${escapeHtml(intervals[4])}</span></button>`;
+        }
+      }
+    }
+  }
+
+  function flipFlashcard() {
+    if (currentMode !== "flashcard" || !fcState.queue.length) return;
+    fcState.flipped = true;
+    renderFlashcardView({ rebuildQueue: false });
+  }
+
+  function advanceFcHint() {
+    if (currentMode !== "flashcard" || fcState.flipped || !fcState.queue.length) return;
+    const card = getCurrentFcCard();
+    if (!card || card.isCustomFlashcard || fcState.style === "tf") return;
+    if (fcState.hintStep < 3) {
+      fcState.hintStep += 1;
+      renderFlashcardView({ rebuildQueue: false });
+    }
+  }
+
+  function answerFcTrueFalse(choiceBool) {
+    if (currentMode !== "flashcard" || fcState.flipped || !fcState.tfPrompt) return;
+    fcState.tfGuess = Boolean(choiceBool);
+    fcState.flipped = true;
+    renderFlashcardView({ rebuildQueue: false });
+  }
+
+  function rateCurrentFlashcard(grade) {
+    const card = getCurrentFcCard();
+    if (!card || !fcState.flipped) return;
+    const fc = window.MikbatzFlashcards;
+    const now = Date.now();
+    const safeGrade = Math.max(1, Math.min(4, Math.floor(Number(grade) || 3)));
+
+    if (fcState.deck !== "cram") {
+      if (!progress.flashcardSrs) progress.flashcardSrs = {};
+      if (fc?.scheduleReview) {
+        progress.flashcardSrs[card.id] = fc.scheduleReview(progress.flashcardSrs[card.id], safeGrade, now);
+      }
+      awardCatPoints(safeGrade >= 3 ? "answer-correct" : "answer-wrong", `fc:${card.id}`);
+      saveProgress();
+    }
+
+    let requeuedMsg = "";
+    if (safeGrade === 1 && fc?.requeueCard) {
+      fcState.queue = fc.requeueCard(fcState.queue, fcState.index, card, 3);
+      requeuedMsg = "↩️ הכרטיסייה תחזור בעוד כמה צעדים לחיזוק";
+    }
+
+    if (fcState.index < fcState.queue.length - 1) {
+      fcState.index += 1;
+      fcState.flipped = false;
+      fcState.hintStep = 0;
+      fcState.tfPrompt = null;
+      fcState.tfGuess = null;
+      fcState.requeuedNotice = requeuedMsg;
+      if (el("fcScratchInput")) el("fcScratchInput").value = "";
+      renderFlashcardView({ rebuildQueue: false });
+    } else {
+      fcState.queue = [];
+      fcState.index = 0;
+      fcState.flipped = false;
+      fcState.requeuedNotice = "";
+      showToast("🎉 כל הכבוד! סיימת את כל הכרטיסיות בחפיסה");
+      renderFlashcardView({ rebuildQueue: false });
+    }
+    scheduleHomeRefresh();
+  }
+
+  function navigateFc(delta) {
+    if (!fcState.queue.length) return;
+    const nextIdx = fcState.index + delta;
+    if (nextIdx < 0 || nextIdx >= fcState.queue.length) return;
+    fcState.index = nextIdx;
+    fcState.flipped = false;
+    fcState.hintStep = 0;
+    fcState.tfPrompt = null;
+    fcState.tfGuess = null;
+    fcState.requeuedNotice = "";
+    if (el("fcScratchInput")) el("fcScratchInput").value = "";
+    renderFlashcardView({ rebuildQueue: false });
+  }
+
+  function shuffleFcQueue() {
+    if (fcState.queue.length <= 1) return;
+    const arr = fcState.queue.slice();
+    for (let i = arr.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    fcState.queue = arr;
+    fcState.index = 0;
+    fcState.flipped = false;
+    fcState.hintStep = 0;
+    fcState.tfPrompt = null;
+    fcState.tfGuess = null;
+    renderFlashcardView({ rebuildQueue: false });
+    showToast("🔀 תור הכרטיסיות עורבב");
+  }
+
+  function saveCustomFlashcard(rawCard) {
+    const fc = window.MikbatzFlashcards;
+    const now = Date.now();
+    const id = rawCard?.id && progress.customFlashcards?.[rawCard.id]
+      ? rawCard.id
+      : (fc?.makeCustomFlashcardId ? fc.makeCustomFlashcardId(now) : `cfc_${now}_${Math.random().toString(36).slice(2, 8)}`);
+    const existing = progress.customFlashcards?.[id];
+    const normalized = fc?.normalizeCustomFlashcard
+      ? fc.normalizeCustomFlashcard({
+          ...rawCard,
+          id,
+          createdAt: existing?.createdAt || now,
+          updatedAt: now,
+        }, id)
+      : {
+          id,
+          front: String(rawCard?.front || "").trim(),
+          back: String(rawCard?.back || "").trim(),
+          pearl: String(rawCard?.pearl || "").trim(),
+          subject: String(rawCard?.subject || "").trim(),
+          topic: String(rawCard?.topic || "").trim(),
+          sourceQuestionId: String(rawCard?.sourceQuestionId || "").trim(),
+          createdBy: rawCard?.createdBy === "dr-cat" ? "dr-cat" : "manual",
+          createdAt: existing?.createdAt || now,
+          updatedAt: now,
+        };
+    if (!normalized || !normalized.front || !normalized.back) {
+      showToast("נדרש למלא חזית וגב לכרטיסייה");
+      return null;
+    }
+    if (!progress.customFlashcards) progress.customFlashcards = {};
+    progress.customFlashcards[id] = normalized;
+    if (progress.customFlashcardsDeleted) delete progress.customFlashcardsDeleted[id];
+    saveProgress({ syncCloud: true });
+    scheduleHomeRefresh();
+    if (currentMode === "flashcard") renderFlashcardView({ rebuildQueue: true });
+    showToast(existing ? "✓ הכרטיסייה עודכנה" : "💾 נשמר ב״הכרטיסיות שלי״!", {
+      actionLabel: currentMode === "flashcard" && fcState.deck === "personal" ? "" : "פתח",
+      onAction: () => openFlashcardsDeck("personal"),
+    });
+    return normalized;
+  }
+
+  async function deleteCustomFlashcard(cardId) {
+    if (!cardId || !progress.customFlashcards?.[cardId]) return;
+    const ok = await uiConfirm({
+      title: "מחיקת כרטיסייה אישית",
+      message: "למחוק את הכרטיסייה מ״הכרטיסיות שלי״?",
+      confirmLabel: "מחק",
+      danger: true,
+    });
+    if (!ok) return;
+    delete progress.customFlashcards[cardId];
+    if (!progress.customFlashcardsDeleted) progress.customFlashcardsDeleted = {};
+    progress.customFlashcardsDeleted[cardId] = Date.now();
+    saveProgress({ syncCloud: true });
+    scheduleHomeRefresh();
+    renderFlashcardView({ rebuildQueue: true });
+    showToast("הכרטיסייה נמחקה");
+  }
+
+  function openCustomFlashcardDialog(draft = {}, onSaved = null) {
+    const dlg = el("customFlashcardDialog");
+    if (!dlg) return;
+    fcState.dialogCardId = draft?.id && progress.customFlashcards?.[draft.id] ? draft.id : null;
+    fcState.dialogSourceQId = draft?.sourceQuestionId || "";
+    fcState.dialogCreatedBy = draft?.createdBy === "dr-cat" ? "dr-cat" : "manual";
+    fcState.dialogOnSaved = typeof onSaved === "function" ? onSaved : null;
+
+    const subjSelect = el("cfcSubjectInput");
+    if (subjSelect) {
+      const subjects = getUniqueSubjects();
+      subjSelect.innerHTML = subjects.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(formatSubject(s))}</option>`).join("") + `<option value="אישיות">כללי / אישיות</option>`;
+      const targetSubj = draft?.subject || "";
+      const match = subjects.find((s) => s === targetSubj || formatSubject(s) === targetSubj);
+      subjSelect.value = match || (subjects[0] || "אישיות");
+    }
+    if (el("customFcDialogTitle")) {
+      el("customFcDialogTitle").textContent = fcState.dialogCardId
+        ? "✏️ עריכת כרטיסייה אישית"
+        : (fcState.dialogCreatedBy === "dr-cat" ? "🐱 עריכה ושמירת כרטיסייה מד״ר חתול" : "🃏 כרטיסייה אישית חדשה");
+    }
+    if (el("cfcTopicInput")) el("cfcTopicInput").value = draft?.topic || "";
+    if (el("cfcFrontInput")) el("cfcFrontInput").value = draft?.front || "";
+    if (el("cfcBackInput")) el("cfcBackInput").value = draft?.back || "";
+    if (el("cfcPearlInput")) el("cfcPearlInput").value = draft?.pearl || "";
+
+    if (!dlg.open) {
+      dlg.showModal();
+      setTimeout(() => el("cfcFrontInput")?.focus(), 0);
+    }
+  }
+
+  function closeCustomFlashcardDialog() {
+    const dlg = el("customFlashcardDialog");
+    if (dlg?.open) dlg.close();
+    fcState.dialogOnSaved = null;
+  }
+
+  function openFlashcardsDeck(deckId = "daily") {
+    if (["daily", "answered", "weak", "personal", "new", "cram"].includes(deckId)) {
+      fcState.deck = deckId;
+      saveFcPrefs();
+    }
+    switchMode("flashcard", { fromUser: true });
+  }
+
+  function createFlashcardFromQuestion(q) {
+    if (!q) return;
+    if (isMedGemmaAvailable()) {
+      void ensureMedGemmaChat().then((api) => {
+        if (!api) return;
+        syncMedGemmaQuestionContext(q);
+        api.open?.();
+        const prompt = "צור כרטיסיית לימוד ממוקדת מהעיקרון הקליני של השאלה הזו (בפורמט :::flashcard). אל תעתיק את כל השאלה האמריקאית — זקק את הנקודה החשובה למבחן.";
+        api.sendMessage?.(prompt);
+      });
+    } else {
+      openCustomFlashcardDialog({
+        subject: getSubject(q),
+        topic: q.topic || "",
+        front: "",
+        back: (q.correct || []).map((i) => q.options?.[i]?.text || "").filter(Boolean).join(" / "),
+        pearl: q.explanation || "",
+        sourceQuestionId: q.id,
+        createdBy: "manual",
+      });
+    }
+  }
+
+  window.MikbatzSaveCustomFlashcard = saveCustomFlashcard;
+  window.MikbatzOpenCustomFlashcardDialog = openCustomFlashcardDialog;
+  window.MikbatzOpenFlashcardsDeck = openFlashcardsDeck;
+
+  // Flashcard actions (legacy alias)
+  function revealFlashcard() { flipFlashcard(); }
 
   // Session HUD: position progress bar, last-answer dots, correct streak.
   function updateSessionHud() {
@@ -13268,10 +14009,12 @@
       else b.removeAttribute("aria-current");
     });
     el("btnNavMore")?.classList.toggle("active", Boolean(el("navMoreMenu")?.querySelector(`[data-mode="${mode}"]`)));
-    // studyView is shared by practice/drill/flashcard; point it at the active tab.
-    const activePanelId = isStudyMode(mode)
-      ? "studyView"
-      : { exam: "examView", analytics: "analyticsView", leaderboard: "leaderboardView", wisdom: "wisdomView" }[mode];
+    // studyView is shared by practice/drill; flashcardView is dedicated.
+    const activePanelId = mode === "flashcard"
+      ? "flashcardView"
+      : isStudyMode(mode)
+        ? "studyView"
+        : { exam: "examView", analytics: "analyticsView", leaderboard: "leaderboardView", wisdom: "wisdomView" }[mode];
     if (activePanelId) el(activePanelId)?.setAttribute("aria-labelledby", `modeTab-${mode}`);
 
     const isStudy = isStudyMode(mode);
@@ -13280,13 +14023,21 @@
     el("statusFilterRow")?.classList.toggle("hidden", mode === "drill");
     el("homeView").classList.toggle("hidden", mode !== "home");
     if (mode !== "home") window.MikbatzHome?.exitLayoutEdit();
-    el("studyView").classList.toggle("hidden", !isStudy);
+    el("studyView").classList.toggle("hidden", !isStudy || mode === "flashcard");
+    el("flashcardView")?.classList.toggle("hidden", mode !== "flashcard");
     el("examView").classList.toggle("hidden", mode !== "exam");
     el("analyticsView").classList.toggle("hidden", mode !== "analytics");
     el("leaderboardView")?.classList.toggle("hidden", mode !== "leaderboard");
     el("wisdomView")?.classList.toggle("hidden", mode !== "wisdom");
 
-    if (isStudy) {
+    if (mode === "flashcard") {
+      const activeFilters = getActiveFilters();
+      if (el("searchInput")) el("searchInput").value = activeFilters.search;
+      el("clearSearchBtn")?.classList.toggle("hidden", !activeFilters.search);
+      renderFilterChips();
+      recomputeFilteredList({ preserveShuffle: true });
+      renderFlashcardView({ rebuildQueue: true });
+    } else if (isStudy) {
       const activeFilters = getActiveFilters();
       if (el("searchInput")) el("searchInput").value = activeFilters.search;
       el("clearSearchBtn")?.classList.toggle("hidden", !activeFilters.search);
@@ -13324,6 +14075,7 @@
 
   function renderCurrentView() {
     if (currentMode === "home") renderHome();
+    else if (currentMode === "flashcard") renderFlashcardView({ rebuildQueue: false });
     else if (currentMode === "analytics") renderAnalytics();
     else if (currentMode === "leaderboard") renderLeaderboard();
     else if (currentMode === "wisdom") renderWisdomView({ preserveScroll: true });
@@ -13445,6 +14197,8 @@
       ? prog.computeDailyGoal(progress.dailyStats, today, prog.readDailyGoal())
       : null;
     const ach = computeAppAchievements();
+    const cat = getHomeCat();
+    const fcStats = getFlashcardDeckStats(QUESTIONS);
     return {
       activeSim: getHomeSim(),
       hasHistory:
@@ -13461,8 +14215,9 @@
       streak: home.computeStreak(progress.dailyStats, today),
       dailyGoal,
       achievements: ach ? { unlockedCount: ach.unlockedCount, totalCount: ach.totalCount } : null,
+      flashcards: { dueCount: fcStats.dueCount, personalCount: fcStats.personalCount },
       community: getHomeCommunity(home),
-      cat: getHomeCat(),
+      cat,
     };
   }
 
@@ -13536,6 +14291,12 @@
       void window.MikbatzLazy?.load("cat")
         .then((api) => (api?.openAchievements ? api.openAchievements() : api?.openShop()))
         .catch(() => showToast("חנות דוקטור חתול לא נטענה — נסו שוב"));
+    } else if (action === "shop") {
+      void window.MikbatzLazy?.load("cat")
+        .then((api) => api?.openShop())
+        .catch(() => showToast("חנות דוקטור חתול לא נטענה — נסו שוב"));
+    } else if (action === "flashcard-personal") {
+      openFlashcardsDeck("personal");
     } else if (action === "daily-goal") {
       const nextGoal = Number(target.dataset.goal);
       if (window.CatProgression?.writeDailyGoal && Number.isFinite(nextGoal)) {
@@ -14447,10 +15208,112 @@
       };
     }
 
-    // Flashcard
-    el("btnRevealCard").onclick = revealFlashcard;
-    el("btnCardKnew").onclick = () => rateFlashcard(true);
-    el("btnCardForgot").onclick = () => rateFlashcard(false);
+    // Flashcard (SRS Active Recall + Custom Cards)
+    el("btnRevealCard") && (el("btnRevealCard").onclick = flipFlashcard);
+    el("btnCardKnew") && (el("btnCardKnew").onclick = () => rateCurrentFlashcard(3));
+    el("btnCardForgot") && (el("btnCardForgot").onclick = () => rateCurrentFlashcard(1));
+    el("btnCreateCardFromQ")?.addEventListener("click", () => {
+      const q = filteredList[currentIndex];
+      if (q) createFlashcardFromQuestion(q);
+    });
+    el("fcDeckBar")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-fc-deck]");
+      if (!btn) return;
+      fcState.deck = btn.dataset.fcDeck;
+      saveFcPrefs();
+      renderFlashcardView({ rebuildQueue: true });
+    });
+    document.querySelectorAll("[data-fc-style]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        fcState.style = btn.dataset.fcStyle;
+        fcState.tfPrompt = null;
+        fcState.tfGuess = null;
+        saveFcPrefs();
+        renderFlashcardView({ rebuildQueue: false });
+      });
+    });
+    document.querySelectorAll("[data-fc-rating]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        fcState.ratingMode = btn.dataset.fcRating;
+        saveFcPrefs();
+        renderFlashcardView({ rebuildQueue: false });
+      });
+    });
+    el("btnFcShuffle")?.addEventListener("click", shuffleFcQueue);
+    el("btnFcNewCustom")?.addEventListener("click", () => openCustomFlashcardDialog({ createdBy: "manual" }));
+    el("btnFcEmptyAnswered")?.addEventListener("click", () => openFlashcardsDeck("answered"));
+    el("btnFcEmptyCram")?.addEventListener("click", () => openFlashcardsDeck("cram"));
+    el("btnFcEmptyNew")?.addEventListener("click", () => openCustomFlashcardDialog({ createdBy: "manual" }));
+    el("btnFcFlip")?.addEventListener("click", flipFlashcard);
+    el("btnFcNextHint")?.addEventListener("click", advanceFcHint);
+    el("btnFcTfTrue")?.addEventListener("click", () => answerFcTrueFalse(true));
+    el("btnFcTfFalse")?.addEventListener("click", () => answerFcTrueFalse(false));
+    el("fcRateBar")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-fc-grade]");
+      if (!btn) return;
+      rateCurrentFlashcard(Number(btn.dataset.fcGrade));
+    });
+    el("btnFcPrev")?.addEventListener("click", () => navigateFc(-1));
+    el("btnFcNext")?.addEventListener("click", () => navigateFc(1));
+    el("btnFcStar")?.addEventListener("click", () => {
+      const card = getCurrentFcCard();
+      if (!card || card.isCustomFlashcard) return;
+      toggleQuestionFlag(card.id, "star");
+      renderFlashcardView({ rebuildQueue: false });
+    });
+    el("btnFcEditCustom")?.addEventListener("click", () => {
+      const card = getCurrentFcCard();
+      if (!card || !card.isCustomFlashcard) return;
+      openCustomFlashcardDialog(progress.customFlashcards?.[card.id] || card);
+    });
+    el("btnFcDeleteCustom")?.addEventListener("click", () => {
+      const card = getCurrentFcCard();
+      if (card?.isCustomFlashcard) void deleteCustomFlashcard(card.id);
+    });
+    el("btnFcEditPearl")?.addEventListener("click", () => {
+      fcState.editingPearl = true;
+      renderFlashcardView({ rebuildQueue: false });
+    });
+    el("btnFcOpenSourceQ")?.addEventListener("click", () => {
+      const card = getCurrentFcCard();
+      const srcId = card?.isCustomFlashcard ? card.sourceQuestionId : card?.id;
+      if (srcId && Q_MAP.has(srcId)) jumpToQuestionInPractice(srcId);
+    });
+    el("btnFcAskDrCat")?.addEventListener("click", () => {
+      const card = getCurrentFcCard();
+      if (!card) return;
+      const srcQ = card.isCustomFlashcard ? Q_MAP.get(card.sourceQuestionId) : card;
+      if (srcQ) createFlashcardFromQuestion(srcQ);
+      else if (isMedGemmaAvailable()) {
+        void ensureMedGemmaChat().then((api) => {
+          api?.open?.();
+          api?.sendMessage?.(`שפר וחדד את הכרטיסייה הזו (בפורמט :::flashcard):\nחזית: ${card.front}\nגב: ${card.back}`);
+        });
+      }
+    });
+    el("btnCloseCustomFcDialog")?.addEventListener("click", closeCustomFlashcardDialog);
+    el("btnCancelCustomFc")?.addEventListener("click", closeCustomFlashcardDialog);
+    el("customFlashcardForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const saved = saveCustomFlashcard({
+        id: fcState.dialogCardId || undefined,
+        subject: el("cfcSubjectInput")?.value || "",
+        topic: el("cfcTopicInput")?.value || "",
+        front: el("cfcFrontInput")?.value || "",
+        back: el("cfcBackInput")?.value || "",
+        pearl: el("cfcPearlInput")?.value || "",
+        sourceQuestionId: fcState.dialogSourceQId || "",
+        createdBy: fcState.dialogCreatedBy || "manual",
+      });
+      if (saved) {
+        const cb = fcState.dialogOnSaved;
+        closeCustomFlashcardDialog();
+        if (typeof cb === "function") cb(saved);
+      }
+    });
+    if (el("customFlashcardDialog")) {
+      window.MikbatzDialogs?.installLightDismissFallback?.(el("customFlashcardDialog"));
+    }
 
     // Exam Simulation
     el("simExamSelect")?.addEventListener("change", () => selectSimTypeRadio("full"));
@@ -14925,7 +15788,7 @@
 
     // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
-      if (el("submissionDialog").open || el("recallDialog").open) return;
+      if (el("submissionDialog").open || el("recallDialog").open || el("customFlashcardDialog")?.open) return;
       if (tourState.active) {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -15003,6 +15866,14 @@
         return;
       }
       if (lowerKey === "h") {
+        if (currentMode === "flashcard" && !fcState.flipped && fcState.queue.length > 0) {
+          const fcCard = getCurrentFcCard();
+          if (fcCard && !fcCard.isCustomFlashcard && fcState.style !== "tf") {
+            e.preventDefault();
+            advanceFcHint();
+            return;
+          }
+        }
         e.preventDefault();
         toggleTopbarHidden();
         return;
@@ -15076,6 +15947,45 @@
         return;
       }
       if (["home", "analytics", "leaderboard", "wisdom"].includes(currentMode)) return;
+      if (currentMode === "flashcard") {
+        if (!fcState.queue.length) return;
+        const fcCard = getCurrentFcCard();
+        if (e.key === " " || e.key === "Enter") {
+          e.preventDefault();
+          if (!fcState.flipped) flipFlashcard();
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          navigateFc(1);
+        } else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          navigateFc(-1);
+        } else if (!fcState.flipped && fcState.style === "tf" && fcState.tfPrompt) {
+          if (e.key === "1") { e.preventDefault(); answerFcTrueFalse(true); }
+          else if (e.key === "2") { e.preventDefault(); answerFcTrueFalse(false); }
+        } else if (fcState.flipped && ["1", "2", "3", "4"].includes(e.key)) {
+          e.preventDefault();
+          if (fcState.ratingMode === "2") {
+            if (e.key === "1") rateCurrentFlashcard(3);
+            else if (e.key === "2") rateCurrentFlashcard(1);
+          } else {
+            rateCurrentFlashcard(Number(e.key));
+          }
+        } else if (lowerKey === "s" || lowerKey === "f") {
+          if (fcCard && !fcCard.isCustomFlashcard) {
+            toggleQuestionFlag(fcCard.id, "star");
+            renderFlashcardView({ rebuildQueue: false });
+          }
+        } else if (lowerKey === "n") {
+          const det = el("fcNotesDetails");
+          if (fcState.flipped && det && !det.classList.contains("hidden")) {
+            e.preventDefault();
+            det.open = !det.open;
+          }
+        } else if (lowerKey === "r") {
+          shuffleFcQueue();
+        }
+        return;
+      }
       if (filteredList.length === 0) return;
 
       const q = filteredList[currentIndex];
@@ -18406,6 +19316,7 @@
     } catch {}
     scheduleCatHistorySync();
     updateDrillBadge();
+    updateFlashcardBadge();
 
     const nextActiveSimJson = JSON.stringify(progress.activeSim || null);
     const nextActiveSimTs = Number(progress.activeSimUpdatedAt) || 0;
@@ -18486,6 +19397,7 @@
         if (isTypingNoteOrReply) {
           // Avoid interrupting an active note/reply draft; refresh on next navigation
           updateDrillBadge();
+    updateFlashcardBadge();
         } else {
           const curId = filteredList[currentIndex]?.id || null;
           applyFilters(curId, { preserveShuffle: true, fallbackIndex: currentIndex, pinnedQId: curId });
@@ -19088,6 +20000,7 @@
 
       updateIdentityUI();
       updateDrillBadge();
+    updateFlashcardBadge();
       updateSyncStatusUI();
       await bootstrapCloudState(false);
       lastCloudPollAt = Date.now();
@@ -19201,7 +20114,7 @@
   }
 
   function isAnyBlockingModalOpen() {
-    if (el("recallDialog")?.open) return true;
+    if (el("recallDialog")?.open || el("customFlashcardDialog")?.open) return true;
     const modalIds = [
       "syncModal",
       "exportModal",
@@ -19658,6 +20571,7 @@
     renderFilterChips();
     initExamSetup();
     updateDrillBadge();
+    updateFlashcardBadge();
     if (progress.studySession) {
       applyStudySessionState(progress.studySession, { showToastInfo: false, fromOtherDevice: false });
     } else {

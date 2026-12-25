@@ -183,6 +183,24 @@
         "- Answer the student's specific follow-up question directly, concisely, and accurately without repeating the full prior explanation.",
       ].join("\n"),
     },
+    flashcard: {
+      id: "flashcard",
+      label: "יצירת כרטיסייה",
+      numPredict: 550,
+      prompt: [
+        "Task Skill [High-Yield Study Flashcard Creator]:",
+        "- Distill the SINGLE core clinical concept, trap, or diagnostic/management distinction the student struggled with or explicitly asked to focus on.",
+        "- Do NOT copy the whole multiple-choice question verbatim or list distractors.",
+        "- Output a concise 1-line rationale (optional), followed by this EXACT structured block:",
+        ":::flashcard",
+        "focus: <2-5 Hebrew words naming the exact angle, e.g. אבחון אנמיה המוליטית>",
+        "front: <sharp active-recall question in natural Israeli Hebrew with English medical terms>",
+        "back: <accurate, structured, concise answer — max 3-4 short lines>",
+        "pearl: <short memorable clinical pearl or mnemonic>",
+        ":::",
+        "- If the student asks to change the focus/angle of a previous flashcard, output an updated :::flashcard block reflecting their exact requested angle.",
+      ].join("\n"),
+    },
     general: {
       id: "general",
       label: "שיחה כללית",
@@ -220,6 +238,19 @@
 
   function detectTaskSkill({ isGeneral = false, hintMode = false, isRevealed = false, hasImage = false, userText = "", isFollowUp = false } = {}) {
     const txt = String(userText || "").toLowerCase();
+    const wantsFlashcard = /כרטיסי|פלאשקארד|flashcard|:::flashcard/.test(txt);
+    const wantsFlashcardRefinement =
+      isFollowUp &&
+      /(?:שנה\s+מיקוד|מקד\s+ב|תמקד\s+ב|הטעות\s+שלי\s+הייתה|במקום\s+ב(?:טיפול|אבחון|מנגנון))/.test(txt);
+    if (wantsFlashcard) {
+      if (!isGeneral && (!isRevealed || hintMode) && !/בלי ספוילר/.test(txt)) {
+        return {
+          ...TASK_SKILLS.flashcard,
+          prompt: `${TASK_SKILLS.flashcard.prompt}\n- SPOILER GUARD ACTIVE: Focus on the underlying clinical concept/workup WITHOUT revealing the correct option letter (א-ו).`,
+        };
+      }
+      return TASK_SKILLS.flashcard;
+    }
     if (isGeneral) {
       if (/טבל|השוו|אבחנה מבדלת|הבדל בין|table|compare|differential/.test(txt)) {
         return TASK_SKILLS.diff;
@@ -234,6 +265,9 @@
         };
       }
       return TASK_SKILLS.hint;
+    }
+    if (wantsFlashcardRefinement) {
+      return TASK_SKILLS.flashcard;
     }
     if (/ערעור|שנוי במחלוקת|לא נכון במאגר|מפתח שגוי|appeal|ambig/.test(txt)) {
       return TASK_SKILLS.appeal;

@@ -50,6 +50,26 @@
     return null;
   }
 
+  function getFlashcardsApi() {
+    if (typeof window !== "undefined" && window.MikbatzFlashcards) {
+      return window.MikbatzFlashcards;
+    }
+    if (typeof require === "function") {
+      try {
+        return require("./flashcards-engine.js");
+      } catch {}
+    }
+    return null;
+  }
+
+  function parseFlashcardBlock(text) {
+    const fc = getFlashcardsApi();
+    if (fc?.parseAiFlashcardFromText) {
+      return fc.parseAiFlashcardFromText(text);
+    }
+    return { card: null, cleanText: String(text ?? ""), isIncomplete: false };
+  }
+
   // ---------------- Pure Helpers (Exported for Unit Tests) ----------------
 
   function escapeHtml(str) {
@@ -2476,6 +2496,7 @@
     let prompts = [];
     if (activeTab === "general" || !currentCtx.question) {
       prompts = [
+        { label: "🃏 צור כרטיסייה מנושא", text: "צור כרטיסיית לימוד ממוקדת למבחן (בפורמט :::flashcard) על:" },
         { label: "🧠 סכם לי נושא מרכזי", text: "תן לי סיכום קליני ממוקד למבחן על:" },
         { label: "⚖️ השוואה בין אבחנות", text: "עזור לי להבדיל במבחן בין..." },
       ];
@@ -2488,7 +2509,12 @@
         prompts.push({ label: "🖼️ פענח את התמונה", text: "עזור לי לפענח מה רואים בתמונה הקלינית (בלי ספוילר)." });
       }
     } else {
+      const fcPrompt = {
+        label: "🃏 צור כרטיסייה מהשאלה",
+        text: "צור כרטיסיית לימוד ממוקדת מהעיקרון הקליני של השאלה הזו (בפורמט :::flashcard). אל תעתיק את כל השאלה האמריקאית — זקק את הנקודה החשובה למבחן.",
+      };
       prompts = [
+        fcPrompt,
         { label: "✨ הסבר מלא + שלילת מסיחים", text: "תן לי הסבר מלא על השאלה ושלול כל אחד מהמסיחים." },
         { label: "🧠 פנינה לזיכרון", text: "תן לי פנינה קלינית או טריק זיכרון לשאלה הזו." },
         { label: "📋 טבלת אבחנה מבדלת", text: "בנה טבלת אבחנה מבדלת קצרה בין האפשרויות בשאלה." },
@@ -2889,14 +2915,121 @@
           bubble.appendChild(stEl);
         }
 
-        const contentEl = document.createElement("div");
-        contentEl.className = "mg-msg-body";
-        if (m.outputLang === "en") contentEl.setAttribute("dir", "ltr");
         const cleanContent = stripAssistantPreamble(m.content);
-        contentEl.innerHTML = cleanContent
-          ? renderSafeMarkdown(cleanContent)
-          : `<span class="mg-thinking"><span></span><span></span><span></span></span>`;
-        bubble.appendChild(contentEl);
+        const parsedFc = parseFlashcardBlock(cleanContent);
+        const displayMarkdown = parsedFc.card ? parsedFc.cleanText : cleanContent;
+
+        if (displayMarkdown || !parsedFc.card) {
+          const contentEl = document.createElement("div");
+          contentEl.className = "mg-msg-body";
+          if (m.outputLang === "en") contentEl.setAttribute("dir", "ltr");
+          contentEl.innerHTML = displayMarkdown
+            ? renderSafeMarkdown(displayMarkdown)
+            : `<span class="mg-thinking"><span></span><span></span><span></span></span>`;
+          bubble.appendChild(contentEl);
+        }
+
+        if (parsedFc.card) {
+          const fcCard = parsedFc.card;
+          const enrichedCard = {
+            ...fcCard,
+            subject: fcCard.subject || (activeTab === "question" && currentCtx.question?.subject) || "",
+            topic: fcCard.topic || (activeTab === "question" && currentCtx.topic) || fcCard.focus || "",
+            sourceQuestionId:
+              fcCard.sourceQuestionId || (activeTab === "question" && currentCtx.question?.id) || "",
+            createdBy: "dr-cat",
+          };
+          const preview = document.createElement("div");
+          preview.className = `mg-fc-preview${parsedFc.isIncomplete ? " is-streaming" : ""}`;
+          const metaLabel = [enrichedCard.subject, enrichedCard.topic].filter(Boolean).join(" · ");
+          preview.innerHTML =
+            `<div class="mg-fc-head">` +
+              `<span class="mg-fc-badge">🃏 כרטיסייה מוצעת</span>` +
+              (metaLabel ? `<span class="mg-fc-meta">${escapeHtml(metaLabel)}</span>` : "") +
+            `</div>` +
+            `<div class="mg-fc-section"><div class="mg-fc-label">חזית</div><div class="mg-fc-text">${wrapEnglishBdi(escapeHtml(enrichedCard.front || "...")).replace(/\n/g, "<br>")}</div></div>` +
+            `<div class="mg-fc-section"><div class="mg-fc-label">גב</div><div class="mg-fc-text">${wrapEnglishBdi(escapeHtml(enrichedCard.back || (parsedFc.isIncomplete ? "כותב תשובה..." : ""))).replace(/\n/g, "<br>")}</div></div>` +
+            (enrichedCard.pearl
+              ? `<div class="mg-fc-pearl"><strong>💡 פנינה:</strong> ${wrapEnglishBdi(escapeHtml(enrichedCard.pearl))}</div>`
+              : "");
+
+          if (!m.streaming && !parsedFc.isIncomplete && enrichedCard.front && enrichedCard.back) {
+            const fcActions = document.createElement("div");
+            fcActions.className = "mg-fc-actions";
+
+            const saveFcBtn = document.createElement("button");
+            saveFcBtn.type = "button";
+            saveFcBtn.className = `mg-fc-btn is-primary${m.savedCardId ? " is-saved" : ""}`;
+            saveFcBtn.textContent = m.savedCardId ? "✓ נשמר ב״הכרטיסיות שלי״" : "💾 שמור לכרטיסיות שלי";
+            saveFcBtn.disabled = Boolean(m.savedCardId);
+
+            const openDeckBtn = document.createElement("button");
+            openDeckBtn.type = "button";
+            openDeckBtn.className = `mg-fc-btn${m.savedCardId ? "" : " hidden"}`;
+            openDeckBtn.textContent = "פתח בכרטיסיות ←";
+            openDeckBtn.onclick = () => {
+              if (typeof window !== "undefined" && typeof window.MikbatzOpenFlashcardsDeck === "function") {
+                window.MikbatzOpenFlashcardsDeck("personal");
+              }
+            };
+
+            saveFcBtn.onclick = () => {
+              if (typeof window !== "undefined" && typeof window.MikbatzSaveCustomFlashcard === "function") {
+                const saved = window.MikbatzSaveCustomFlashcard(enrichedCard);
+                if (saved?.id) {
+                  m.savedCardId = saved.id;
+                  saveHistory();
+                  saveFcBtn.disabled = true;
+                  saveFcBtn.classList.add("is-saved");
+                  saveFcBtn.textContent = "✓ נשמר ב״הכרטיסיות שלי״";
+                  openDeckBtn.classList.remove("hidden");
+                  setTransientMood("happy", 1800);
+                }
+              }
+            };
+
+            const editFcBtn = document.createElement("button");
+            editFcBtn.type = "button";
+            editFcBtn.className = "mg-fc-btn";
+            editFcBtn.textContent = "✏️ ערוך ושמור";
+            editFcBtn.onclick = () => {
+              if (typeof window !== "undefined" && typeof window.MikbatzOpenCustomFlashcardDialog === "function") {
+                window.MikbatzOpenCustomFlashcardDialog(enrichedCard, (saved) => {
+                  if (saved?.id) {
+                    m.savedCardId = saved.id;
+                    saveHistory();
+                    saveFcBtn.disabled = true;
+                    saveFcBtn.classList.add("is-saved");
+                    saveFcBtn.textContent = "✓ נשמר ב״הכרטיסיות שלי״";
+                    openDeckBtn.classList.remove("hidden");
+                    setTransientMood("happy", 1800);
+                  }
+                });
+              }
+            };
+
+            const refineFcBtn = document.createElement("button");
+            refineFcBtn.type = "button";
+            refineFcBtn.className = "mg-fc-btn";
+            refineFcBtn.textContent = "🎯 שנה מיקוד";
+            refineFcBtn.onclick = () => {
+              const input = el("medgemmaInput");
+              if (input) {
+                input.value = "שנה את הכרטיסייה כך שתתמקד ב";
+                input.focus();
+                try {
+                  const len = input.value.length;
+                  input.setSelectionRange(len, len);
+                } catch {}
+              }
+            };
+
+            fcActions.append(saveFcBtn, editFcBtn, refineFcBtn, openDeckBtn);
+            preview.appendChild(fcActions);
+          }
+
+          bubble.appendChild(preview);
+        }
 
         if (Array.isArray(m.citations) && m.citations.length > 0 && !m.streaming) {
           const citDetails = document.createElement("details");
@@ -4073,6 +4206,7 @@
     wrapEnglishBdi,
     stripAssistantPreamble,
     stripNotebookCitations,
+    parseFlashcardBlock,
     renderSafeMarkdown,
     buildQuestionContextPrompt,
     buildNotebookLmPrompt,

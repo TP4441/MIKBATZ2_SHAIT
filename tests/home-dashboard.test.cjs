@@ -118,20 +118,32 @@ test("a half block with no partner spans the row, so the grid has no holes", () 
   assert.deepEqual(home.wideBlocks(["hero", "entries", "cat"]), ["hero", "entries", "cat"]);
 });
 
-test("daily goal and achievements render in hero, week and Dr. Cat card", () => {
+test("daily goal, quest doors, overall readiness, and achievements render cleanly", () => {
   const html = renderHtml(model({
+    hasHistory: true,
+    next: { modeLabel: "תרגול", exam: "2025", num: 49, count: 1096, scope: "כל השאלות" },
+    subjects: [
+      { key: "כבד", total: 10, answered: 8, correct: 6 },
+      { key: "עיכול", total: 10, answered: 4, correct: 2 },
+    ],
     week: [
       { key: "2026-12-21", count: 25, label: "ב׳" },
       { key: "2026-12-22", count: 16, label: "היום" },
     ],
     streak: 2,
     dailyGoal: { goal: 20, todayAnswered: 16, remaining: 4, pct: 80, completed: false, weekCompletedDays: 1 },
+    flashcards: { dueCount: 7, personalCount: 3 },
     achievements: { unlockedCount: 3, totalCount: 12 },
   }));
-  assert.match(html, /עוד 4 שאלות להשלמת היעד היומי/);
-  assert.match(html, /היום: <bdi dir="ltr">16 \/ 20<\/bdi> שאלות/);
+  assert.match(html, /המרפאה של ד״ר חתול/);
+  assert.match(html, /יעד יומי: <bdi dir="ltr">16 \/ 20<\/bdi> שאלות/);
+  assert.match(html, /עוד 4 להשלמה/);
   assert.match(html, /data-home-action="daily-goal" data-goal="40"/);
-  assert.match(html, /יעד הושלם ב־1\/7 ימים/);
+  assert.match(html, /data-home-action="flashcard"/);
+  assert.match(html, /7 כרטיסיות ממתינות לחזרה היום/);
+  assert.match(html, /60% כללי/);
+  assert.match(html, /1\/7 ימי יעד/);
   assert.match(html, /data-home-action="achievements"/);
   assert.match(html, /3\/12/);
+  assert.match(html, /data-home-action="flashcard-personal"/);
 });

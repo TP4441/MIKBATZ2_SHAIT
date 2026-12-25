@@ -28,7 +28,7 @@ const VALID_USER_ROLES = new Set(["user", "supervisor"]);
 // Bump on every Worker deploy (YYYY.MM.DD.N).
 import catLedger from "../../cat-ledger.js";
 
-const WORKER_VERSION = "2026.12.22.5";
+const WORKER_VERSION = "2026.12.25.1";
 const WORKER_SCHEMA_VERSION = 14;
 const DELTA_MAX_CHANGES = 200; // above this a full payload is cheaper and safer
 const CHANGE_LOG_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -802,6 +802,9 @@ function mergeProgressPayloads(base, incoming) {
     activeSimUpdatedAt: 0,
     simHistory: [],
     simHistoryDeleted: {},
+    flashcardSrs: {},
+    customFlashcards: {},
+    customFlashcardsDeleted: {},
     resetAt,
   };
 
@@ -1089,6 +1092,97 @@ function mergeProgressPayloads(base, incoming) {
   merged.simHistory = Array.from(simById.values())
     .sort((a, b2) => b2.completedAt - a.completedAt)
     .slice(0, MAX_SIM_HISTORY_LEN);
+
+  // 10. Flashcard SRS entries (LWW by updatedAt, respecting resetAt)
+  const MAX_FC_SRS = 5000;
+  const VALID_FC_STATES = new Set(["new", "learning", "review", "relearning"]);
+  const srsIds = new Set([
+    ...Object.keys(b.flashcardSrs || {}),
+    ...Object.keys(i.flashcardSrs || {}),
+  ]);
+  const srsEntries = [];
+  for (const cardId of srsIds) {
+    if (typeof cardId !== "string" || !cardId || cardId.length > 100) continue;
+    const bE = b.flashcardSrs?.[cardId];
+    const iE = i.flashcardSrs?.[cardId];
+    const bTs = bE && typeof bE === "object" ? Math.max(0, Math.floor(Number(bE.updatedAt) || 0)) : 0;
+    const iTs = iE && typeof iE === "object" ? Math.max(0, Math.floor(Number(iE.updatedAt) || 0)) : 0;
+    const winTs = Math.max(bTs, iTs);
+    if (winTs <= resetAt) continue;
+    const win = iTs >= bTs ? iE : bE;
+    if (!win || typeof win !== "object" || Array.isArray(win)) continue;
+    srsEntries.push([
+      cardId,
+      {
+        state: VALID_FC_STATES.has(win.state) ? win.state : "new",
+        reps: Math.max(0, Math.min(1000, Math.floor(Number(win.reps) || 0))),
+        intervalDays: Math.max(0, Math.min(3650, Math.round((Number(win.intervalDays) || 0) * 100) / 100)),
+        ease: Math.max(1.3, Math.min(3.5, Math.round((Number(win.ease) || 2.5) * 100) / 100)),
+        dueAt: Math.max(0, Math.floor(Number(win.dueAt) || 0)),
+        lapses: Math.max(0, Math.min(1000, Math.floor(Number(win.lapses) || 0))),
+        lastGrade: Math.max(0, Math.min(4, Math.floor(Number(win.lastGrade) || 0))),
+        updatedAt: winTs,
+      },
+    ]);
+  }
+  srsEntries.sort((a, c) => c[1].updatedAt - a[1].updatedAt);
+  for (const [cardId, val] of srsEntries.slice(0, MAX_FC_SRS)) {
+    merged.flashcardSrs[cardId] = val;
+  }
+
+  // 11. Custom flashcards + deletion tombstones (LWW by updatedAt, respecting resetAt)
+  const MAX_CUSTOM_FC = 500;
+  const cleanCustomFc = (raw, fallbackId) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim().slice(0, 100) : fallbackId;
+    const front = typeof raw.front === "string" ? raw.front.replace(/\r\n/g, "\n").trim().slice(0, 2000) : "";
+    const back = typeof raw.back === "string" ? raw.back.replace(/\r\n/g, "\n").trim().slice(0, 2000) : "";
+    if (!id || !front || !back) return null;
+    const createdAt = Math.max(0, Math.floor(Number(raw.createdAt) || 0));
+    const updatedAt = Math.max(createdAt, Math.floor(Number(raw.updatedAt) || createdAt));
+    if (updatedAt <= 0) return null;
+    return {
+      id,
+      front,
+      back,
+      pearl: typeof raw.pearl === "string" ? raw.pearl.trim().slice(0, 500) : "",
+      subject: typeof raw.subject === "string" ? raw.subject.trim().slice(0, 80) : "",
+      topic: typeof raw.topic === "string" ? raw.topic.trim().slice(0, 160) : "",
+      sourceQuestionId: typeof raw.sourceQuestionId === "string" ? raw.sourceQuestionId.trim().slice(0, 100) : "",
+      createdBy: raw.createdBy === "dr-cat" ? "dr-cat" : "manual",
+      createdAt,
+      updatedAt,
+    };
+  };
+  const customFcIds = new Set([
+    ...Object.keys(b.customFlashcards || {}),
+    ...Object.keys(i.customFlashcards || {}),
+    ...Object.keys(b.customFlashcardsDeleted || {}),
+    ...Object.keys(i.customFlashcardsDeleted || {}),
+  ]);
+  const keptCustomFc = [];
+  for (const cid of customFcIds) {
+    if (typeof cid !== "string" || !cid || cid.length > 100) continue;
+    const delTs = Math.max(
+      Number(b.customFlashcardsDeleted?.[cid]) || 0,
+      Number(i.customFlashcardsDeleted?.[cid]) || 0
+    );
+    const bC = cleanCustomFc(b.customFlashcards?.[cid], cid);
+    const iC = cleanCustomFc(i.customFlashcards?.[cid], cid);
+    const bTs = bC?.updatedAt || 0;
+    const iTs = iC?.updatedAt || 0;
+    const best = iTs >= bTs ? iC : bC;
+    const bestTs = best ? best.updatedAt : 0;
+    if (best && bestTs > Math.max(resetAt, delTs)) {
+      keptCustomFc.push([cid, best]);
+    } else if (delTs > resetAt) {
+      merged.customFlashcardsDeleted[cid] = Math.floor(delTs);
+    }
+  }
+  keptCustomFc.sort((a, c) => c[1].updatedAt - a[1].updatedAt);
+  for (const [cid, card] of keptCustomFc.slice(0, MAX_CUSTOM_FC)) {
+    merged.customFlashcards[cid] = card;
+  }
 
   return merged;
 }

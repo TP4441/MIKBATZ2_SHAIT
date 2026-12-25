@@ -589,13 +589,22 @@
   function updateBalanceUI(delta = 0) {
     const balanceEl = document.getElementById("catPointsBalance");
     if (balanceEl) balanceEl.textContent = String(state.points);
+    const topBalanceEl = document.getElementById("topbarCatPoints");
+    if (topBalanceEl) topBalanceEl.textContent = String(state.points);
     const btn = document.getElementById("btnCatShop");
+    const topBtn = document.getElementById("btnTopbarCatCoins");
     const level = levelForLifetime(state.lifetime).level;
     const levelEl = document.getElementById("catLevelBadge");
     if (levelEl) levelEl.textContent = String(level);
+    const labelText = `חנות דוקטור חתול — רמה ${level}, ${state.points} נקודות`;
+    const titleText = `חנות דוקטור חתול · רמה ${level} · ${state.points} נקודות`;
     if (btn) {
-      btn.setAttribute("aria-label", `חנות דוקטור חתול — רמה ${level}, ${state.points} נקודות`);
-      btn.title = `חנות דוקטור חתול · רמה ${level} · ${state.points} נקודות`;
+      btn.setAttribute("aria-label", labelText);
+      btn.title = titleText;
+    }
+    if (topBtn) {
+      topBtn.setAttribute("aria-label", labelText);
+      topBtn.title = titleText;
     }
     if (delta > 0 && btn) {
       const bubble = document.createElement("span");

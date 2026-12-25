@@ -315,6 +315,43 @@ console.log("✓ Offline QR SVG unit checks OK");
   const histReset = mergeProgressPayloads(histNoResurrect, { resetAt: 3000 });
   assert.equal(histReset.simHistory.length, 0, "resetAt=3000 must wipe older simHistory");
   assert.deepEqual(histReset.simHistoryDeleted, {}, "resetAt=3000 must wipe older simHistoryDeleted");
+
+  // 7. Flashcard SRS & Custom Flashcards LWW merge + tombstones + resetAt
+  const fcBase = {
+    flashcardSrs: {
+      q1: { state: "review", reps: 1, intervalDays: 1, ease: 2.5, dueAt: 5000, lapses: 0, lastGrade: 3, updatedAt: 100 },
+      q2: { state: "learning", reps: 0, intervalDays: 0, ease: 2.3, dueAt: 2000, lapses: 1, lastGrade: 1, updatedAt: 50 },
+    },
+    customFlashcards: {
+      cfc_1: { id: "cfc_1", front: "old front", back: "old back", pearl: "", subject: "המטולוגיה", topic: "", sourceQuestionId: "q1", createdBy: "dr-cat", createdAt: 100, updatedAt: 100 },
+      cfc_2: { id: "cfc_2", front: "keep?", back: "del", createdAt: 120, updatedAt: 120 },
+    },
+  };
+  const fcInc = {
+    flashcardSrs: {
+      q1: { state: "review", reps: 2, intervalDays: 6, ease: 2.5, dueAt: 9000, lapses: 0, lastGrade: 3, updatedAt: 200 },
+      q3: { state: "review", reps: 1, intervalDays: 4, ease: 9.9, dueAt: 7000, lapses: 0, lastGrade: 4, updatedAt: 300 },
+    },
+    customFlashcards: {
+      cfc_1: { id: "cfc_1", front: "new front", back: "new back", pearl: "LDH↑", subject: "המטולוגיה", topic: "המוליזה", sourceQuestionId: "q1", createdBy: "dr-cat", createdAt: 100, updatedAt: 250 },
+    },
+    customFlashcardsDeleted: { cfc_2: 300 },
+  };
+  const fcMerged = mergeProgressPayloads(fcBase, fcInc);
+  assert.equal(fcMerged.flashcardSrs.q1.reps, 2);
+  assert.equal(fcMerged.flashcardSrs.q3.ease, 3.5, "ease must be clamped to 3.5");
+  assert.equal(fcMerged.customFlashcards.cfc_1.front, "new front");
+  assert.equal(fcMerged.customFlashcards.cfc_1.pearl, "LDH↑");
+  assert.equal(fcMerged.customFlashcards.cfc_2, undefined, "deleted custom card must stay deleted");
+  assert.equal(fcMerged.customFlashcardsDeleted.cfc_2, 300);
+
+  const fcNoResurrect = mergeProgressPayloads(fcMerged, { customFlashcards: { cfc_2: fcBase.customFlashcards.cfc_2 } });
+  assert.equal(fcNoResurrect.customFlashcards.cfc_2, undefined, "stale peer must not resurrect deleted custom card");
+
+  const fcReset = mergeProgressPayloads(fcNoResurrect, { resetAt: 1000 });
+  assert.deepEqual(fcReset.flashcardSrs, {});
+  assert.deepEqual(fcReset.customFlashcards, {});
+  assert.deepEqual(fcReset.customFlashcardsDeleted, {});
 }
 console.log("✓ mergeProgressPayloads unit checks OK");
 

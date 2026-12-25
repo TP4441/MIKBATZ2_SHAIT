@@ -701,3 +701,47 @@ test("free ZIP distribution, extension URL detection, and semver update check", 
   assert.equal(mod.isExtensionOutdated("", "1.0.0"), false);
   assert.equal(mod.isExtensionOutdated("dev", "1.0.0"), false);
 });
+
+test("detectTaskSkill routes flashcard creation and refinement requests to TASK_SKILLS.flashcard", () => {
+  const s1 = skills.detectTaskSkill({
+    isGeneral: false,
+    isRevealed: true,
+    hintMode: false,
+    userText: "צור כרטיסייה מהשאלה הזו",
+  });
+  assert.equal(s1.id, "flashcard");
+
+  const s2 = skills.detectTaskSkill({
+    isGeneral: false,
+    isRevealed: true,
+    hintMode: false,
+    isFollowUp: true,
+    userText: "הטעות שלי הייתה בזיהוי ולא בטיפול — שנה לכרטיסייה על אבחון",
+  });
+  assert.equal(s2.id, "flashcard");
+
+  const s3 = skills.detectTaskSkill({
+    isGeneral: true,
+    userText: "צור כרטיסיית לימוד על SBP",
+  });
+  assert.equal(s3.id, "flashcard");
+
+  const s4 = skills.detectTaskSkill({
+    isGeneral: false,
+    isRevealed: false,
+    hintMode: true,
+    userText: "צור כרטיסייה על העיקרון כאן",
+  });
+  assert.equal(s4.id, "flashcard");
+  assert.match(s4.prompt, /SPOILER GUARD/);
+});
+
+test("parseFlashcardBlock helper extracts Dr. Cat flashcard blocks cleanly", () => {
+  const chat = require("../medgemma-chat.js");
+  const sample = "הסבר קצר\n:::flashcard\nfocus: אנמיה המוליטית\nfront: מהו שילוש ההמוליזה?\nback: LDH גבוה, בילירובין בלתי ישיר גבוה, הפטוגלובין נמוך.\npearl: LDH↑ + IB↑ + Hapto↓\n:::";
+  const parsed = chat.parseFlashcardBlock(sample);
+  assert.equal(parsed.isIncomplete, false);
+  assert.equal(parsed.card.front, "מהו שילוש ההמוליזה?");
+  assert.equal(parsed.card.pearl, "LDH↑ + IB↑ + Hapto↓");
+  assert.equal(parsed.cleanText, "הסבר קצר");
+});

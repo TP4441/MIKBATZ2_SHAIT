@@ -24,7 +24,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
   <!-- Pixel font (with Hebrew) for the Dr. Cat RPG World UI. -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handjet:wght@500;700&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=213338c3f8" />
+  <link rel="stylesheet" href="styles.css?v=d3aa379a75" />
 </head>
 <body>
   <header class="topbar">
@@ -78,8 +78,10 @@
           <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="6" width="18" height="13" rx="2" />
             <path d="M7 3h10" />
+            <path d="M7 11h6" />
           </svg>
           <span>כרטיסיות</span>
+          <span class="badge-pill hidden" id="flashcardDueBadge">0</span>
         </button>
             <button type="button" class="nav-item" id="modeTab-analytics" data-mode="analytics">
           <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -179,6 +181,10 @@
         </nav>
 
         <div class="topbar-utils">
+          <button type="button" class="topbar-coin-pill tabular-text" id="btnTopbarCatCoins" aria-haspopup="dialog" title="חנות דוקטור חתול" aria-label="חנות דוקטור חתול">
+            <svg viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><path fill="#7a4a10" d="M3 0h4v1h2v2h1v4h-1v2h-2v1h-4v-1h-2v-2h-1v-4h1v-2h2z" /><path fill="#ffcf4a" d="M3 1h4v1h1v1h1v4h-1v1h-1v1h-4v-1h-1v-1h-1v-4h1v-1h1z" /><path fill="#fff3b8" d="M3 2h2v1h-2v2h-1v-2h1z" /><path fill="#c47f1c" d="M5 3h1v4h-1z" /></svg>
+            <span id="topbarCatPoints">0</span>
+          </button>
           <button type="button" class="sync-pill offline" id="btnSyncModal" title="סנכרון אוטומטי והעברה בין מכשירים" aria-label="סנכרון בין מכשירים">
             <span class="dot" aria-hidden="true"></span>
             <span class="sync-mobile-ico" aria-hidden="true">☁️</span>
@@ -370,7 +376,7 @@
         <div class="home-block" data-block="week"><div class="home-block-body" id="homeWeek"></div></div>
         <div class="home-block" data-block="cat"><div class="home-block-body">
           <section class="card home-card cat-hud">
-            <h2>דוקטור חתול</h2>
+            <h2>אזור החתולים ומרכז הכרטיסיות</h2>
             <p class="cat-hud-level tabular-text">רמה <span id="catLevelBadge">1</span></p>
             <p class="cat-hud-points tabular-text">
               <svg viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><path fill="#7a4a10" d="M3 0h4v1h2v2h1v4h-1v2h-2v1h-4v-1h-2v-2h-1v-4h1v-2h2z" /><path fill="#ffcf4a" d="M3 1h4v1h1v1h1v4h-1v1h-1v1h-4v-1h-1v-1h-1v-4h1v-1h1z" /><path fill="#fff3b8" d="M3 2h2v1h-2v2h-1v-2h1z" /><path fill="#c47f1c" d="M5 3h1v4h-1z" /></svg>
@@ -526,6 +532,7 @@
           </div>
           <div class="chips-wrap" id="statusChips">
             <button type="button" class="chip" data-status="unsolved"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>לא נפתרו</span></button>
+            <button type="button" class="chip" data-status="answered"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg><span>עניתי כבר</span></button>
             <button type="button" class="chip" data-status="wrong"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg><span>טעיתי בהן</span></button>
             <button type="button" class="chip" data-status="starred"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2.5 15.09 8.76 22 9.77 17 14.64 18.18 21.5 12 18.26 5.82 21.5 7 14.64 2 9.77 8.91 8.76 12 2.5"/></svg><span>מועדפים</span></button>
             <button type="button" class="chip" data-status="unsure"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>התלבטתי</span></button>
@@ -738,6 +745,10 @@
               <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
               <span>הבאה שהכי שווה</span>
             </button>
+            <button type="button" class="btn-ghost btn-sm" id="btnCreateCardFromQ" title="צור כרטיסייה אישית מהשאלה הזו">
+              <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M7 3h10"/><path d="M12 10v5"/><path d="M9.5 12.5h5"/></svg>
+              <span>צור כרטיסייה</span>
+            </button>
             <button type="button" class="btn-ghost btn-sm" id="btnSessionSummary" title="סיכום הסשן הנוכחי">
               <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
               <span>סיכום סשן</span>
@@ -753,6 +764,154 @@
       </article>
 
       <div class="continuous-questions-list practice-continuous-list hidden" id="practiceContinuousList"></div>
+    </section>
+
+    <!-- Dedicated Flashcards (SRS Active Recall) View -->
+    <section id="flashcardView" class="flashcard-view hidden" role="region" tabindex="0" aria-labelledby="modeTab-flashcard">
+      <div class="card fc-hud" id="fcHud">
+        <div class="fc-hud-top">
+          <div class="fc-title-wrap">
+            <h2 class="fc-title">🃏 כרטיסיות וחזרה מרווחת</h2>
+            <p class="fc-sub muted">שליפה אקטיבית אמיתית (SM-2) · המסיחים מוסתרים כברירת מחדל · עובד גם עם סינון נושאים ומקצועות מעל</p>
+          </div>
+          <div class="fc-hud-kpis" aria-label="סטטיסטיקת כרטיסיות">
+            <div class="fc-kpi is-due"><span class="fc-kpi-num tabular-text" id="fcStatDue">0</span><span class="fc-kpi-lbl">לחזרה היום</span></div>
+            <div class="fc-kpi is-learn"><span class="fc-kpi-num tabular-text" id="fcStatLearning">0</span><span class="fc-kpi-lbl">בלמידה</span></div>
+            <div class="fc-kpi is-master"><span class="fc-kpi-num tabular-text" id="fcStatMastered">0</span><span class="fc-kpi-lbl">שלטת בהן</span></div>
+          </div>
+        </div>
+
+        <div class="fc-decks" id="fcDeckBar" role="tablist" aria-label="חפיסות כרטיסיות">
+          <button type="button" class="chip fc-deck-btn active" data-fc-deck="daily" role="tab" aria-selected="true">חזרה יומית <span class="fc-deck-cnt tabular-text" id="fcCntDaily">0</span></button>
+          <button type="button" class="chip fc-deck-btn" data-fc-deck="answered" role="tab" aria-selected="false">שאלות שעניתי כבר <span class="fc-deck-cnt tabular-text" id="fcCntAnswered">0</span></button>
+          <button type="button" class="chip fc-deck-btn" data-fc-deck="weak" role="tab" aria-selected="false">טעויות ומועדפים <span class="fc-deck-cnt tabular-text" id="fcCntWeak">0</span></button>
+          <button type="button" class="chip fc-deck-btn" data-fc-deck="personal" role="tab" aria-selected="false">הכרטיסיות שלי <span class="fc-deck-cnt tabular-text" id="fcCntPersonal">0</span></button>
+          <button type="button" class="chip fc-deck-btn" data-fc-deck="new" role="tab" aria-selected="false">חדשות <span class="fc-deck-cnt tabular-text" id="fcCntNew">0</span></button>
+          <button type="button" class="chip fc-deck-btn" data-fc-deck="cram" role="tab" aria-selected="false">קראם לפני מבחן</button>
+        </div>
+
+        <div class="fc-controls-row">
+          <div class="fc-mode-toggles">
+            <div class="fc-seg" role="group" aria-label="שיטת תרגול">
+              <button type="button" class="fc-seg-btn active" data-fc-style="recall" aria-pressed="true">שליפה חופשית</button>
+              <button type="button" class="fc-seg-btn" data-fc-style="tf" aria-pressed="false">אמת או שקר</button>
+            </div>
+            <div class="fc-seg" role="group" aria-label="מצב דירוג">
+              <button type="button" class="fc-seg-btn active" data-fc-rating="4" aria-pressed="true">4 דרגות (1–4)</button>
+              <button type="button" class="fc-seg-btn" data-fc-rating="2" aria-pressed="false">מהיר (1 ידעתי · 2 לא)</button>
+            </div>
+          </div>
+          <div class="fc-hud-actions">
+            <button type="button" class="btn-secondary btn-sm" id="btnFcShuffle">🔀 ערבב תור</button>
+            <button type="button" class="btn-primary btn-sm" id="btnFcNewCustom">+ כרטיסייה חדשה</button>
+          </div>
+        </div>
+
+        <div class="fc-progress-row">
+          <span class="tabular-text fc-pos-text" id="fcPosText" dir="ltr">0 / 0</span>
+          <div class="q-progress-track fc-progress-track" role="progressbar" aria-label="התקדמות בחפיסה" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="fcProgressTrack">
+            <div class="q-progress-fill" id="fcProgressFill"></div>
+          </div>
+          <span class="fc-kb-mini muted hide-mobile">מקשים: <kbd>Space</kbd> היפוך · <kbd>H</kbd> רמז · <kbd id="fcKbRateHint">1–4</kbd> דירוג</span>
+        </div>
+      </div>
+
+      <div class="empty-state card hidden" id="fcEmptyState">
+        <div class="empty-icon" aria-hidden="true">🃏</div>
+        <h2 id="fcEmptyTitle">סיימת את החפיסה להיום!</h2>
+        <p class="muted" id="fcEmptyDesc">אין כרגע כרטיסיות ממתינות בחפיסה שבחרת. אפשר לעבור לחפיסה אחרת או ליצור כרטיסייה אישית.</p>
+        <div class="fc-empty-actions">
+          <button type="button" class="btn-primary" id="btnFcEmptyAnswered">שאלות שעניתי כבר</button>
+          <button type="button" class="btn-secondary" id="btnFcEmptyCram">קראם לכל הסינון</button>
+          <button type="button" class="btn-secondary" id="btnFcEmptyNew">+ כרטיסייה חדשה</button>
+        </div>
+      </div>
+
+      <div class="fc-stage" id="fcStage">
+        <article class="fc-card card" id="fcCard">
+          <div class="fc-card-head">
+            <div class="fc-card-badges" id="fcCardBadges"></div>
+            <div class="fc-card-tools" id="fcCardTools">
+              <button type="button" class="flag-btn" id="btnFcStar" title="מועדפים (S)" aria-label="סמן כמועדף">
+                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2.5 15.09 8.76 22 9.77 17 14.64 18.18 21.5 12 18.26 5.82 21.5 7 14.64 2 9.77 8.91 8.76 12 2.5"/></svg>
+              </button>
+              <button type="button" class="flag-btn hidden" id="btnFcEditCustom" title="ערוך כרטיסייה אישית" aria-label="ערוך כרטיסייה אישית">✏️</button>
+              <button type="button" class="flag-btn hidden" id="btnFcDeleteCustom" title="מחק כרטיסייה אישית" aria-label="מחק כרטיסייה אישית">🗑️</button>
+            </div>
+          </div>
+
+          <div class="fc-face-inner" id="fcFaceInner">
+            <div class="fc-front" id="fcFront">
+              <div class="fc-stem" id="fcStem"></div>
+              <div class="fc-images" id="fcImages"></div>
+
+              <!-- True/False statement prompt -->
+              <div class="fc-tf-box hidden" id="fcTfBox">
+                <div class="fc-tf-label" id="fcTfLabel">האם ההיגד הבא נכון ביחס לשאלה?</div>
+                <div class="fc-tf-statement" id="fcTfStatement"></div>
+                <div class="fc-tf-actions">
+                  <button type="button" class="btn-success fc-tf-btn" id="btnFcTfTrue"><kbd>1</kbd> אמת</button>
+                  <button type="button" class="btn-danger fc-tf-btn" id="btnFcTfFalse"><kbd>2</kbd> שקר</button>
+                </div>
+              </div>
+
+              <!-- Progressive Hint Ladder -->
+              <div class="fc-hint-area" id="fcHintArea">
+                <div class="fc-hint-bar">
+                  <button type="button" class="btn-secondary btn-sm" id="btnFcNextHint">💡 רמז הבא (<kbd>H</kbd>)</button>
+                  <span class="fc-hint-step muted" id="fcHintStepLabel"></span>
+                </div>
+                <div class="fc-hint-content hidden" id="fcHintContent"></div>
+              </div>
+
+              <!-- Optional Active-Recall Scratchpad -->
+              <div class="fc-scratch-wrap" id="fcScratchWrap">
+                <label class="sr-only" for="fcScratchInput">שליפה אקטיבית — נסה להיזכר לפני ההיפוך</label>
+                <textarea id="fcScratchInput" dir="auto" rows="2" placeholder="שלוף את התשובה בראש (או כתוב כאן מילות מפתח לפני ההיפוך)..."></textarea>
+              </div>
+
+              <div class="fc-flip-cta">
+                <button type="button" class="btn-primary btn-lg fc-flip-btn" id="btnFcFlip">🔄 הפוך כרטיסייה <kbd>Space</kbd></button>
+              </div>
+            </div>
+
+            <div class="fc-back hidden" id="fcBack">
+              <div class="fc-tf-result hidden" id="fcTfResult"></div>
+              <div class="fc-answer-box" id="fcAnswerBox"></div>
+              <div class="fc-pearl-box" id="fcPearlBox">
+                <div class="fc-pearl-head">
+                  <span>💡 פנינת זיכרון</span>
+                  <button type="button" class="link-btn" id="btnFcEditPearl">ערוך</button>
+                </div>
+                <div class="fc-pearl-text" id="fcPearlText"></div>
+              </div>
+
+              <details class="fc-distractors hidden" id="fcDistractorsDetails">
+                <summary>השוואת כל המסיחים</summary>
+                <div class="fc-distractors-list" id="fcDistractorsList"></div>
+              </details>
+
+              <details class="fc-notes-details hidden" id="fcNotesDetails">
+                <summary id="fcNotesSummary">💬 הערות קהילה</summary>
+                <div class="fc-notes-body" id="fcNotesBody"></div>
+              </details>
+
+              <div class="fc-back-links">
+                <button type="button" class="btn-ghost btn-sm hidden" id="btnFcOpenSourceQ">פתח שאלה מקורית בתרגול ←</button>
+                <button type="button" class="btn-ghost btn-sm" id="btnFcAskDrCat">🐱 צור גרסה ממוקדת בד״ר חתול</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="fc-rate-bar hidden" id="fcRateBar"></div>
+        </article>
+
+        <div class="fc-nav-row">
+          <button type="button" class="btn-secondary btn-sm" id="btnFcPrev">→ הקודמת</button>
+          <span class="fc-requeue-note muted" id="fcRequeueNote"></span>
+          <button type="button" class="btn-secondary btn-sm" id="btnFcNext">דלג לבאה ←</button>
+        </div>
+      </div>
     </section>
 
     <!-- Exam Simulation View -->
@@ -1325,6 +1484,43 @@
     <div class="recall-variants" id="recallVariants"></div>
   </dialog>
 
+  <dialog id="customFlashcardDialog" class="app-dialog fc-custom-dialog" aria-labelledby="customFcDialogTitle">
+    <form id="customFlashcardForm" method="dialog">
+      <div class="modal-header">
+        <h2 id="customFcDialogTitle">🃏 כרטיסייה אישית חדשה</h2>
+        <button type="button" class="icon-btn icon-only" id="btnCloseCustomFcDialog" aria-label="סגור חלון">
+          <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="fc-dialog-grid">
+        <label class="admin-field">
+          <span>מקצוע</span>
+          <select id="cfcSubjectInput" class="form-select"></select>
+        </label>
+        <label class="admin-field">
+          <span>תת-נושא (אופציונלי)</span>
+          <input type="text" id="cfcTopicInput" maxlength="120" placeholder="למשל: אנמיה המוליטית" />
+        </label>
+      </div>
+      <label class="admin-field">
+        <span>חזית הכרטיסייה (שאלת שליפה) *</span>
+        <textarea id="cfcFrontInput" dir="auto" rows="3" maxlength="2000" required placeholder="מה השאלה שתרצה לשלוף מהזיכרון?"></textarea>
+      </label>
+      <label class="admin-field">
+        <span>גב הכרטיסייה (תשובה מדויקת) *</span>
+        <textarea id="cfcBackInput" dir="auto" rows="4" maxlength="2000" required placeholder="התשובה הממוקדת והמדויקת..."></textarea>
+      </label>
+      <label class="admin-field">
+        <span>💡 פנינת זיכרון / מנימוניק (אופציונלי)</span>
+        <input type="text" id="cfcPearlInput" dir="auto" maxlength="500" placeholder="שורה קצרה שתישאר בראש למבחן..." />
+      </label>
+      <div class="fc-dialog-actions">
+        <button type="submit" class="btn-primary" id="btnSaveCustomFc">💾 שמור לכרטיסיות שלי</button>
+        <button type="button" class="btn-secondary" id="btnCancelCustomFc">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+
   <div class="modal-overlay hidden" id="lightboxModal" role="dialog" aria-modal="true" aria-labelledby="lightboxCaption">
     <div class="lightbox-toolbar">
       <span id="lightboxCaption">תמונה קלינית</span>
@@ -1660,6 +1856,14 @@
         <li><kbd>T</kbd> <span>החלפת סגנון עיצוב (דוקטור חתול / סגול נקי)</span></li>
         <li><kbd>Shift</kbd> + <kbd>T</kbd> <span>החלפת מצב בהיר / כהה</span></li>
         <li><kbd>Esc</kbd> <span>סגירת זום תמונה / חלון</span></li>
+      </ul>
+      <h3 class="shortcuts-subhead">🃏 קיצורי מקלדת בכרטיסיות</h3>
+      <ul class="shortcuts-list">
+        <li><kbd>Space</kbd> / <kbd>Enter</kbd> <span>היפוך כרטיסייה לחשיפת תשובה</span></li>
+        <li><kbd>H</kbd> <span>רמז הבא (תת-נושא → 50/50 → אפשרויות)</span></li>
+        <li><kbd>1</kbd>–<kbd>4</kbd> <span>דירוג SM-2: שוב · קשה · טוב · קל</span></li>
+        <li><kbd>1</kbd> / <kbd>2</kbd> <span>במצב מהיר: ידעתי ✅ / לא ידעתי ❌ (ובאמת-שקר: אמת / שקר)</span></li>
+        <li><kbd>S</kbd> / <kbd>N</kbd> <span>מועדפים / הערות קהילה (בגב הכרטיסייה)</span></li>
       </ul>
     </div>
   </div>
@@ -2779,7 +2983,7 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script defer src="asset-versions.js?v=1730d69b9d"></script>
+  <script defer src="asset-versions.js?v=c8f0c5d350"></script>
   <script defer src="questions_data.js?v=32f5d9e383"></script>
   <script defer src="dialog-controls.js?v=1b154745be"></script>
   <script defer src="recall-groups.js?v=a8e1b516be"></script>
@@ -2790,7 +2994,8 @@
   <script defer src="lazy-loader.js?v=1fa096c90e"></script>
   <script defer src="shared-constants.js?v=7435170808"></script>
   <script defer src="cat-progression.js?v=0873f1f1e6"></script>
-  <script defer src="home-dashboard.js?v=25b6629833"></script>
-  <script defer src="app.js?v=6536daca31"></script>
+  <script defer src="flashcards-engine.js?v=af16ec14bc"></script>
+  <script defer src="home-dashboard.js?v=a0487dc397"></script>
+  <script defer src="app.js?v=9e62b3e3d7"></script>
 </body>
 </html>
