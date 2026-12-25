@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>מה חדש – לוח הפופאפ</title>
+  <link rel="icon" href="../favicon.ico" sizes="any" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handjet:wght@500;600;700&family=Heebo:wght@400;500;600;700;800&display=swap" />
+  <!-- Source of the popup images only (tools/render-whats-new.py). The public page is whats-new.html -->
+  <style>
+    * { box-sizing: border-box; margin: 0; }
+    body {
+      background: #f7f4fc;
+      color: #221c2b;
+      font-family: "Heebo", "Segoe UI", Arial, sans-serif;
+    }
+    .board {
+      width: 100%;
+      max-width: 1392px;
+      margin: 0 auto;
+      padding: 18px;
+      display: grid;
+      gap: 14px;
+      grid-template-columns: repeat(20, minmax(0, 1fr));
+      grid-template-rows: 168px 322px 360px 316px 330px 236px;
+    }
+    .tile {
+      position: relative;
+      overflow: hidden;
+      border-radius: 24px;
+      background: #fff;
+      border: 1px solid #dfd6ee;
+      padding: 20px 20px 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      box-shadow: 0 3px 14px rgba(52, 32, 92, .05);
+    }
+    .tile.is-rpg {
+      background: linear-gradient(180deg, #fffdf8 0%, #f5effb 100%);
+      border-color: #e4be63;
+    }
+    .tile.is-soft {
+      background: #f1ecf9;
+      border-color: #ddd2ef;
+    }
+    h1 {
+      font-size: 48px;
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -.02em;
+    }
+    h2 {
+      font-size: 23px;
+      font-weight: 800;
+      line-height: 1.2;
+      letter-spacing: -.01em;
+      color: #241936;
+      text-wrap: balance;
+    }
+    p {
+      font-size: 15.5px;
+      line-height: 1.4;
+      color: #4b4356;
+      margin-top: 6px;
+      max-width: 40ch;
+      text-wrap: balance;
+    }
+    kbd {
+      display: inline-block;
+      font: inherit;
+      font-size: .9em;
+      font-weight: 700;
+      direction: ltr;
+      unicode-bidi: isolate;
+      background: #fff;
+      border: 1px solid #cabbe2;
+      border-bottom-width: 2px;
+      border-radius: 6px;
+      padding: 0 5px;
+      color: #49287d;
+    }
+    .shot {
+      display: block;
+      border-radius: 12px;
+      box-shadow: 0 8px 26px rgba(48, 28, 84, .18);
+      border: 1px solid rgba(72, 46, 122, .14);
+    }
+    .art {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      margin-top: 14px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+      padding: 3px 12px;
+      border-radius: 999px;
+      font-family: "Handjet", "Heebo", sans-serif;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: .02em;
+      background: rgba(240, 182, 63, .22);
+      color: #ffe299;
+      border: 1px solid rgba(240, 182, 63, .55);
+    }
+
+    /* Row 1-2: Hero */
+    .title {
+      grid-column: span 8;
+      background: linear-gradient(135deg, #5d30a0 0%, #3e206e 100%);
+      border: 2px solid #d99b26;
+      color: #fff;
+      justify-content: center;
+      padding: 12px 20px;
+      box-shadow: 0 8px 24px rgba(55, 28, 102, .22);
+    }
+    .title p {
+      color: #ece1fb;
+      font-size: 17.5px;
+      max-width: 34ch;
+      margin-top: 6px;
+    }
+
+    .home {
+      grid-column: span 12;
+      grid-row: span 2;
+      padding-top: 24px;
+    }
+    .home h2 { font-size: 34px; }
+    .home p { font-size: 18px; max-width: 58ch; }
+    .home .art { position: relative; margin-top: 18px; }
+    .home .desk {
+      position: absolute;
+      top: 0;
+      right: 12px;
+      width: 79%;
+      border-radius: 14px;
+    }
+    .home .phone {
+      position: absolute;
+      top: 30px;
+      left: 14px;
+      width: 178px;
+      border: 6px solid #221c2b;
+      border-radius: 26px;
+      box-shadow: 0 12px 30px rgba(34, 28, 43, .28);
+    }
+
+    .themes {
+      grid-column: span 8;
+      padding-top: 18px;
+    }
+    .themes .art {
+      position: relative;
+      margin-top: 12px;
+      align-items: center;
+    }
+    .themes .dark-shot {
+      width: 68%;
+      align-self: flex-start;
+      margin-inline-start: auto;
+      margin-top: 14px;
+      margin-left: 4px;
+      border-color: rgba(240, 182, 63, .55);
+    }
+    .themes .pop-shot {
+      position: absolute;
+      right: 10px;
+      top: 0;
+      width: 38%;
+      border-radius: 12px;
+      box-shadow: 0 12px 28px rgba(24, 14, 46, .28);
+    }
+
+    /* Row 3: Flashcards + Shop Expansion */
+    .flashcards {
+      grid-column: span 10;
+      padding-top: 20px;
+    }
+    .flashcards h2 { font-size: 27px; }
+    .flashcards p { max-width: 56ch; }
+    .flashcards .shot {
+      width: 96%;
+      border-radius: 12px 12px 0 0;
+    }
+
+    .approve {
+      grid-column: span 10;
+      padding-top: 20px;
+    }
+    .approve h2 { font-size: 27px; }
+    .approve p { max-width: 54ch; }
+    .approve .shot {
+      width: 58%;
+      border-radius: 12px 12px 0 0;
+    }
+
+    /* Row 4: Shop + celebration */
+    .shop { grid-column: span 12; padding-top: 20px; }
+    .shop h2, .celebrate h2 { font-size: 25px; }
+    .shop p { max-width: 60ch; }
+    .celebrate { grid-column: span 8; padding-top: 20px; }
+    .celebrate .art { align-items: center; gap: 16px; margin-top: 6px; padding-bottom: 16px; }
+    .celebrate .art img { width: 30%; max-height: 170px; object-fit: contain; }
+    .cast {
+      width: 100%;
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+      padding-bottom: 16px;
+      align-items: end;
+    }
+    .cast-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .cast-card img {
+      width: 86%;
+      aspect-ratio: 1 / 1;
+      border-radius: 14px;
+      display: block;
+      box-shadow: 0 6px 16px rgba(48, 28, 84, .16);
+      border: 2px solid #dfd4f0;
+      image-rendering: pixelated;
+    }
+    .cast-card span {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #3f2b63;
+      background: #efe8fb;
+      border: 1px solid #d5c4ee;
+      border-radius: 999px;
+      padding: 2px 10px;
+      white-space: nowrap;
+    }
+
+    /* Row 5: Study modes */
+    .practice, .exam { grid-column: span 7; }
+    .stats { grid-column: span 6; }
+    .practice .shot, .exam .shot, .stats .shot {
+      width: 98%;
+      border-radius: 12px 12px 0 0;
+    }
+
+    /* Row 6: Practical tools & polish */
+    .w { grid-column: span 4; padding: 18px 14px 0; }
+    .w h2 { font-size: 20px; }
+    .w p { font-size: 14.5px; }
+    .w .art {
+      align-items: center;
+      margin-top: 10px;
+      padding-bottom: 14px;
+    }
+    .export .chips-demo {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: center;
+      width: 100%;
+    }
+    .export .chip.is-active {
+      background: #5d30a0;
+      border-color: #3f1d73;
+      color: #fff;
+    }
+    .export .shot {
+      width: 100%;
+      border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(48, 28, 84, .12);
+    }
+    .pill-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: center;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #fff;
+      border: 1.5px solid #c9b5e6;
+      border-radius: 12px;
+      padding: 9px 14px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #4a2882;
+      box-shadow: 0 4px 12px rgba(48, 28, 84, .1);
+      white-space: nowrap;
+    }
+    .chip.is-gold {
+      background: #fff8e6;
+      border-color: #d99b26;
+      color: #704900;
+    }
+    .chip.is-active { background: #5d30a0; border-color: #3f1d73; color: #fff; }
+    .ext .art img { width: 88px; }
+
+    @media (max-width: 1100px) {
+      .board {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: none;
+        gap: 10px;
+        padding: 10px;
+        max-width: 620px;
+      }
+      .tile { border-radius: 20px; padding: 18px 12px 0; }
+      .title, .home, .themes, .flashcards, .approve, .shop, .celebrate, .practice, .exam, .stats, .w {
+        grid-column: 1 / -1;
+      }
+      .title { order: -1; padding: 20px 14px; }
+      h1 { font-size: 36px; }
+      h2, .flashcards h2, .approve h2, .shop h2, .celebrate h2, .home h2, .w h2 { font-size: 22px; }
+      p, .title p, .home p, .w p { font-size: 15px; }
+      .home { grid-row: auto; height: 470px; }
+      .home .desk { display: none; }
+      .home .phone {
+        left: 50%;
+        transform: translateX(-50%);
+        top: 0;
+        width: 244px;
+      }
+      .themes { height: 290px; }
+      .themes .dark-shot { width: 66%; margin-top: 22px; }
+      .themes .pop-shot { width: 42%; right: 6px; }
+      .flashcards { height: 290px; }
+      .flashcards .shot { width: 100%; }
+      .shop { height: auto; }
+      .cast {
+        gap: 6px;
+        padding-bottom: 16px;
+      }
+      .cast-card img { width: 100%; }
+      .cast-card span { font-size: 12px; padding: 2px 6px; }
+      .approve { height: 340px; }
+      .approve .shot { width: 88%; }
+      .celebrate { height: 215px; }
+      .practice, .exam { height: 300px; }
+      .stats { height: 260px; }
+      .w { height: auto; padding-bottom: 6px; }
+      .w.half { grid-column: span 1; }
+      .w.half .art { margin-top: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="board" id="board">
+    <section class="tile is-rpg home">
+      <h2>המרפאה של ד״ר חתול: הכול בכרטיס אחד</h2>
+      <p>בראש דף הבית מחכים יחד ההמשך מהמקום שעצרת, היעד היומי, הרצף, הדרך לרמה הבאה, הכרטיסיות, ההישגים והחנות.</p>
+      <div class="art">
+        <img class="shot desk" src="../assets/whats-new/home-board.webp" alt="" /><img class="shot phone" src="../assets/whats-new/home-board-phone.webp" alt="" />
+      </div>
+    </section>
+    <header class="tile title">
+      <span class="badge">מהדורת <bdi>25.12.2026</bdi></span>
+      <h1>מה חדש באתר</h1>
+      <p>העדכונים האחרונים, ואחריהם עיקרי האתר</p>
+    </header>
+    <section class="tile is-soft themes">
+      <h2>שני סגנונות, ביום ובלילה</h2>
+      <p>״עולם דוקטור חתול״ או ״סגול נקי״. קיצורים: <kbd>T</kbd> סגנון · <kbd>Shift+T</kbd> בהיר/כהה.</p>
+      <div class="art">
+        <img class="shot pop-shot" src="../assets/whats-new/themes.webp" alt="" /><img class="shot dark-shot" src="../assets/whats-new/home-board-dark.webp" alt="" />
+      </div>
+    </section>
+    <section class="tile flashcards">
+      <h2>כרטיסיות שחוזרות בזמן הנכון <bdi style="white-space: nowrap">(SM-2)</bdi></h2>
+      <p>שולפים מהזיכרון, מדרגים כמה היה קשה, והאתר קובע מתי הכרטיסייה תחזור. שש חפיסות, מצב אמת או שקר וכרטיסיות אישיות.</p>
+      <div class="art">
+        <img class="shot" src="../assets/whats-new/flashcards.webp" alt="" />
+      </div>
+    </section>
+    <section class="tile is-rpg approve">
+      <h2>ד״ר חתול מכין כרטיסייה, ההחלטה שלך</h2>
+      <p>הוא מזקק את השאלה ברקע, בלי להפריע לתרגול. אפשר לתקן כל שדה, ורק אחרי אישור היא נשמרת. זמין במחשב.</p>
+      <div class="art">
+        <img class="shot" src="../assets/whats-new/drcat-approve.webp" alt="" />
+      </div>
+    </section>
+    <section class="tile is-rpg shop">
+      <h2>163 פריטים, דמויות חדשות וחיות מלוות</h2>
+      <p>הנקודות נצברות מתרגול, ומדידה בחנות לא עולה כלום.</p>
+      <div class="cast">
+        <div class="cast-card"><img src="../assets/whats-new/char-panda.svg" alt="" /><span>דוקטור פנדה</span></div><div class="cast-card"><img src="../assets/whats-new/char-dog.svg" alt="" /><span>דוקטור כלב</span></div><div class="cast-card"><img src="../assets/whats-new/char-wizard.svg" alt="" /><span>סט קוסם</span></div><div class="cast-card"><img src="../assets/whats-new/char-knight.svg" alt="" /><span>סט אביר</span></div>
+      </div>
+    </section>
+    <section class="tile is-soft celebrate">
+      <h2>השלמת יעד? חוגגים</h2>
+      <p>אנימציה קופצת כשמסיימים את היעד היומי או עולים רמה.</p>
+      <div class="art">
+        <img src="../assets/celebrations/olive-poster.webp" alt="" /><img src="../assets/celebrations/grapes-poster.webp" alt="" /><img src="../assets/celebrations/apple-poster.webp" alt="" />
+      </div>
+    </section>
+    <section class="tile practice">
+      <h2>תרגול חופשי</h2>
+      <p>1,081 שאלות מ־14 מבחני עבר, סינון לפי שנה ונושא ומשוב מיידי.</p>
+      <div class="art">
+        <img class="shot" src="../assets/whats-new/practice.webp" alt="" />
+      </div>
+    </section>
+    <section class="tile is-soft exam">
+      <h2>סימולציית מבחן</h2>
+      <p>מבחן עבר מלא או בהרכבה אישית, עם טיימר ומפת שאלות.</p>
+      <div class="art">
+        <img class="shot" src="../assets/whats-new/simulation.webp" alt="" />
+      </div>
+    </section>
+    <section class="tile stats">
+      <h2>אנליטיקה ומפת מוכנות</h2>
+      <p>דיוק לפי שנה ומקצוע. לחיצה על תא פותחת תרגול שלו.</p>
+      <div class="art">
+        <img class="shot" src="../assets/whats-new/readiness-full.webp" alt="" />
+      </div>
+    </section>
+    <section class="tile w is-soft">
+      <h2>ייצוא גם בלי תשובות</h2>
+      <p>לייצא שאלות נקיות ולפתור כאילו זו הפעם הראשונה.</p>
+      <div class="art">
+        <div class="pill-stack"><span class="chip is-active">✅ עם תשובות והסבר</span><span class="chip is-gold">🙈 ללא תשובות (נקי)</span></div>
+      </div>
+    </section>
+    <section class="tile w">
+      <h2>תיקון טעויות</h2>
+      <p>כל טעות חוזרת עד שעונים עליה נכון פעמיים ברצף.</p>
+      <div class="art">
+        <div class="pill-stack"><span class="chip ">תשובה נכונה ראשונה</span><span class="chip is-active">שנייה ברצף: תוקן</span></div>
+      </div>
+    </section>
+    <section class="tile w is-soft">
+      <h2>חכמת ההמונים</h2>
+      <p>הערות אנונימיות על כל שאלה, סגורות עד שפותחים אותן.</p>
+      <div class="art">
+        <div class="pill-stack"><span class="chip ">💬 הערות סטודנטים</span><span class="chip is-gold">🙊 בלי ספוילרים</span></div>
+      </div>
+    </section>
+    <section class="tile w">
+      <h2>סנכרון בין מכשירים</h2>
+      <p>מתחילים במחשב וממשיכים בטלפון. גם הכרטיסיות והחתול עוברים.</p>
+      <div class="art">
+        <div class="pill-stack"><span class="chip is-gold">🔄 קוד סנכרון</span><span class="chip ">📱 מחשב, טלפון וטאבלט</span></div>
+      </div>
+    </section>
+    <section class="tile w is-soft ext">
+      <h2>צ׳אט ד״ר חתול</h2>
+      <p>מסביר את השאלה מתוך <bdi>NotebookLM</bdi>. במחשב, עם תוסף לדפדפן.</p>
+      <div class="art">
+        <img class="" src="../assets/whats-new/extension.png" alt="" />
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -35,7 +35,7 @@
   const ADMIN_TOKEN_SESSION_KEY = "med_exam_cluster2_admin_token_session_v1";
   const WHATS_NEW_SEEN_KEY = "med_exam_cluster2_whats_new_seen_v1";
   // Bump for a new edition: everyone sees the popup once per id.
-  const WHATS_NEW_ID = "2026-12-25";
+  const WHATS_NEW_ID = "2026-12-25-2";
   const SITE_ANNOUNCEMENT_DISMISSED_KEY = "med_exam_cluster2_dismissed_announcement_v1";
   const WISDOM_PREFS_KEY = "med_exam_cluster2_wisdom_prefs_v1";
   const WISDOM_RENDER_CHUNK = 40;
@@ -20360,7 +20360,7 @@
   }
 
   // ============================================================
-  // "What's new" popup (image rendered from whats-new.html)
+  // "What's new" popup (image rendered from tools/whats-new-popup.html)
   // ============================================================
 
   function hasSeenWhatsNew() {

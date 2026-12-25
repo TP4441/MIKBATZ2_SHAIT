@@ -25,3 +25,11 @@ test("what's new page is noindex and its local images exist", () => {
     assert.ok(fs.existsSync(path.join(ROOT, src)), `${src} exists`);
   }
 });
+
+test("what's new popup source is noindex and its local images exist", () => {
+  const board = read("tools/whats-new-popup.html");
+  assert.match(board, /name="robots" content="noindex, nofollow"/);
+  for (const [, src] of board.matchAll(/<img[^>]+src="([^"]+)"/g)) {
+    assert.ok(fs.existsSync(path.join(ROOT, "tools", src)), `${src} exists`);
+  }
+});
