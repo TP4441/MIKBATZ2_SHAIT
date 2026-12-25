@@ -117,3 +117,21 @@ test("a half block with no partner spans the row, so the grid has no holes", () 
   assert.deepEqual(home.wideBlocks(["subjects", "hero", "week", "cat", "community", "entries"]), ["subjects", "hero", "community", "entries"]);
   assert.deepEqual(home.wideBlocks(["hero", "entries", "cat"]), ["hero", "entries", "cat"]);
 });
+
+test("daily goal and achievements render in hero, week and Dr. Cat card", () => {
+  const html = renderHtml(model({
+    week: [
+      { key: "2026-12-21", count: 25, label: "ב׳" },
+      { key: "2026-12-22", count: 16, label: "היום" },
+    ],
+    streak: 2,
+    dailyGoal: { goal: 20, todayAnswered: 16, remaining: 4, pct: 80, completed: false, weekCompletedDays: 1 },
+    achievements: { unlockedCount: 3, totalCount: 12 },
+  }));
+  assert.match(html, /עוד 4 שאלות להשלמת היעד היומי/);
+  assert.match(html, /היום: <bdi dir="ltr">16 \/ 20<\/bdi> שאלות/);
+  assert.match(html, /data-home-action="daily-goal" data-goal="40"/);
+  assert.match(html, /יעד הושלם ב־1\/7 ימים/);
+  assert.match(html, /data-home-action="achievements"/);
+  assert.match(html, /3\/12/);
+});

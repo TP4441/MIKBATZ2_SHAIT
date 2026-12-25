@@ -44,7 +44,17 @@ typography:
 rounded:
   sm: "8px"
   md: "12px"
+  lg: "16px"
   pill: "999px"
+gameBridge:
+  gold: "#D99B26"
+  gold-dark: "#F0B63F"
+  xp-cyan: "#189AB4"
+  xp-cyan-dark: "#35C9E8"
+  frame-border: "#D9C8F0"
+  frame-border-dark: "#57459C"
+  badge-bg: "#F3ECFC"
+  badge-bg-dark: "#261B4D"
 ---
 
 # Design System: Mikbatz 2 Purple Study
@@ -78,6 +88,9 @@ LTR בתוך הטקסט העברי בלי שיבוש דו־כיווני.
 
 ## Rules
 
+- **Dual-Surface Craft Rule:**
+  - **משטחי למידה קליניים** (`תרגול`, `סימולציה`, `תיקון טעויות`, `כרטיסיות`, `אנליטיקה`, `חכמת ההמונים`): שקטים, ממוקדי קריאה, אייקוני SVG אחידים בקו `1.75px`, ללא הסחות דעת וללא חגיגות קופצות באמצע שאלה.
+  - **מעטפת התקדמות משחקית** (`בית`, `סיכום סשן`, `תוצאות סימולציה`, `עליית רמה`, `הישגים`, `לידרבורד`, `חנות ואזור החתולים`): מחברת את פלטת הסגול עם טוקני הגשר (`--game-accent-gold`, `--game-xp-cyan`, `--game-frame-border`, `--game-badge-bg`) ודמות ד״ר חתול.
 - **Clinical Contrast Rule:** ירוק/אדום/ענבר רק למשוב תשובות, ערעור, סימון
   ומפת מוכנות — לא למיתוג מצבים או לקישוט.
 - **White-Plate Imaging Rule:** תמונות קליניות תמיד על רקע `#FFFFFF`, גם במצב
@@ -93,8 +106,8 @@ LTR בתוך הטקסט העברי בלי שיבוש דו־כיווני.
 
 - **Buttons:** רדיוס `8px`; ראשי סגול מלא עם טקסט לבן, משני על `--surface-2`
   עם גבול `--border`.
-- **Cards:** רדיוס `12px` (`--radius`), משטח `--surface`, גבול `1px solid var(--border)`,
-  צל רך `--shadow`; שכבות צפות ב־`--shadow-elevated`.
+- **Cards:** רדיוס `12px` (`--radius`) לכרטיסים ומקומות פנימיים, `16px` (`--radius-lg`) למודאלים ודיאלוגים, משטח `--surface`, גבול `1px solid var(--border)`, צל רך `--shadow`; שכבות צפות ב־`--shadow-elevated`.
+- **Native Dialogs (`MikbatzDialogs`):** דיאלוגי אישור והזנה בנויים על `<dialog>` נייטיבי (`showModal()`), ללא `confirm()`/`prompt()`, עם `autofocus` על "ביטול" בפעולות הרסניות, הכלה של גלילה (`overscroll-behavior: contain`) ואנימציית כניסה/יציאה המכבדת `prefers-reduced-motion`.
 - **Chips & pills:** רדיוס `999px`; פעיל במילוי `--primary` וטקסט לבן.
 - **Topbar:** שורה אחת דביקה, רקע `--shell-bg`, גבול תחתון `--shell-border`:
   מותג, ניווט (בית · תרגול · סימולציה · טעויות · עוד), סנכרון, בהיר/כהה, כינוי

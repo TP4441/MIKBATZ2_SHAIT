@@ -141,4 +141,214 @@
     },
     true
   );
+
+  // ---- Unified native <dialog> service (window.MikbatzDialogs) ----
+  let supportsDisplayTransition;
+  function canTransitionDisplay() {
+    if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+    if (!window.CSS?.supports?.("transition-behavior", "allow-discrete") || !document.body) {
+      return false;
+    }
+    const probe = document.createElement("div");
+    probe.style.cssText = "transition: display 1s allow-discrete !important; display: block;";
+    document.body.appendChild(probe);
+    getComputedStyle(probe).display;
+    probe.style.display = "none";
+    supportsDisplayTransition = getComputedStyle(probe).display === "block";
+    probe.remove();
+    return supportsDisplayTransition;
+  }
+
+  function supportsTopLayerExit() {
+    return Boolean(window.CSS?.supports?.("overlay", "auto") && canTransitionDisplay());
+  }
+
+  async function closeAnimated(dialog) {
+    if (!dialog || !dialog.open) return;
+    if (!supportsTopLayerExit()) {
+      dialog.setAttribute("data-closing", "");
+      const animations = typeof dialog.getAnimations === "function" ? dialog.getAnimations({ subtree: true }) : [];
+      if (animations.length > 0) {
+        await Promise.race([
+          Promise.allSettled(animations.map((a) => a.finished)),
+          new Promise((resolve) => setTimeout(resolve, 450)),
+        ]);
+      }
+      if (!dialog.hasAttribute("data-closing")) return;
+      dialog.removeAttribute("data-closing");
+    }
+    if (dialog.open) dialog.close();
+  }
+
+  function installLightDismissFallback(dialog) {
+    if ("closedBy" in HTMLDialogElement.prototype) return;
+    const isOutside = (e) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    dialog.addEventListener("pointerdown", (e) => {
+      if (dialog.getAttribute("closedby") === "any") pressedOutside = isOutside(e);
+      else pressedOutside = false;
+    });
+    dialog.addEventListener("pointerup", (e) => {
+      if (pressedOutside && dialog.getAttribute("closedby") === "any" && isOutside(e)) {
+        pressedOutside = false;
+        void closeAnimated(dialog);
+      }
+    });
+  }
+
+  function ensureConfirmDialog() {
+    let dialog = document.getElementById("appConfirmDialog");
+    if (dialog) return dialog;
+    dialog = document.createElement("dialog");
+    dialog.id = "appConfirmDialog";
+    dialog.className = "app-dialog";
+    dialog.setAttribute("closedby", "any");
+    dialog.setAttribute("aria-labelledby", "appConfirmTitle");
+    dialog.setAttribute("aria-describedby", "appConfirmMessage");
+    dialog.innerHTML = `
+      <form method="dialog" class="app-dialog-form">
+        <h1 class="app-dialog-title" id="appConfirmTitle">אישור פעולה</h1>
+        <p class="app-dialog-message" id="appConfirmMessage"></p>
+        <div class="app-dialog-actions">
+          <button type="submit" value="cancel" class="btn-secondary app-dialog-cancel">ביטול</button>
+          <button type="submit" value="confirm" class="btn-primary app-dialog-ok">אישור</button>
+        </div>
+      </form>`;
+    document.body.appendChild(dialog);
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      dialog.returnValue = "";
+      void closeAnimated(dialog);
+    });
+    installLightDismissFallback(dialog);
+    return dialog;
+  }
+
+  function ensurePromptDialog() {
+    let dialog = document.getElementById("appPromptDialog");
+    if (dialog) return dialog;
+    dialog = document.createElement("dialog");
+    dialog.id = "appPromptDialog";
+    dialog.className = "app-dialog";
+    dialog.setAttribute("closedby", "closerequest");
+    dialog.setAttribute("aria-labelledby", "appPromptTitle");
+    dialog.setAttribute("aria-describedby", "appPromptMessage");
+    dialog.innerHTML = `
+      <form method="dialog" class="app-dialog-form">
+        <h1 class="app-dialog-title" id="appPromptTitle">הזנת ערך</h1>
+        <p class="app-dialog-message" id="appPromptMessage"></p>
+        <input type="text" class="app-dialog-input" id="appPromptInput" dir="auto" autocomplete="off" />
+        <div class="app-dialog-actions">
+          <button type="submit" value="cancel" formnovalidate class="btn-secondary app-dialog-cancel">ביטול</button>
+          <button type="submit" value="confirm" class="btn-primary app-dialog-ok">שמור</button>
+        </div>
+      </form>`;
+    document.body.appendChild(dialog);
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      dialog.returnValue = "";
+      void closeAnimated(dialog);
+    });
+    return dialog;
+  }
+
+  // Queue dialogs so rapid consecutive prompts never collide on the same element.
+  let dialogChain = Promise.resolve();
+  function enqueue(fn) {
+    const next = dialogChain.then(fn, fn);
+    dialogChain = next.catch(() => {});
+    return next;
+  }
+
+  function confirmDialog({
+    title = "אישור פעולה",
+    message = "",
+    confirmLabel = "אישור",
+    cancelLabel = "ביטול",
+    danger = false,
+  } = {}) {
+    return enqueue(
+      () =>
+        new Promise((resolve) => {
+          const dialog = ensureConfirmDialog();
+          if (dialog.open) dialog.close();
+          dialog.removeAttribute("data-closing");
+          dialog.setAttribute("closedby", danger ? "closerequest" : "any");
+          dialog.querySelector("#appConfirmTitle").textContent = title;
+          const msgEl = dialog.querySelector("#appConfirmMessage");
+          msgEl.textContent = message;
+          msgEl.classList.toggle("hidden", !message);
+          const cancelBtn = dialog.querySelector(".app-dialog-cancel");
+          const okBtn = dialog.querySelector(".app-dialog-ok");
+          cancelBtn.textContent = cancelLabel;
+          okBtn.textContent = confirmLabel;
+          okBtn.classList.toggle("btn-danger", Boolean(danger));
+          okBtn.classList.toggle("btn-primary", !danger);
+          cancelBtn.toggleAttribute("autofocus", Boolean(danger));
+          okBtn.toggleAttribute("autofocus", !danger);
+
+          const onClose = () => {
+            const accepted = dialog.returnValue === "confirm";
+            dialog.returnValue = "";
+            resolve(accepted);
+          };
+          dialog.addEventListener("close", onClose, { once: true });
+          dialog.showModal();
+          (danger ? cancelBtn : okBtn).focus({ preventScroll: true });
+        })
+    );
+  }
+
+  function promptDialog({
+    title = "הזנת ערך",
+    message = "",
+    defaultValue = "",
+    placeholder = "",
+    inputMode = "text",
+    dir = "auto",
+    confirmLabel = "שמור",
+    cancelLabel = "ביטול",
+    selectAll = true,
+  } = {}) {
+    return enqueue(
+      () =>
+        new Promise((resolve) => {
+          const dialog = ensurePromptDialog();
+          if (dialog.open) dialog.close();
+          dialog.removeAttribute("data-closing");
+          dialog.querySelector("#appPromptTitle").textContent = title;
+          const msgEl = dialog.querySelector("#appPromptMessage");
+          msgEl.textContent = message;
+          msgEl.classList.toggle("hidden", !message);
+          const input = dialog.querySelector("#appPromptInput");
+          input.value = defaultValue == null ? "" : String(defaultValue);
+          input.placeholder = placeholder || "";
+          input.setAttribute("inputmode", inputMode || "text");
+          input.setAttribute("dir", dir || "auto");
+          dialog.querySelector(".app-dialog-cancel").textContent = cancelLabel;
+          dialog.querySelector(".app-dialog-ok").textContent = confirmLabel;
+
+          const onClose = () => {
+            const accepted = dialog.returnValue === "confirm";
+            const value = accepted ? input.value : null;
+            dialog.returnValue = "";
+            resolve(value);
+          };
+          dialog.addEventListener("close", onClose, { once: true });
+          dialog.showModal();
+          input.focus({ preventScroll: true });
+          if (selectAll) input.select();
+        })
+    );
+  }
+
+  window.MikbatzDialogs = {
+    confirm: confirmDialog,
+    prompt: promptDialog,
+    closeAnimated,
+    installLightDismissFallback,
+  };
 })();
