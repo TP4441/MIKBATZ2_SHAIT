@@ -10,7 +10,7 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-RELEASE = "2026-12-22"  # keep in step with WHATS_NEW_ID in app.js
+RELEASE = "2026-12-25"  # keep in step with WHATS_NEW_ID in app.js
 
 with sync_playwright() as p:
     browser = p.chromium.launch()

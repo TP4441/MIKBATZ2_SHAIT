@@ -7,7 +7,7 @@
 // - Cross-origin requests (Cloudflare Worker API, R2 note images, fonts):
 //   network only. API responses are NEVER cached, so sync, notes and
 //   presence can never serve stale data.
-const VERSION = "2026-12-25-flashcards-rpg-full";
+const VERSION = "2026-12-25-whats-new";
 const SHELL_CACHE = `mikbatz2-shell-${VERSION}`;
 const RUNTIME_CACHE = `mikbatz2-runtime-${VERSION}`;
 
@@ -29,7 +29,7 @@ const PRECACHE_URLS = [
   "cat-progression.js?v=0873f1f1e6",
   "flashcards-engine.js?v=af16ec14bc",
   "home-dashboard.js?v=a0487dc397",
-  "app.js?v=9e62b3e3d7",
+  "app.js?v=6540a0a12c",
   "qr.js?v=2202e513e4",
   "drawboard.js?v=1aac81beb4",
   "export.js?v=51c6649389",
