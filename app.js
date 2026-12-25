@@ -8817,7 +8817,17 @@
     showToast("🔀 תור הכרטיסיות עורבב");
   }
 
+  // Editing an existing card is always allowed; only a new one can hit the limit.
+  function blockIfCustomDeckFull(cardId) {
+    const fc = window.MikbatzFlashcards;
+    if (cardId && progress.customFlashcards?.[cardId]) return false;
+    if (!fc?.isCustomDeckFull?.(progress.customFlashcards)) return false;
+    showToast(`הגעת למגבלה של ${fc.MAX_CUSTOM_CARDS} כרטיסיות אישיות. כדי להוסיף חדשה, מחק כרטיסייה קיימת.`, { duration: 6000 });
+    return true;
+  }
+
   function saveCustomFlashcard(rawCard, { silent = false, rebuildQueue = true, keepCardId = null } = {}) {
+    if (blockIfCustomDeckFull(rawCard?.id)) return null;
     const fc = window.MikbatzFlashcards;
     const now = Date.now();
     const id = rawCard?.id && progress.customFlashcards?.[rawCard.id]
@@ -8886,7 +8896,7 @@
 
   function openCustomFlashcardDialog(draft = {}, onSaved = null) {
     const dlg = el("customFlashcardDialog");
-    if (!dlg) return;
+    if (!dlg || blockIfCustomDeckFull(draft?.id)) return;
     fcState.dialogCardId = draft?.id && progress.customFlashcards?.[draft.id] ? draft.id : null;
     fcState.dialogSourceQId = draft?.sourceQuestionId || "";
     fcState.dialogCreatedBy = draft?.createdBy === "dr-cat" ? "dr-cat" : "manual";
@@ -8970,7 +8980,7 @@
   }
 
   async function createFocusedFlashcardWithDrCat(card, { triggerBtn = null } = {}) {
-    if (!card || fcState.drCatGenerating) return null;
+    if (!card || fcState.drCatGenerating || blockIfCustomDeckFull()) return null;
     const isCustom = Boolean(card.isCustomFlashcard);
     const srcQ = isCustom ? (Q_MAP.get(card.sourceQuestionId) || null) : card;
     const isGeneral = !srcQ;

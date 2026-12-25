@@ -5,7 +5,7 @@ const SYNC_RATE_LIMIT_MAX_ATTEMPTS = 10;
 const SYNC_RATE_LIMIT_LOCK_MS = 10 * 60 * 1000; // 10 minutes
 const SYNC_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const SYNC_CODE_REGEX = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12}$/;
-const MAX_PROGRESS_JSON_BYTES = 1500 * 1024;
+const MAX_PROGRESS_JSON_BYTES = 1900000; // UTF-8 bytes; D1 rejects rows above 2,000,000
 const MAX_FEEDBACK_CHARS = 500;
 const VALID_PROBLEM_TYPES = new Set(["question_issue", "distractor_issue", "out_of_material"]);
 const ONLINE_WINDOW_MS = 15 * 60 * 1000;
@@ -28,7 +28,7 @@ const VALID_USER_ROLES = new Set(["user", "supervisor"]);
 // Bump on every Worker deploy (YYYY.MM.DD.N).
 import catLedger from "../../cat-ledger.js";
 
-const WORKER_VERSION = "2026.12.25.1";
+const WORKER_VERSION = "2026.12.25.2";
 const WORKER_SCHEMA_VERSION = 14;
 const DELTA_MAX_CHANGES = 200; // above this a full payload is cheaper and safer
 const CHANGE_LOG_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -200,6 +200,12 @@ function errorResponse(message, status = 400, extra = {}) {
 }
 
 const textEncoder = new TextEncoder();
+
+// Hebrew takes two bytes per character, so the string length is not the stored size.
+function isProgressTooLarge(serialized) {
+  if (serialized.length * 3 <= MAX_PROGRESS_JSON_BYTES) return false;
+  return textEncoder.encode(serialized).byteLength > MAX_PROGRESS_JSON_BYTES;
+}
 const textDecoder = new TextDecoder();
 
 function toBase64Url(bytes) {
@@ -1618,7 +1624,7 @@ async function syncDeletionToUserProgress(db, userId, qId, kind, now = Date.now(
 
   if (!changed) return;
   const serialized = JSON.stringify(prog);
-  if (serialized.length > MAX_PROGRESS_JSON_BYTES) return;
+  if (isProgressTooLarge(serialized)) return;
   const nextVersion = (Number(row.version) || 1) + 1;
   await db
     .prepare("UPDATE user_progress SET progress_json = ?, updated_at = ?, version = ? WHERE user_id = ?")
@@ -2885,7 +2891,7 @@ async function handleIdentityChangeName(request, env) {
           category: newCategory,
         };
         const serialized = JSON.stringify(parsed);
-        if (serialized.length <= MAX_PROGRESS_JSON_BYTES) {
+        if (!isProgressTooLarge(serialized)) {
           const nextVersion = (Number(progRow.version) || 1) + 1;
           await env.DB
             .prepare("UPDATE user_progress SET progress_json = ?, updated_at = ?, version = ? WHERE user_id = ?")
@@ -3778,7 +3784,7 @@ async function persistProgress(db, userId, identity, incomingProgress, replace, 
     }
 
     const serialized = JSON.stringify(merged);
-    if (serialized.length > MAX_PROGRESS_JSON_BYTES) {
+    if (isProgressTooLarge(serialized)) {
       return errorResponse("Progress payload too large", 413);
     }
 
@@ -4101,7 +4107,7 @@ async function handleSyncLink(request, env) {
       category: target.category,
     };
     const serialized = JSON.stringify(finalProgress);
-    if (serialized.length > MAX_PROGRESS_JSON_BYTES) {
+    if (isProgressTooLarge(serialized)) {
       return errorResponse("Progress payload too large", 413);
     }
     finalUpdatedAt = now;
@@ -4755,7 +4761,7 @@ async function handleAdminRenameUser(request, env, userId) {
         category: newCategory,
       };
       const serialized = JSON.stringify(parsed);
-      if (serialized.length <= MAX_PROGRESS_JSON_BYTES) {
+      if (!isProgressTooLarge(serialized)) {
         const nextVersion = (Number(progRow.version) || 1) + 1;
         await env.DB
           .prepare("UPDATE user_progress SET progress_json = ?, updated_at = ?, version = ? WHERE user_id = ?")

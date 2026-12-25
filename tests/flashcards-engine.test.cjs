@@ -300,3 +300,18 @@ test("mergeSrsMaps and mergeCustomFlashcards obey LWW, tombstones, and resetAt",
   assert.deepEqual(m3.customFlashcards, {});
   assert.deepEqual(m3.customFlashcardsDeleted, {});
 });
+
+test("isCustomDeckFull refuses new cards exactly where the merge would start dropping old ones", () => {
+  const deck = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => {
+    const id = `cfc_${i}`;
+    return [id, { id, front: "f", back: "b", createdAt: i + 1, updatedAt: i + 1 }];
+  }));
+  const kept = (n) => Object.keys(fc.mergeCustomFlashcards(deck(n), {}, {}, {}, 0).customFlashcards).length;
+  const max = fc.MAX_CUSTOM_CARDS;
+
+  assert.equal(fc.isCustomDeckFull(undefined), false);
+  assert.equal(fc.isCustomDeckFull(deck(max - 1)), false);
+  assert.equal(fc.isCustomDeckFull(deck(max)), true);
+  assert.equal(kept(max), max, "a full deck loses nothing");
+  assert.equal(kept(max + 1), max, "one more would drop a card");
+});

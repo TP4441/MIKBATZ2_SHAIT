@@ -34,5 +34,16 @@ for (const seeded of [false, true]) {
   await save("new", true);
   assert.deepEqual(keys(), ["new"]);
 }
+// The size limit counts UTF-8 bytes: Hebrew passes a character count but not D1's row limit.
+const cards = (count) => ({
+  customFlashcards: Object.fromEntries(Array.from({ length: count }, (_, i) => {
+    const text = "א".repeat(2000);
+    return [`cfc_${i}`, { id: `cfc_${i}`, front: text, back: text, createdAt: 1, updatedAt: i + 1 }];
+  })),
+});
+assert.equal((await persistProgress(db, "hebrew", null, cards(200), false)).status, 200);
+assert.ok(JSON.stringify(cards(300)).length < 1500 * 1024);
+assert.equal((await persistProgress(db, "hebrew", null, cards(300), false)).status, 413);
+assert.equal(Object.keys(JSON.parse(sqlite.prepare("SELECT progress_json FROM user_progress WHERE user_id = 'hebrew'").get().progress_json).customFlashcards).length, 200);
 sqlite.close();
 console.log("Concurrent progress inserts, updates, retries and replacement passed.");

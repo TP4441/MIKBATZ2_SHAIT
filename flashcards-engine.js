@@ -270,6 +270,11 @@
     };
   }
 
+  // The merge drops the oldest cards above the limit, so new ones must be refused before that.
+  function isCustomDeckFull(customFlashcards) {
+    return Object.keys(customFlashcards || {}).length >= MAX_CUSTOM_CARDS;
+  }
+
   function makeCustomFlashcardId(now = Date.now()) {
     const rand = Math.random().toString(36).slice(2, 8);
     return `cfc_${Math.floor(now)}_${rand}`;
@@ -850,6 +855,7 @@
     LEECH_LAPSES,
     DEFAULT_NEW_LIMIT,
     DECK_IDS,
+    MAX_CUSTOM_CARDS,
     normalizeSrsEntry,
     scheduleReview,
     formatIntervalLabel,
@@ -857,6 +863,7 @@
     isLeech,
     classifyCard,
     normalizeCustomFlashcard,
+    isCustomDeckFull,
     makeCustomFlashcardId,
     customCardToQueueItem,
     buildHintStep,
