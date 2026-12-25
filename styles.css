@@ -15096,6 +15096,10 @@ dialog.app-dialog {
   gap: 8px;
   justify-content: space-between;
 }
+#btnFcAskDrCat[aria-busy="true"] {
+  cursor: wait;
+  opacity: 0.78;
+}
 
 .fc-rate-bar {
   display: grid;

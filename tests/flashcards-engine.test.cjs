@@ -240,6 +240,32 @@ test("parseAiFlashcardFromText parses complete blocks, streaming blocks, and JSO
   const r4 = fc.parseAiFlashcardFromText(plain);
   assert.equal(r4.card, null);
   assert.equal(r4.cleanText, plain);
+
+  // Markdown-labeled Hebrew fallback without :::flashcard fences
+  const labeled = [
+    "- **מיקוד:** הבדל בין UC ל-Crohn",
+    "- **חזית:** איזה ממצא פתולוגי מבדיל בין Crohn ל-UC?",
+    "- **גב:** גרנולומות לא-גבינתיות ומעורבות טרנסמוראלית מתאימות ל-Crohn.",
+    "- **פנינה:** Crohn = transmural + skip + granulomas",
+  ].join("\n");
+  const r5 = fc.parseAiFlashcardFromText(labeled);
+  assert.equal(r5.isIncomplete, false);
+  assert.ok(r5.card);
+  assert.equal(r5.card.focus, "הבדל בין UC ל-Crohn");
+  assert.equal(r5.card.front, "איזה ממצא פתולוגי מבדיל בין Crohn ל-UC?");
+  assert.equal(r5.card.back, "גרנולומות לא-גבינתיות ומעורבות טרנסמוראלית מתאימות ל-Crohn.");
+  assert.equal(r5.card.pearl, "Crohn = transmural + skip + granulomas");
+
+  // Code-fenced :::flashcard block leaves no empty fences in cleanText
+  const fencedBlock = "הסבר\n```\n:::flashcard\nfront: שאלה\nback: תשובה\n:::\n```";
+  const r6 = fc.parseAiFlashcardFromText(fencedBlock);
+  assert.ok(r6.card);
+  assert.equal(r6.cleanText, "הסבר");
+
+  // Regular Q&A prose with שאלה:/תשובה: must NOT falsely parse as a flashcard without :::flashcard
+  const regularQa = "שאלה: מה ההבדל?\nתשובה: הסבר רגיל בשיחה.";
+  const r7 = fc.parseAiFlashcardFromText(regularQa);
+  assert.equal(r7.card, null);
 });
 
 test("mergeSrsMaps and mergeCustomFlashcards obey LWW, tombstones, and resetAt", () => {

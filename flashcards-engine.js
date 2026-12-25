@@ -633,12 +633,12 @@
     };
 
     for (const rawLine of String(blockBody || "").split(/\r?\n/)) {
-      const m = rawLine.match(/^\s*([A-Za-z\u0590-\u05FF\-]+)\s*:\s*(.*)$/);
+      const m = rawLine.match(/^\s*(?:[-*•]\s*)?\*{0,2}([A-Za-z\u0590-\u05FF\-]+)\*{0,2}\s*:\s*\*{0,2}\s*(.*)$/);
       if (m) {
         const mapped = keyMap[m[1].toLowerCase()] || keyMap[m[1]];
         if (mapped) {
           currentKey = mapped;
-          const val = m[2].trim();
+          const val = m[2].replace(/^\*+\s*/, "").trim();
           fields[currentKey] = val;
           continue;
         }
@@ -654,19 +654,26 @@
 
   /**
    * Extracts a structured flashcard proposal from Dr. Cat's reply.
-   * Supports `:::flashcard ... :::` (even while streaming/unclosed) and
-   * fenced ```json { "front": ..., "back": ... } ``` fallback.
+   * Supports `:::flashcard ... :::` (even while streaming/unclosed),
+   * fenced ```json { "front": ..., "back": ... } ```, and labeled
+   * front/back (חזית/גב) fallback blocks.
    */
   function parseAiFlashcardFromText(rawText) {
     const text = String(rawText || "");
     if (!text.trim()) return { card: null, cleanText: "", isIncomplete: false };
+
+    const stripEmptyFences = (str) =>
+      String(str || "")
+        .replace(/```(?:[a-z]+)?(?:[ \t]*\r?\n)+[ \t]*```/gi, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
 
     // 1. Primary format: :::flashcard ... :::
     const closedRe = /:::flashcard[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*:::/i;
     const closedMatch = text.match(closedRe);
     if (closedMatch) {
       const parsed = parseKeyValueBlock(closedMatch[1]);
-      const cleanText = text.replace(closedMatch[0], "").replace(/\n{3,}/g, "\n\n").trim();
+      const cleanText = stripEmptyFences(text.replace(closedMatch[0], ""));
       if (parsed.front && parsed.back) {
         return {
           card: {
@@ -689,7 +696,7 @@
     const openMatch = text.match(openRe);
     if (openMatch) {
       const parsed = parseKeyValueBlock(openMatch[1]);
-      const cleanText = text.replace(openMatch[0], "").replace(/\n{3,}/g, "\n\n").trim();
+      const cleanText = stripEmptyFences(text.replace(openMatch[0], ""));
       if (parsed.front || parsed.back) {
         return {
           card: {
@@ -714,7 +721,7 @@
       try {
         const obj = JSON.parse(jsonMatch[1]);
         if (obj && typeof obj === "object" && typeof obj.front === "string" && typeof obj.back === "string") {
-          const cleanText = text.replace(jsonMatch[0], "").replace(/\n{3,}/g, "\n\n").trim();
+          const cleanText = stripEmptyFences(text.replace(jsonMatch[0], ""));
           return {
             card: {
               focus: sanitizeText(obj.focus || "", MAX_SHORT_LEN),
@@ -731,6 +738,31 @@
         }
       } catch {
         // Ignore malformed JSON inside ordinary replies
+      }
+    }
+
+    // 4. Fallback: explicit labeled front/back (חזית/גב) fields without :::flashcard fence
+    const hasFrontLabel = /^\s*(?:[-*•]\s*)?\*{0,2}(?:front|חזית)\*{0,2}\s*:/im.test(text);
+    const hasBackLabel = /^\s*(?:[-*•]\s*)?\*{0,2}(?:back|גב)\*{0,2}\s*:/im.test(text);
+    if (hasFrontLabel && hasBackLabel) {
+      const parsed = parseKeyValueBlock(text);
+      if (parsed.front && parsed.back) {
+        const cleanLines = text
+          .split(/\r?\n/)
+          .filter((line) => !/^\s*(?:[-*•]\s*)?\*{0,2}(?:focus|מיקוד|subject|מקצוע|topic|תת-נושא|נושא|front|חזית|back|גב|pearl|פנינה|mnemonic|זיכרון)\*{0,2}\s*:/i.test(line));
+        return {
+          card: {
+            focus: sanitizeText(parsed.focus || "", MAX_SHORT_LEN),
+            front: sanitizeText(parsed.front, MAX_TEXT_LEN),
+            back: sanitizeText(parsed.back, MAX_TEXT_LEN),
+            pearl: sanitizeText(parsed.pearl || "", 500),
+            subject: sanitizeText(parsed.subject || "", 80),
+            topic: sanitizeText(parsed.topic || parsed.focus || "", MAX_SHORT_LEN),
+            createdBy: "dr-cat",
+          },
+          cleanText: stripEmptyFences(cleanLines.join("\n")),
+          isIncomplete: false,
+        };
       }
     }
 

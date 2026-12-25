@@ -745,3 +745,127 @@ test("parseFlashcardBlock helper extracts Dr. Cat flashcard blocks cleanly", () 
   assert.equal(parsed.card.pearl, "LDH↑ + IB↑ + Hapto↓");
   assert.equal(parsed.cleanText, "הסבר קצר");
 });
+
+test("buildNotebookLmPrompt uses :::flashcard format instructions when isFlashcardRequest is true", () => {
+  const { buildNotebookLmPrompt } = require("../medgemma-chat.js");
+  const initialFc = buildNotebookLmPrompt({
+    contextText: "מקצוע: המטולוגיה\nגוף השאלה: ...",
+    includeQuestion: true,
+    userText: "צור כרטיסייה ממוקדת",
+    isFollowUp: false,
+    isFlashcardRequest: true,
+  });
+  assert.match(initialFc, /:::flashcard/);
+  assert.match(initialFc, /front:/);
+  assert.match(initialFc, /back:/);
+  assert.doesNotMatch(initialFc, /3–5 נקודות ממוקדות/);
+
+  const followUpFc = buildNotebookLmPrompt({
+    contextText: "מקצוע: המטולוגיה",
+    includeQuestion: true,
+    userText: "חדד את הכרטיסייה",
+    isFollowUp: true,
+    isFlashcardRequest: true,
+  });
+  assert.match(followUpFc, /:::flashcard/);
+  assert.match(followUpFc, /חדד את הכרטיסייה/);
+});
+
+test("evaluateReadiness checks installation, auth, notebook mapping, and provider states", () => {
+  const { evaluateReadiness } = require("../medgemma-chat.js");
+
+  assert.equal(evaluateReadiness({ available: false, provider: "notebooklm" }).reason, "unavailable");
+
+  const noExt = evaluateReadiness({
+    available: true,
+    provider: "notebooklm",
+    extInstalled: false,
+    nlmTransport: "none",
+  });
+  assert.equal(noExt.ok, false);
+  assert.equal(noExt.reason, "no-extension");
+
+  const noAuth = evaluateReadiness({
+    available: true,
+    provider: "notebooklm",
+    extInstalled: true,
+    nlmTransport: "extension",
+    nlmAuthenticated: false,
+  });
+  assert.equal(noAuth.ok, false);
+  assert.equal(noAuth.reason, "not-authenticated");
+
+  const noNb = evaluateReadiness({
+    available: true,
+    provider: "notebooklm",
+    extInstalled: true,
+    nlmTransport: "extension",
+    nlmAuthenticated: true,
+    nlmNotebookId: "",
+  });
+  assert.equal(noNb.ok, false);
+  assert.equal(noNb.reason, "no-notebook");
+
+  const readyNlm = evaluateReadiness({
+    available: true,
+    provider: "notebooklm",
+    extInstalled: true,
+    extVersion: "1.0.0",
+    nlmTransport: "extension",
+    nlmAuthenticated: true,
+    nlmNotebookId: "nb-hema",
+  });
+  assert.equal(readyNlm.ok, true);
+  assert.equal(readyNlm.reason, "ready");
+  assert.equal(readyNlm.notebookId, "nb-hema");
+  assert.equal(readyNlm.outdated, true);
+
+  assert.equal(
+    evaluateReadiness({ available: true, provider: "ollama", ollamaStatus: "offline" }).reason,
+    "ollama-offline"
+  );
+  assert.equal(
+    evaluateReadiness({ available: true, provider: "ollama", ollamaStatus: "connected", ollamaVia: "extension" }).ok,
+    true
+  );
+
+  assert.equal(
+    evaluateReadiness({
+      available: true,
+      provider: "gemini",
+      permissions: { allowCloudProviders: true },
+      hasGeminiKey: false,
+    }).reason,
+    "no-gemini-key"
+  );
+  assert.equal(
+    evaluateReadiness({
+      available: true,
+      provider: "gemini",
+      permissions: { allowCloudProviders: true },
+      hasGeminiKey: true,
+    }).ok,
+    true
+  );
+
+  assert.equal(
+    evaluateReadiness({
+      available: true,
+      provider: "hybrid",
+      permissions: { allowCloudProviders: true },
+      hasGeminiKey: false,
+      ollamaStatus: "offline",
+    }).reason,
+    "hybrid-offline"
+  );
+  assert.equal(
+    evaluateReadiness({
+      available: true,
+      provider: "hybrid",
+      permissions: { allowCloudProviders: true },
+      hasGeminiKey: true,
+      ollamaStatus: "offline",
+    }).ok,
+    true
+  );
+});

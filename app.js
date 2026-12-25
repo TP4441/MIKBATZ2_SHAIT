@@ -7222,7 +7222,7 @@
     aiApi.setAvailable(isMedGemmaAvailable());
   }
 
-  function syncMedGemmaQuestionContext(q = null) {
+  function syncMedGemmaQuestionContext(q = null, { forceRevealed = false } = {}) {
     const aiApi = window.MikbatzMedGemmaChat;
     if (!aiApi) return;
     if (!q) {
@@ -7230,7 +7230,7 @@
       return;
     }
     const att = progress.attempts?.[q.id] || null;
-    const isRevealed = Boolean(att && currentMode !== "flashcard");
+    const isRevealed = Boolean(forceRevealed || (att && currentMode !== "flashcard"));
     const commObj = communityNotes?.[q.id] || {};
     const commList = Object.values(commObj)
       .map((entry) => entry?.text || "")
@@ -8241,6 +8241,14 @@
   // ============================================================
   const FC_PREFS_KEY = "mikbatz2_fc_prefs_v1";
   const FC_PEARLS_KEY = "mikbatz2_fc_pearls_v1";
+  const FC_DECK_LABELS = {
+    daily: "חזרה יומית",
+    answered: "שאלות שעניתי",
+    weak: "טעויות ומועדפים",
+    personal: "הכרטיסיות שלי",
+    new: "חדשות",
+    cram: "קראם",
+  };
   const fcState = {
     deck: "daily",      // daily | answered | weak | personal | new | cram
     style: "recall",    // recall | tf
@@ -8253,6 +8261,7 @@
     tfGuess: null,
     requeuedNotice: "",
     editingPearl: false,
+    drCatGenerating: false,
     dialogCardId: null,
     dialogSourceQId: "",
     dialogCreatedBy: "manual",
@@ -8366,10 +8375,10 @@
     return fcState.queue[fcState.index] || null;
   }
 
-  function renderFlashcardView({ rebuildQueue = false } = {}) {
+  function renderFlashcardView({ rebuildQueue = false, keepCardId = null } = {}) {
     const view = el("flashcardView");
     if (!view) return;
-    if (rebuildQueue) rebuildFlashcardQueue();
+    if (rebuildQueue) rebuildFlashcardQueue({ keepCardId });
 
     const poolForStats = filteredList.length > 0 || filters.statuses.size > 0 || filters.search.trim() || filters.subjects.size > 0 || filters.exams.size > 0 || (filters.topics && filters.topics.size > 0) || (filters.difficulties && filters.difficulties.size > 0)
       ? filteredList
@@ -8788,7 +8797,7 @@
     showToast("🔀 תור הכרטיסיות עורבב");
   }
 
-  function saveCustomFlashcard(rawCard) {
+  function saveCustomFlashcard(rawCard, { silent = false, rebuildQueue = true, keepCardId = null } = {}) {
     const fc = window.MikbatzFlashcards;
     const now = Date.now();
     const id = rawCard?.id && progress.customFlashcards?.[rawCard.id]
@@ -8823,11 +8832,13 @@
     if (progress.customFlashcardsDeleted) delete progress.customFlashcardsDeleted[id];
     saveProgress({ syncCloud: true });
     scheduleHomeRefresh();
-    if (currentMode === "flashcard") renderFlashcardView({ rebuildQueue: true });
-    showToast(existing ? "✓ הכרטיסייה עודכנה" : "💾 נשמר ב״הכרטיסיות שלי״!", {
-      actionLabel: currentMode === "flashcard" && fcState.deck === "personal" ? "" : "פתח",
-      onAction: () => openFlashcardsDeck("personal"),
-    });
+    if (rebuildQueue && currentMode === "flashcard") renderFlashcardView({ rebuildQueue: true, keepCardId });
+    if (!silent) {
+      showToast(existing ? "✓ הכרטיסייה עודכנה" : "💾 נשמר ב״הכרטיסיות שלי״!", {
+        actionLabel: currentMode === "flashcard" && fcState.deck === "personal" ? "" : "פתח",
+        onAction: () => openFlashcardsDeck("personal"),
+      });
+    }
     return normalized;
   }
 
@@ -8895,15 +8906,225 @@
     switchMode("flashcard", { fromUser: true });
   }
 
-  function createFlashcardFromQuestion(q) {
+  function cleanDrCatCardText(api, val) {
+    const raw = String(val || "").trim();
+    if (!raw) return "";
+    return api?.stripNotebookCitations ? api.stripNotebookCitations(raw) : raw;
+  }
+
+  function buildFocusedFlashcardPrompt(card, srcQ) {
+    if (card?.isCustomFlashcard) {
+      const parts = [
+        "שפר וחדד את הכרטיסייה הבאה לגרסה ממוקדת וברורה יותר למבחן. אל תעתיק שאלה אמריקאית מלאה והחזר בלוק :::flashcard תקין עם focus, front, back ו-pearl.",
+        `חזית נוכחית: ${String(card.front || "").trim()}`,
+        `גב נוכחי: ${String(card.back || "").trim()}`,
+      ];
+      if (card.pearl) parts.push(`פנינה נוכחית: ${String(card.pearl).trim()}`);
+      return parts.join("\n");
+    }
+    if (srcQ) {
+      return "צור גרסה ממוקדת של כרטיסיית לימוד מהעיקרון הקליני המרכזי של השאלה הזו. אל תעתיק את כל השאלה האמריקאית ואת המסיחים — זקק את הנקודה הקריטית למבחן והחזר בלוק :::flashcard תקין עם focus, front, back ו-pearl.";
+    }
+    return "צור כרטיסיית לימוד ממוקדת למבחן והחזר בלוק :::flashcard תקין עם focus, front, back ו-pearl.";
+  }
+
+  async function createFocusedFlashcardWithDrCat(card, { triggerBtn = null, switchToPersonal = true } = {}) {
+    if (!card || fcState.drCatGenerating) return null;
+    const isCustom = Boolean(card.isCustomFlashcard);
+    const srcQ = isCustom ? (Q_MAP.get(card.sourceQuestionId) || null) : card;
+    const isGeneral = !srcQ;
+    const prevDeck = fcState.deck;
+    const prevCardId = card.id;
+    const originalBtnText = triggerBtn?.textContent || "";
+
+    const setBtnBusy = (label) => {
+      if (!triggerBtn) return;
+      triggerBtn.setAttribute("aria-busy", "true");
+      triggerBtn.setAttribute("aria-disabled", "true");
+      triggerBtn.textContent = label;
+    };
+    const restoreBtn = () => {
+      if (!triggerBtn) return;
+      triggerBtn.removeAttribute("aria-busy");
+      triggerBtn.removeAttribute("aria-disabled");
+      if (originalBtnText) triggerBtn.textContent = originalBtnText;
+    };
+
+    const openManualFallback = (draftExtra = {}) => {
+      openCustomFlashcardDialog({
+        subject: srcQ ? getSubject(srcQ) : (card.subject || "אישיות"),
+        topic: card.topic || srcQ?.topic || "",
+        front: card.isCustomFlashcard ? card.front : "",
+        back: srcQ
+          ? (srcQ.correct || []).map((i) => srcQ.options?.[i]?.text || "").filter(Boolean).join(" / ")
+          : (card.back || ""),
+        pearl: srcQ ? (srcQ.explanation || "") : (card.pearl || ""),
+        sourceQuestionId: srcQ?.id || card.sourceQuestionId || "",
+        createdBy: "manual",
+        ...draftExtra,
+      });
+    };
+
+    if (!isMedGemmaAvailable()) {
+      showToast("ד״ר חתול זמין במחשב בלבד (ומחוץ לסימולציה פעילה) — נפתח טופס לכרטיסייה ידנית.");
+      openManualFallback();
+      return null;
+    }
+
+    fcState.drCatGenerating = true;
+    setBtnBusy("⏳ בודק את ד״ר חתול...");
+    try {
+      const api = await ensureMedGemmaChat();
+      if (!api) {
+        showToast("לא ניתן לטעון את רכיב ד״ר חתול כרגע.");
+        return null;
+      }
+      if (api.isBusy?.()) {
+        showToast("ד״ר חתול כבר עונה כרגע — המתן לסיום או עצור את התשובה.");
+        return null;
+      }
+
+      // Step 1: Verify Dr. Cat installation & active provider readiness
+      const subjectLabel = srcQ ? formatSubject(getSubject(srcQ)) : (card.subject || "");
+      const readiness = typeof api.checkReadiness === "function"
+        ? await api.checkReadiness({
+            force: true,
+            question: srcQ
+              ? {
+                  id: srcQ.id,
+                  subject: subjectLabel,
+                  baseSubject: srcQ.baseSubject || "",
+                  topic: srcQ.topic || "",
+                }
+              : null,
+            topic: srcQ?.topic || card.topic || "",
+            subjectText: `${subjectLabel} ${card.topic || ""} ${card.front || ""}`.trim(),
+            isGeneral,
+          })
+        : { ok: true };
+
+      if (!readiness?.ok) {
+        const shouldOpenSettings =
+          readiness?.reason === "no-notebook" || readiness?.reason === "no-gemini-key";
+        api.open?.({ skipAutoLoad: true, openSettings: shouldOpenSettings });
+        const msgByReason = {
+          "no-extension": "תוסף ד״ר חתול לא מותקן או לא מגיב — נפתחו שלבי ההתקנה בצד.",
+          "not-authenticated": "התוסף מותקן, אך יש להתחבר ל-NotebookLM — נפתחו ההוראות בצד.",
+          "no-notebook": "לא הוגדרה מחברת NotebookLM לנושא זה — נפתח מיפוי המחברות בהגדרות.",
+          "ollama-offline": "Ollama המקומי לא פעיל כרגע — נפתחו אפשרויות החיבור בצד.",
+          "no-gemini-key": "נדרש להזין מפתח Gemini API — נפתחו ההגדרות בצד.",
+          "hybrid-offline": "אין ספק AI מחובר כרגע — נפתחו אפשרויות החיבור בצד.",
+        };
+        showToast(msgByReason[readiness?.reason] || readiness?.message || "ד״ר חתול לא מוכן עדיין — בדוק את החיבור בצד.");
+        return null;
+      }
+
+      // Step 2: Configure question context (revealed, spoiler-free disabled) & send prompt
+      setBtnBusy("⏳ יוצר כרטיסייה...");
+      api.setActiveTab?.(isGeneral ? "general" : "question");
+      if (!isGeneral && srcQ) {
+        syncMedGemmaQuestionContext(srcQ, { forceRevealed: true });
+      }
+      api.open?.({ skipAutoLoad: true });
+
+      const prompt = buildFocusedFlashcardPrompt(card, srcQ);
+      const res = await api.sendMessage?.(prompt, {
+        forceIncludeQuestion: !isGeneral,
+        disableHintMode: true,
+        forceFlashcard: true,
+      });
+
+      if (!res?.ok) {
+        showToast(
+          res?.aborted
+            ? "יצירת הכרטיסייה נעצרה."
+            : (res?.error ? `ד״ר חתול החזיר שגיאה: ${res.error}` : "לא התקבלה תשובה תקינה מד״ר חתול.")
+        );
+        return null;
+      }
+
+      // Step 3: Pull Dr. Cat's response and create "כרטיסיה שלי"
+      const parsed = res.parsedCard || api.parseFlashcardBlock?.(res.content || "")?.card || null;
+      const front = cleanDrCatCardText(api, parsed?.front);
+      const back = cleanDrCatCardText(api, parsed?.back);
+      const pearl = cleanDrCatCardText(api, parsed?.pearl);
+      const subject = parsed?.subject || (srcQ ? getSubject(srcQ) : (card.subject || "אישיות"));
+      const topic = cleanDrCatCardText(api, parsed?.topic || parsed?.focus || card.topic || srcQ?.topic || "");
+      const sourceQuestionId = srcQ?.id || card.sourceQuestionId || "";
+
+      if (front && back) {
+        const saved = saveCustomFlashcard(
+          { front, back, pearl, subject, topic, sourceQuestionId, createdBy: "dr-cat" },
+          { silent: true, rebuildQueue: false }
+        );
+        if (!saved) return null;
+        res.markSaved?.(saved.id);
+
+        if (switchToPersonal && currentMode === "flashcard") {
+          fcState.deck = "personal";
+          saveFcPrefs();
+          renderFlashcardView({ rebuildQueue: true, keepCardId: saved.id });
+          showToast("🐱 נוצרה כרטיסייה שלי חדשה מד״ר חתול!", {
+            actionLabel: prevDeck !== "personal" ? `חזור ל${FC_DECK_LABELS[prevDeck] || "חפיסה הקודמת"}` : "",
+            onAction: () => {
+              fcState.deck = prevDeck;
+              saveFcPrefs();
+              renderFlashcardView({ rebuildQueue: true, keepCardId: prevCardId });
+            },
+          });
+        } else {
+          if (currentMode === "flashcard") renderFlashcardView({ rebuildQueue: true, keepCardId: prevCardId });
+          showToast("🐱 נוצרה כרטיסייה שלי חדשה מד״ר חתול!", {
+            actionLabel: "פתח בכרטיסיות שלי",
+            onAction: () => {
+              fcState.deck = "personal";
+              saveFcPrefs();
+              switchMode("flashcard", { fromUser: true });
+              renderFlashcardView({ rebuildQueue: true, keepCardId: saved.id });
+            },
+          });
+        }
+        return saved;
+      }
+
+      // If Dr. Cat answered in free text without both front & back, preserve the reply in the editor dialog
+      const fallbackText = cleanDrCatCardText(api, res.content || "");
+      if (fallbackText) {
+        showToast("ד״ר חתול ענה, אך ללא מבנה כרטיסייה מלא — פתחנו עריכה עם המענה שלו.");
+        openCustomFlashcardDialog(
+          {
+            subject,
+            topic,
+            front: front || (card.isCustomFlashcard ? card.front : ""),
+            back: back || fallbackText.slice(0, 2000),
+            pearl,
+            sourceQuestionId,
+            createdBy: "dr-cat",
+          },
+          (saved) => {
+            if (saved?.id) res.markSaved?.(saved.id);
+          }
+        );
+        return null;
+      }
+
+      showToast("ד״ר חתול החזיר תשובה ריקה — נסה שוב.");
+      return null;
+    } catch (err) {
+      showToast(`שגיאה ביצירת הכרטיסייה: ${err?.message || "שגיאה לא ידועה"}`);
+      return null;
+    } finally {
+      fcState.drCatGenerating = false;
+      restoreBtn();
+    }
+  }
+
+  function createFlashcardFromQuestion(q, options = {}) {
     if (!q) return;
     if (isMedGemmaAvailable()) {
-      void ensureMedGemmaChat().then((api) => {
-        if (!api) return;
-        syncMedGemmaQuestionContext(q);
-        api.open?.();
-        const prompt = "צור כרטיסיית לימוד ממוקדת מהעיקרון הקליני של השאלה הזו (בפורמט :::flashcard). אל תעתיק את כל השאלה האמריקאית — זקק את הנקודה החשובה למבחן.";
-        api.sendMessage?.(prompt);
+      void createFocusedFlashcardWithDrCat(q, {
+        triggerBtn: options.triggerBtn || null,
+        switchToPersonal: Boolean(options.switchToPersonal),
       });
     } else {
       openCustomFlashcardDialog({
@@ -15302,17 +15523,13 @@
       const srcId = card?.isCustomFlashcard ? card.sourceQuestionId : card?.id;
       if (srcId && Q_MAP.has(srcId)) jumpToQuestionInPractice(srcId);
     });
-    el("btnFcAskDrCat")?.addEventListener("click", () => {
+    el("btnFcAskDrCat")?.addEventListener("click", (e) => {
       const card = getCurrentFcCard();
       if (!card) return;
-      const srcQ = card.isCustomFlashcard ? Q_MAP.get(card.sourceQuestionId) : card;
-      if (srcQ) createFlashcardFromQuestion(srcQ);
-      else if (isMedGemmaAvailable()) {
-        void ensureMedGemmaChat().then((api) => {
-          api?.open?.();
-          api?.sendMessage?.(`שפר וחדד את הכרטיסייה הזו (בפורמט :::flashcard):\nחזית: ${card.front}\nגב: ${card.back}`);
-        });
-      }
+      void createFocusedFlashcardWithDrCat(card, {
+        triggerBtn: e.currentTarget,
+        switchToPersonal: true,
+      });
     });
     el("btnCloseCustomFcDialog")?.addEventListener("click", closeCustomFlashcardDialog);
     el("btnCancelCustomFc")?.addEventListener("click", closeCustomFlashcardDialog);

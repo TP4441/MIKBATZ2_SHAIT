@@ -763,6 +763,8 @@
   let idleMicroTimer = null;
   let correctStreak = 0;
   let nlmLoginPollTimer = null;
+  let nlmStatusPromise = null;
+  let nlmStatusIsForced = false;
   let spritesPreloaded = false;
   let activeAbortController = null;
   let callbacks = {
@@ -1146,7 +1148,8 @@
       return extensionState.installed;
     }
     if (extensionState.installed && !force) return true;
-    const pingRes = await extTransport.ping(extTransport.isFlagPresent() ? 1000 : 350);
+    const timeoutMs = extTransport.isFlagPresent() ? (force ? 1500 : 1000) : 350;
+    const pingRes = await extTransport.ping(timeoutMs);
     extensionState.checked = true;
     extensionState.installed = Boolean(pingRes?.ok);
     extensionState.version = pingRes?.version || "";
@@ -1940,70 +1943,79 @@
   }
 
   async function loadNlmStatus(force = false, { allowBridgeFallback = false } = {}) {
-    if (nlmState.loading) return nlmState;
+    if (nlmStatusPromise) {
+      if (!force || nlmStatusIsForced) return nlmStatusPromise;
+      await nlmStatusPromise;
+    }
     if (nlmState.loaded && !force) return nlmState;
 
     nlmState.loading = true;
+    nlmStatusIsForced = Boolean(force);
     nlmState.map = loadLocalNlmMap();
     renderNlmSettingsUI();
-    try {
-      // Priority 1: Chrome/Edge MV3 Extension (zero PNA popup, personal session)
-      const hasExt = await detectExtensionBridge(force);
-      if (hasExt) {
-        const data = await extTransport.request("NLM_STATUS", { force }, { timeoutMs: 12000 });
-        nlmState.transport = "extension";
-        nlmState.installed = true;
-        nlmState.authenticated = Boolean(data?.authenticated);
-        nlmState.notebooks = Array.isArray(data?.notebooks) ? data.notebooks : [];
-        nlmState.map = loadLocalNlmMap();
-        nlmState.error = data?.error || "";
-        nlmState.loaded = true;
-        return nlmState;
-      }
-
-      // Priority 2: Admin / localhost server.py bridge (never auto-probed for public users!)
-      if (permissions.allowLocalBridgeAutoProbe || allowBridgeFallback) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 8000);
-        const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/status`, {
-          method: "GET",
-          signal: controller.signal,
-        });
-        clearTimeout(timer);
-        const data = await res.json();
-        nlmState.transport = "bridge";
-        nlmState.installed = Boolean(data?.installed);
-        nlmState.authenticated = Boolean(data?.authenticated);
-        nlmState.notebooks = Array.isArray(data?.notebooks) ? data.notebooks : [];
-        if (permissions.allowCloudProviders && data?.map && typeof data.map === "object") {
-          nlmState.map = normalizeNlmMap(data.map);
-        } else {
+    nlmStatusPromise = (async () => {
+      try {
+        // Priority 1: Chrome/Edge MV3 Extension (zero PNA popup, personal session)
+        const hasExt = await detectExtensionBridge(force);
+        if (hasExt) {
+          const data = await extTransport.request("NLM_STATUS", { force }, { timeoutMs: 12000 });
+          nlmState.transport = "extension";
+          nlmState.installed = true;
+          nlmState.authenticated = Boolean(data?.authenticated);
+          nlmState.notebooks = Array.isArray(data?.notebooks) ? data.notebooks : [];
           nlmState.map = loadLocalNlmMap();
+          nlmState.error = data?.error || "";
+          nlmState.loaded = true;
+          return nlmState;
         }
-        nlmState.error = data?.error || "";
-        nlmState.loaded = true;
-        return nlmState;
-      }
 
-      // Public user without extension: stay silent (no localhost fetch, no PNA popup)
-      nlmState.transport = "none";
-      nlmState.installed = false;
-      nlmState.authenticated = false;
-      nlmState.notebooks = [];
-      nlmState.error = "";
-      nlmState.loaded = true;
-    } catch (err) {
-      nlmState.loaded = true;
-      nlmState.authenticated = false;
-      nlmState.error = err?.message || "לא הצלחתי לבדוק את החיבור ל-NotebookLM";
-    } finally {
-      nlmState.loading = false;
-      renderNlmSettingsUI();
-      renderContextBar();
-      renderStatusUI();
-      if (drawerOpen) renderMessages();
-    }
-    return nlmState;
+        // Priority 2: Admin / localhost server.py bridge (never auto-probed for public users!)
+        if (permissions.allowLocalBridgeAutoProbe || allowBridgeFallback) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 8000);
+          const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/status`, {
+            method: "GET",
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+          const data = await res.json();
+          nlmState.transport = "bridge";
+          nlmState.installed = Boolean(data?.installed);
+          nlmState.authenticated = Boolean(data?.authenticated);
+          nlmState.notebooks = Array.isArray(data?.notebooks) ? data.notebooks : [];
+          if (permissions.allowCloudProviders && data?.map && typeof data.map === "object") {
+            nlmState.map = normalizeNlmMap(data.map);
+          } else {
+            nlmState.map = loadLocalNlmMap();
+          }
+          nlmState.error = data?.error || "";
+          nlmState.loaded = true;
+          return nlmState;
+        }
+
+        // Public user without extension: stay silent (no localhost fetch, no PNA popup)
+        nlmState.transport = "none";
+        nlmState.installed = false;
+        nlmState.authenticated = false;
+        nlmState.notebooks = [];
+        nlmState.error = "";
+        nlmState.loaded = true;
+      } catch (err) {
+        nlmState.loaded = true;
+        nlmState.authenticated = false;
+        nlmState.error = err?.message || "לא הצלחתי לבדוק את החיבור ל-NotebookLM";
+      } finally {
+        nlmState.loading = false;
+        nlmStatusIsForced = false;
+        nlmStatusPromise = null;
+        renderNlmSettingsUI();
+        renderContextBar();
+        renderStatusUI();
+        if (drawerOpen) renderMessages();
+      }
+      return nlmState;
+    })();
+    return nlmStatusPromise;
   }
 
   function isNlmAuthErrorMessage(msg, errorCode = "") {
@@ -2143,8 +2155,31 @@
     "השתמש בבולטים קצרים (3–5 נקודות ממוקדות או שלילה במשפט אחד לכל מסיח) והדגש רק את השורה התחתונה למבחן.",
   ].join(" ");
 
-  function buildNotebookLmPrompt({ contextText = "", includeQuestion = false, userText = "", isFollowUp = false } = {}) {
+  const NLM_FLASHCARD_FORMAT_INSTRUCTION = [
+    "הנחיית פורמט חובה (כרטיסיית לימוד): ללא הקדמות, ללא חזרה על כל השאלה האמריקאית וללא רשימת מסיחים.",
+    "זקק את העיקרון הקליני המרכזי והחזר בדיוק את הבלוק הבא:",
+    ":::flashcard",
+    "focus: <2-5 מילים המגדירות את המיקוד>",
+    "front: <שאלת שליפה חדה וממוקדת בעברית רפואית עם מונחים באנגלית>",
+    "back: <תשובה מדויקת וממוקדת, עד 3-4 שורות קצרות>",
+    "pearl: <פנינת זיכרון קצרה או מנימוניק למבחן>",
+    ":::",
+  ].join("\n");
+
+  function buildNotebookLmPrompt({
+    contextText = "",
+    includeQuestion = false,
+    userText = "",
+    isFollowUp = false,
+    isFlashcardRequest = false,
+  } = {}) {
     const cleanText = String(userText || "").trim();
+    if (isFlashcardRequest) {
+      if (includeQuestion && contextText) {
+        return `${contextText}\n\n${NLM_FLASHCARD_FORMAT_INSTRUCTION}\n\nבקשת הסטודנט: ${cleanText}`;
+      }
+      return `${NLM_FLASHCARD_FORMAT_INSTRUCTION}\n\nבקשת הסטודנט: ${cleanText}`;
+    }
     if (isFollowUp) {
       return `[תשובה קצרה ותכלסית בבולטים, ללא הקדמות או חזרות]\n${cleanText}`;
     }
@@ -2152,6 +2187,188 @@
       return `${contextText}\n\n${NLM_CONCISE_STYLE_INSTRUCTION}\n\nשאלת הסטודנט: ${cleanText}`;
     }
     return `${NLM_CONCISE_STYLE_INSTRUCTION}\n\n${cleanText}`;
+  }
+
+  function evaluateReadiness({
+    available: isAvail = true,
+    provider = DEFAULT_PROVIDER,
+    permissions: perms = {},
+    extInstalled = false,
+    extVersion = "",
+    nlmTransport = "none",
+    nlmAuthenticated = false,
+    nlmNotebookId = "",
+    nlmError = "",
+    ollamaStatus = "offline",
+    ollamaVia = "direct",
+    ollamaModels = [],
+    ollamaError = "",
+    hasGeminiKey = false,
+  } = {}) {
+    const safeProvider = sanitizeProvider(provider, perms);
+    if (!isAvail) {
+      return {
+        ok: false,
+        reason: "unavailable",
+        provider: safeProvider,
+        message: "ד״ר חתול זמין במחשב בלבד ומחוץ לסימולציית מבחן פעילה.",
+      };
+    }
+    if (safeProvider === "notebooklm") {
+      const hasBridgeOrExt = Boolean(
+        extInstalled || nlmTransport === "extension" || nlmTransport === "bridge"
+      );
+      if (!hasBridgeOrExt) {
+        return {
+          ok: false,
+          reason: "no-extension",
+          provider: safeProvider,
+          message: "תוסף ד״ר חתול אינו מותקן או אינו מגיב בדפדפן זה.",
+        };
+      }
+      if (!nlmAuthenticated) {
+        return {
+          ok: false,
+          reason: "not-authenticated",
+          provider: safeProvider,
+          message: nlmError
+            ? `התוסף מותקן, אך החיבור ל-NotebookLM נכשל: ${nlmError}`
+            : "התוסף מותקן, אך יש להתחבר ל-NotebookLM בדפדפן זה.",
+        };
+      }
+      if (!nlmNotebookId) {
+        return {
+          ok: false,
+          reason: "no-notebook",
+          provider: safeProvider,
+          message: "לא נבחרה מחברת NotebookLM לנושא זה — פתח מיפוי מחברות בהגדרות ד״ר חתול.",
+        };
+      }
+      return {
+        ok: true,
+        reason: "ready",
+        provider: safeProvider,
+        transport: nlmTransport || (extInstalled ? "extension" : "none"),
+        notebookId: nlmNotebookId,
+        version: extVersion || "",
+        outdated: isExtensionOutdated(extVersion, DR_HATUL_EXPECTED_EXT_VERSION),
+      };
+    }
+    if (safeProvider === "ollama") {
+      if (ollamaStatus !== "connected") {
+        return {
+          ok: false,
+          reason: "ollama-offline",
+          provider: safeProvider,
+          message: ollamaError
+            ? `Ollama לא זמין כרגע: ${ollamaError}`
+            : "Ollama המקומי לא פעיל או לא מחובר כרגע.",
+        };
+      }
+      return {
+        ok: true,
+        reason: "ready",
+        provider: safeProvider,
+        via: ollamaVia,
+        models: Array.isArray(ollamaModels) ? ollamaModels : [],
+      };
+    }
+    if (safeProvider === "gemini") {
+      if (!hasGeminiKey) {
+        return {
+          ok: false,
+          reason: "no-gemini-key",
+          provider: safeProvider,
+          message: "נדרש להזין מפתח Gemini API בהגדרות ד״ר חתול.",
+        };
+      }
+      return { ok: true, reason: "ready", provider: safeProvider };
+    }
+    // hybrid
+    if (!hasGeminiKey && ollamaStatus !== "connected") {
+      return {
+        ok: false,
+        reason: "hybrid-offline",
+        provider: safeProvider,
+        message: "מצב היברידי לא זמין: נדרש מפתח Gemini API או Ollama מחובר.",
+      };
+    }
+    return {
+      ok: true,
+      reason: "ready",
+      provider: safeProvider,
+      hasGeminiKey: Boolean(hasGeminiKey),
+      ollamaConnected: ollamaStatus === "connected",
+    };
+  }
+
+  async function checkReadiness({
+    force = true,
+    question = null,
+    topic = "",
+    subjectText = "",
+    isGeneral = false,
+  } = {}) {
+    const provider = sanitizeProvider(settings.provider || DEFAULT_PROVIDER, permissions);
+    const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
+    if (!available) {
+      return evaluateReadiness({ available: false, provider, permissions });
+    }
+    if (provider === "notebooklm") {
+      await loadNlmStatus(force, { allowBridgeFallback: permissions.allowLocalBridgeAutoProbe });
+      const skills = getSkillsApi();
+      const targetQ = isGeneral ? null : (question || currentCtx.question);
+      const targetTopic = isGeneral ? "" : (topic || currentCtx.topic || "");
+      const subjSkill = skills
+        ? skills.detectSubjectSkill(targetQ, targetTopic, subjectText)
+        : { id: "general", label: "מקבץ 2" };
+      const targetThreadKey = isGeneral
+        ? "__general__"
+        : (targetQ?.id || getActiveThreadKey());
+      const notebookId =
+        nlmState.manualNotebookByThread[targetThreadKey] ||
+        resolveNotebookForSubject(subjSkill);
+      return evaluateReadiness({
+        available,
+        provider,
+        permissions,
+        extInstalled: extensionState.installed,
+        extVersion: extensionState.version,
+        nlmTransport: nlmState.transport,
+        nlmAuthenticated: nlmState.authenticated,
+        nlmNotebookId: notebookId,
+        nlmError: nlmState.error,
+      });
+    }
+    if (provider === "ollama") {
+      if (force || connectionState.status !== "connected") {
+        await checkConnection({ userInitiated: true });
+      }
+      return evaluateReadiness({
+        available,
+        provider,
+        permissions,
+        extInstalled: extensionState.installed,
+        extVersion: extensionState.version,
+        ollamaStatus: connectionState.status,
+        ollamaVia: connectionState.via,
+        ollamaModels: connectionState.models,
+        ollamaError: connectionState.error,
+      });
+    }
+    if (provider === "hybrid" && !hasGeminiKey && (force || connectionState.status !== "connected")) {
+      await checkConnection({ userInitiated: true });
+    }
+    return evaluateReadiness({
+      available,
+      provider,
+      permissions,
+      hasGeminiKey,
+      ollamaStatus: connectionState.status,
+      ollamaVia: connectionState.via,
+      ollamaModels: connectionState.models,
+      ollamaError: connectionState.error,
+    });
   }
 
   async function askNotebookLm({ notebookId, subjectId, prompt, conversationId }, signal) {
@@ -3233,7 +3450,9 @@
 
   async function sendMessage(rawText, options = {}) {
     const text = String(rawText ?? el("medgemmaInput")?.value ?? "").trim();
-    if (!text || isStreaming || !available) return;
+    if (!text) return { ok: false, reason: "empty" };
+    if (isStreaming) return { ok: false, reason: "busy" };
+    if (!available) return { ok: false, reason: "unavailable" };
     touchActivity({ render: false });
 
     if (el("medgemmaInput") && !options.reuseLastUserMsg) {
@@ -3260,12 +3479,12 @@
 
     const requestedProvider = options.providerOverride || settings.provider || DEFAULT_PROVIDER;
     const provider = sanitizeProvider(requestedProvider, permissions);
-    if (provider === "notebooklm" && !nlmState.loaded && !nlmState.loading) {
-      await loadNlmStatus();
+    if (provider === "notebooklm" && (!nlmState.loaded || nlmState.loading)) {
+      await loadNlmStatus(false, { allowBridgeFallback: permissions.allowLocalBridgeAutoProbe });
     }
     if (provider === "notebooklm" && nlmState.loaded && !nlmState.authenticated) {
       renderOnboardingCard(el("medgemmaMessages"), "notebooklm");
-      return;
+      return { ok: false, reason: "not-authenticated", error: nlmState.error || "נדרשת התחברות ל-NotebookLM" };
     }
 
     const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
@@ -3274,18 +3493,18 @@
       el("medgemmaSettingsPanel")?.classList.remove("hidden");
       el("medgemmaGeminiKeyInput")?.focus();
       renderMessages();
-      return;
+      return { ok: false, reason: "no-gemini-key", error: "נדרש מפתח Gemini API" };
     }
 
     if (provider === "ollama" && connectionState.status !== "connected") {
       const ok = await checkConnection({ userInitiated: true });
-      if (!ok) return;
+      if (!ok) return { ok: false, reason: "ollama-offline", error: connectionState.error || "Ollama לא מחובר" };
     } else if (provider === "hybrid" && connectionState.status === "unknown") {
       const ok = await checkConnection({ userInitiated: true });
-      if (!ok && !hasGeminiKey) return;
+      if (!ok && !hasGeminiKey) return { ok: false, reason: "hybrid-offline", error: connectionState.error || "אין ספק AI זמין" };
     } else if (provider === "hybrid" && !hasGeminiKey && connectionState.status !== "connected") {
       const ok = await checkConnection({ userInitiated: true });
-      if (!ok) return;
+      if (!ok) return { ok: false, reason: "hybrid-offline", error: connectionState.error || "אין ספק AI זמין" };
     }
 
     if (!hasTrailingSameUser) {
@@ -3293,10 +3512,11 @@
     }
 
     // Prepare context prompt + optional clinical image (skip re-sending image on text-only follow-ups)
-    const includeQ = activeTab === "question" && toggles.includeQuestion;
-    const isHint = activeTab === "question" && toggles.hintMode;
+    const includeQ = activeTab === "question" && (options.forceIncludeQuestion || toggles.includeQuestion);
+    const isHint = options.disableHintMode ? false : (activeTab === "question" && toggles.hintMode);
     const contextText = buildQuestionContextPrompt({
       ...currentCtx,
+      isRevealed: options.disableHintMode ? true : currentCtx.isRevealed,
       includeQuestion: includeQ,
       includeCommunity: activeTab === "question" && toggles.includeCommunity,
       hintMode: isHint,
@@ -3330,15 +3550,17 @@
         )
       : { id: "general", label: "מקבץ 2", icon: "📚", prompt: "" };
     const taskSkill = skills
-      ? skills.detectTaskSkill({
-          isGeneral,
-          hintMode: isHint,
-          isRevealed: Boolean(currentCtx.isRevealed),
-          hasImage: imagesPayload.length > 0,
-          userText: text,
-          isFollowUp: priorMsgs.length > 0,
-        })
-      : { id: "explain", label: "הסבר", numPredict: 900, prompt: "" };
+      ? options.forceFlashcard
+        ? skills.TASK_SKILLS.flashcard
+        : skills.detectTaskSkill({
+            isGeneral,
+            hintMode: isHint,
+            isRevealed: Boolean(options.disableHintMode || currentCtx.isRevealed),
+            hasImage: imagesPayload.length > 0,
+            userText: text,
+            isFollowUp: priorMsgs.length > 0,
+          })
+      : { id: options.forceFlashcard ? "flashcard" : "explain", label: "הסבר", numPredict: 900, prompt: "" };
 
     const recentPriorMsgs = priorMsgs.slice(-4);
     const pass1OutputLang = modeCfg.twoStage ? "en" : modeCfg.outputLang;
@@ -3423,6 +3645,9 @@
     let totalEvalCount = 0;
     let totalEvalNs = 0;
     let completedCleanly = false;
+    let wasAborted = false;
+    let lastErrorMessage = "";
+    let lastErrorCode = "";
     let activeNlmNotebookId = "";
 
     const updateLiveBubble = () => {
@@ -3591,6 +3816,7 @@
           includeQuestion: includeQ,
           userText: text,
           isFollowUp: Boolean(existingConvId),
+          isFlashcardRequest: Boolean(options.forceFlashcard || taskSkill.id === "flashcard"),
         });
         const nlmRes = await askNotebookLm(
           {
@@ -3741,10 +3967,13 @@
       completedCleanly = true;
     } catch (err) {
       if (err?.name === "AbortError") {
+        wasAborted = true;
         if (!assistantMsg.content) assistantMsg.content = "_התשובה נעצרה._";
       } else {
         const errMsg = err?.message || "לא ידוע";
         const errCode = err?.errorCode || "";
+        lastErrorMessage = errMsg;
+        lastErrorCode = errCode;
         if (isNlmAuthErrorMessage(errMsg, errCode)) {
           assistantMsg.content = `⚠️ נדרשת התחברות מחדש ל-NotebookLM: ${errMsg}`;
           assistantMsg.isNlmAuthError = true;
@@ -3781,6 +4010,26 @@
         renderMascotUI();
       }
     }
+
+    const cleanedFinal = stripAssistantPreamble(assistantMsg.content || "");
+    const parsedFc = completedCleanly ? parseFlashcardBlock(cleanedFinal) : { card: null, cleanText: cleanedFinal, isIncomplete: false };
+    return {
+      ok: completedCleanly,
+      aborted: wasAborted,
+      content: completedCleanly ? cleanedFinal : "",
+      parsedCard: parsedFc.card || null,
+      isIncomplete: Boolean(parsedFc.isIncomplete),
+      messageId: assistantMsg.id,
+      threadKey,
+      error: lastErrorMessage,
+      errorCode: lastErrorCode,
+      markSaved(savedCardId) {
+        if (!savedCardId) return;
+        assistantMsg.savedCardId = savedCardId;
+        saveHistory();
+        if (drawerOpen) renderMessages();
+      },
+    };
   }
 
   function stopStreaming() {
@@ -3809,7 +4058,23 @@
     syncAvailabilityUI();
   }
 
-  function open() {
+  function setActiveTab(tab) {
+    const nextTab = tab === "general" ? "general" : "question";
+    activeTab = nextTab;
+    const isQ = nextTab === "question";
+    el("mgTabQuestion")?.classList.toggle("active", isQ);
+    el("mgTabQuestion")?.setAttribute("aria-selected", isQ ? "true" : "false");
+    el("mgTabGeneral")?.classList.toggle("active", !isQ);
+    el("mgTabGeneral")?.setAttribute("aria-selected", !isQ ? "true" : "false");
+    if (drawerOpen) {
+      renderModeBar();
+      renderContextBar();
+      renderQuickPrompts();
+      renderMessages();
+    }
+  }
+
+  function open(opts = {}) {
     if (!available) return;
     drawerOpen = true;
     touchActivity({ render: false });
@@ -3822,25 +4087,32 @@
     if (typeof document !== "undefined") {
       document.body.classList.add("medgemma-open");
     }
+    if (opts?.openSettings) {
+      el("medgemmaSettingsPanel")?.classList.remove("hidden");
+    }
     renderModeBar();
     renderProviderSpecificUI();
     renderContextBar();
     renderQuickPrompts();
     renderMessages();
-    if (settings.provider === "notebooklm") {
-      if (!nlmState.loaded && !nlmState.loading) {
-        loadNlmStatus();
+    if (!opts?.skipAutoLoad) {
+      if (settings.provider === "notebooklm") {
+        if (!nlmState.loaded && !nlmState.loading) {
+          loadNlmStatus();
+        } else {
+          renderMascotUI();
+        }
+      } else if (connectionState.status === "unknown") {
+        // Passive check only: checks extension (zero PNA); only probes 127.0.0.1 for admin localhost.
+        checkConnection({ userInitiated: false }).then((ok) => {
+          if (ok) warmupActiveModel();
+        });
+      } else if (!isStreaming && connectionState.status === "connected") {
+        warmupActiveModel();
+        setTransientMood("talking", 1800);
       } else {
         renderMascotUI();
       }
-    } else if (connectionState.status === "unknown") {
-      // Passive check only: checks extension (zero PNA); only probes 127.0.0.1 for admin localhost.
-      checkConnection({ userInitiated: false }).then((ok) => {
-        if (ok) warmupActiveModel();
-      });
-    } else if (!isStreaming && connectionState.status === "connected") {
-      warmupActiveModel();
-      setTransientMood("talking", 1800);
     } else {
       renderMascotUI();
     }
@@ -4173,12 +4445,16 @@
     toggle,
     isOpen: () => drawerOpen,
     isAvailable: () => available,
+    isBusy: () => isStreaming,
     setAvailable,
     setPermissions,
+    setActiveTab,
     setMode,
     getMode: () => settings.mode,
     setQuestionContext,
     checkConnection,
+    checkReadiness,
+    evaluateReadiness,
     sendMessage,
     stopStreaming,
     setTransientMood,
