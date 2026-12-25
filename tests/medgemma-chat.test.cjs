@@ -869,3 +869,67 @@ test("evaluateReadiness checks installation, auth, notebook mapping, and provide
     true
   );
 });
+
+test("skills.detectSubjectSkill lets the declared subject win over topic keywords", () => {
+  const cases = [
+    [{ subject: "כבד" }, "דלקת כבד חריפה", "hepatology"],
+    [{ subject: "כבד" }, "דלקת כבד אוטואימונית", "hepatology"],
+    [{ subject: "כבד" }, "דלקת כבד נגיפית", "hepatology"],
+    [{ subject: "עיכול" }, "מחלת מעי דלקתית IBD", "gastro"],
+    [{ subject: "עיכול" }, "אנטיביוטיקה", "gastro"],
+    [{ subject: "פתולוגיה", baseSubject: "כבד" }, "דלקת כבד", "pathology"],
+    [{ subject: "אישיות", baseSubject: "עיכול" }, "דלקת", "gastro"],
+    [{ subject: "אישיות" }, "שחמת", "hepatology"],
+  ];
+  cases.forEach(([q, topic, expected]) => {
+    assert.equal(skills.detectSubjectSkill(q, topic).id, expected, `${q.subject} + ${topic}`);
+  });
+  assert.equal(skills.detectSubjectSkill(null, "", "מה הטיפול באנמיה?").id, "hematology");
+});
+
+test("every subtopic in Cluster-2-Topics.json routes to its own subject", () => {
+  const { taxonomy } = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "Cluster-2-Topics.json"), "utf8"));
+  const expected = {
+    המטולוגיה: "hematology",
+    זיהומיות: "infectious",
+    כבד: "hepatology",
+    עיכול: "gastro",
+    פתולוגיה: "pathology",
+  };
+  Object.entries(expected).forEach(([subject, id]) => {
+    assert.ok(taxonomy[subject]?.length, `taxonomy has ${subject}`);
+    taxonomy[subject].forEach((topic) => {
+      assert.equal(skills.detectSubjectSkill({ subject }, topic).id, id, `${subject} + ${topic}`);
+    });
+  });
+});
+
+test("resolveEffectiveNotebookId prefers a manual choice and can ignore the free-chat one", () => {
+  const { resolveEffectiveNotebookId } = require("../medgemma-chat.js");
+  const map = { defaultNotebookId: "nb-default", subjects: { hepatology: { id: "nb-liver" } } };
+  const liver = { id: "hepatology" };
+
+  assert.equal(
+    resolveEffectiveNotebookId({ threadKey: "q1", subjectSkill: liver, manualNotebookByThread: { q1: "nb-manual" }, map }),
+    "nb-manual"
+  );
+  assert.equal(
+    resolveEffectiveNotebookId({ threadKey: "q2", subjectSkill: liver, manualNotebookByThread: { q1: "nb-manual" }, map }),
+    "nb-liver"
+  );
+
+  const general = { threadKey: "__general__", subjectSkill: liver, map, ignoreManualNotebook: true };
+  assert.equal(
+    resolveEffectiveNotebookId({ ...general, manualNotebookByThread: { __general__: "nb-old" } }),
+    "nb-liver"
+  );
+  assert.equal(
+    resolveEffectiveNotebookId({
+      ...general,
+      manualNotebookByThread: { __general__: "nb-old", "__general__:hepatology": "nb-picked" },
+    }),
+    "nb-picked"
+  );
+  assert.equal(resolveEffectiveNotebookId({ threadKey: "q3", subjectSkill: { id: "pathology" }, map }), "nb-default");
+  assert.equal(resolveEffectiveNotebookId({ threadKey: "q3", subjectSkill: { id: "pathology" }, map: { subjects: {} } }), "");
+});

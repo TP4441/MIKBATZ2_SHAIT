@@ -714,6 +714,8 @@
   let activeTab = "question"; // "question" | "general"
   let currentCtx = {
     question: null,
+    subject: "", // declared subject of a personal flashcard that has no source question
+    silent: false,
     topic: "",
     selectedIndex: null,
     isRevealed: false,
@@ -755,6 +757,7 @@
   let transientMood = null;
   let transientMoodTimer = null;
   let miniBubbleTimer = null;
+  let backgroundBubbleText = ""; // sticky bubble while a request runs with the drawer closed
   let lastActivityAt = Date.now();
   let inactivityTimer = null;
   let lastRenderedMood = "idle";
@@ -783,6 +786,7 @@
     error: "",
     manualNotebookByThread: {},
     conversationIdsByThread: {},
+    conversationNotebookByThread: {},
   };
 
   // ---------------- Storage Helpers ----------------
@@ -1715,8 +1719,21 @@
     if (durationMs > 0) {
       miniBubbleTimer = setTimeout(() => {
         hideMiniBubble();
+        if (backgroundBubbleText) showMiniBubble(backgroundBubbleText, 0);
       }, durationMs);
     }
+  }
+
+  function beginBackgroundThinking(text) {
+    backgroundBubbleText = text;
+    setTransientMood("thinking", 0);
+    showMiniBubble(text, 0);
+  }
+
+  function endBackgroundThinking() {
+    backgroundBubbleText = "";
+    hideMiniBubble();
+    if (transientMood === "thinking") setTransientMood(null);
   }
 
   function getActiveProviderConnectionStatus() {
@@ -1855,11 +1872,54 @@
 
   // ---------------- NotebookLM Bridge Helpers ----------------
 
-  function resolveNotebookForSubject(subjectSkill) {
-    const subjId = subjectSkill?.id || "";
-    const mapped = nlmState.map?.subjects?.[subjId]?.id || "";
-    if (mapped) return mapped;
-    return nlmState.map?.defaultNotebookId || "";
+  function getManualNotebookKey(threadKey, subjectSkill, ignoreManualNotebook = false) {
+    return ignoreManualNotebook ? `${threadKey}:${subjectSkill?.id || "general"}` : threadKey;
+  }
+
+  // Pure: a manual choice for this thread, then the subject's mapped notebook, then the default.
+  // ignoreManualNotebook skips the choice made for the shared thread (e.g. "__general__") and only
+  // honours one made for this subject, so an old free-chat choice can't hijack a personal flashcard.
+  function resolveEffectiveNotebookId({
+    threadKey = "",
+    subjectSkill = null,
+    manualNotebookByThread = {},
+    map = null,
+    ignoreManualNotebook = false,
+  } = {}) {
+    const manualKey = getManualNotebookKey(threadKey, subjectSkill, ignoreManualNotebook);
+    return (
+      manualNotebookByThread?.[manualKey] ||
+      map?.subjects?.[subjectSkill?.id || ""]?.id ||
+      map?.defaultNotebookId ||
+      ""
+    );
+  }
+
+  function resolveSubjectSkill({ question = null, subject = "", topic = "", text = "" } = {}) {
+    const skills = getSkillsApi();
+    if (!skills) return { id: "general", label: "מקבץ 2", icon: "📚", prompt: "" };
+    if (question) return skills.detectSubjectSkill(question, topic);
+    if (subject) {
+      const declared = skills.detectSubjectSkill({ subject }, topic);
+      if (declared.id !== "general") return declared;
+    }
+    return skills.detectSubjectSkill(null, topic, text);
+  }
+
+  // The notebook shown in (and picked from) the drawer's select for the current view.
+  function getActiveNotebookTarget() {
+    const isQuestionTab = activeTab === "question";
+    const question = isQuestionTab ? currentCtx.question : null;
+    const subject = isQuestionTab && !question ? currentCtx.subject : "";
+    return {
+      threadKey: getActiveThreadKey(),
+      subjectSkill: resolveSubjectSkill({
+        question,
+        subject,
+        topic: question || subject ? currentCtx.topic : "",
+      }),
+      ignoreManualNotebook: Boolean(subject),
+    };
   }
 
   function populateNotebookSelect(selectEl, selectedId = "", emptyLabel = "-- בחר מחברת --") {
@@ -2306,8 +2366,10 @@
     force = true,
     question = null,
     topic = "",
+    subject = "",
     subjectText = "",
     isGeneral = false,
+    ignoreManualNotebook = false,
   } = {}) {
     const provider = sanitizeProvider(settings.provider || DEFAULT_PROVIDER, permissions);
     const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
@@ -2316,18 +2378,23 @@
     }
     if (provider === "notebooklm") {
       await loadNlmStatus(force, { allowBridgeFallback: permissions.allowLocalBridgeAutoProbe });
-      const skills = getSkillsApi();
       const targetQ = isGeneral ? null : (question || currentCtx.question);
-      const targetTopic = isGeneral ? "" : (topic || currentCtx.topic || "");
-      const subjSkill = skills
-        ? skills.detectSubjectSkill(targetQ, targetTopic, subjectText)
-        : { id: "general", label: "מקבץ 2" };
+      const subjSkill = resolveSubjectSkill({
+        question: targetQ,
+        subject: subject || (isGeneral ? "" : currentCtx.subject),
+        topic: topic || (isGeneral ? "" : currentCtx.topic),
+        text: subjectText,
+      });
       const targetThreadKey = isGeneral
         ? "__general__"
         : (targetQ?.id || getActiveThreadKey());
-      const notebookId =
-        nlmState.manualNotebookByThread[targetThreadKey] ||
-        resolveNotebookForSubject(subjSkill);
+      const notebookId = resolveEffectiveNotebookId({
+        threadKey: targetThreadKey,
+        subjectSkill: subjSkill,
+        manualNotebookByThread: nlmState.manualNotebookByThread,
+        map: nlmState.map,
+        ignoreManualNotebook,
+      });
       return evaluateReadiness({
         available,
         provider,
@@ -2686,17 +2753,13 @@
     if (nlmWrap) {
       nlmWrap.classList.toggle("hidden", !isNlm);
       if (isNlm && nlmSelect) {
-        const skills = getSkillsApi();
-        const detectedSubj = skills
-          ? skills.detectSubjectSkill(
-              hasQ ? currentCtx.question : null,
-              hasQ ? currentCtx.topic : "",
-              ""
-            )
-          : { id: "general", label: "מקבץ 2" };
-        const threadKey = getActiveThreadKey();
-        const resolvedId =
-          nlmState.manualNotebookByThread[threadKey] || resolveNotebookForSubject(detectedSubj);
+        const target = getActiveNotebookTarget();
+        const detectedSubj = target.subjectSkill;
+        const resolvedId = resolveEffectiveNotebookId({
+          ...target,
+          manualNotebookByThread: nlmState.manualNotebookByThread,
+          map: nlmState.map,
+        });
         const emptyLbl = detectedSubj?.label
           ? `בחר מחברת (${detectedSubj.label})`
           : "בחר מחברת...";
@@ -3449,13 +3512,27 @@
   }
 
   async function sendMessage(rawText, options = {}) {
+    if (!options.backgroundThinking) return runSendMessage(rawText, options);
+    beginBackgroundThinking("חושב על כרטיסייה... 💭");
+    try {
+      return await runSendMessage(rawText, options);
+    } finally {
+      endBackgroundThinking();
+    }
+  }
+
+  async function runSendMessage(rawText, options = {}) {
     const text = String(rawText ?? el("medgemmaInput")?.value ?? "").trim();
     if (!text) return { ok: false, reason: "empty" };
     if (isStreaming) return { ok: false, reason: "busy" };
     if (!available) return { ok: false, reason: "unavailable" };
     touchActivity({ render: false });
+    // Snapshot: the student may move to another question/card while this request awaits.
+    const ctx = currentCtx;
+    const tab = activeTab;
 
-    if (el("medgemmaInput") && !options.reuseLastUserMsg) {
+    // A background request must not wipe a draft the student left in the composer.
+    if (el("medgemmaInput") && !options.reuseLastUserMsg && !options.backgroundThinking) {
       el("medgemmaInput").value = "";
     }
 
@@ -3512,20 +3589,20 @@
     }
 
     // Prepare context prompt + optional clinical image (skip re-sending image on text-only follow-ups)
-    const includeQ = activeTab === "question" && (options.forceIncludeQuestion || toggles.includeQuestion);
-    const isHint = options.disableHintMode ? false : (activeTab === "question" && toggles.hintMode);
+    const includeQ = tab === "question" && (options.forceIncludeQuestion || toggles.includeQuestion);
+    const isHint = options.disableHintMode ? false : (tab === "question" && toggles.hintMode);
     const contextText = buildQuestionContextPrompt({
-      ...currentCtx,
-      isRevealed: options.disableHintMode ? true : currentCtx.isRevealed,
+      ...ctx,
+      isRevealed: options.disableHintMode ? true : ctx.isRevealed,
       includeQuestion: includeQ,
-      includeCommunity: activeTab === "question" && toggles.includeCommunity,
+      includeCommunity: tab === "question" && toggles.includeCommunity,
       hintMode: isHint,
     });
 
     const attachImage =
       includeQ &&
       shouldAttachImageForMessage({
-        hasImageUrls: Array.isArray(currentCtx.imageUrls) && currentCtx.imageUrls.length > 0,
+        hasImageUrls: Array.isArray(ctx.imageUrls) && ctx.imageUrls.length > 0,
         includeImageToggle: toggles.includeImage,
         priorMsgs,
         userText: text,
@@ -3533,7 +3610,7 @@
 
     let imagesPayload = [];
     if (attachImage) {
-      const b64 = await imageSrcToBase64(currentCtx.imageUrls[0]);
+      const b64 = await imageSrcToBase64(ctx.imageUrls[0]);
       if (b64) imagesPayload = [b64];
     }
 
@@ -3541,21 +3618,22 @@
     const modeCfg = skills
       ? skills.getModeConfig(settings.mode)
       : { id: "fast", label: "קל", icon: "⚡", think: false, twoStage: false, outputLang: "he" };
-    const isGeneral = activeTab === "general" || !includeQ;
-    const subjectSkill = skills
-      ? skills.detectSubjectSkill(
-          includeQ ? currentCtx.question : null,
-          includeQ ? currentCtx.topic : "",
-          text
-        )
-      : { id: "general", label: "מקבץ 2", icon: "📚", prompt: "" };
+    const isGeneral = tab === "general" || !includeQ;
+    const cardSubject = tab === "question" && !ctx.question ? ctx.subject : "";
+    const ignoreManualNotebook = Boolean(options.ignoreManualNotebook || cardSubject);
+    const subjectSkill = resolveSubjectSkill({
+      question: includeQ ? ctx.question : null,
+      subject: options.subject || cardSubject,
+      topic: options.topic || (includeQ || cardSubject ? ctx.topic : ""),
+      text: options.subjectText || text,
+    });
     const taskSkill = skills
       ? options.forceFlashcard
         ? skills.TASK_SKILLS.flashcard
         : skills.detectTaskSkill({
             isGeneral,
             hintMode: isHint,
-            isRevealed: Boolean(options.disableHintMode || currentCtx.isRevealed),
+            isRevealed: Boolean(options.disableHintMode || ctx.isRevealed),
             hasImage: imagesPayload.length > 0,
             userText: text,
             isFollowUp: priorMsgs.length > 0,
@@ -3651,6 +3729,7 @@
     let activeNlmNotebookId = "";
 
     const updateLiveBubble = () => {
+      if (getActiveThreadKey() !== threadKey) return; // the drawer now shows another thread
       const list = el("medgemmaMessages");
       const lastBubble = list?.querySelector(".mg-msg.is-assistant:last-child");
       if (!lastBubble) return;
@@ -3805,11 +3884,19 @@
     try {
       let providerLabel = "🐱 Ollama";
       if (isNlmProvider) {
-        const selectedNbId =
-          nlmState.manualNotebookByThread[threadKey] ||
-          el("mgNlmActiveSelect")?.value ||
-          resolveNotebookForSubject(subjectSkill);
+        const selectedNbId = resolveEffectiveNotebookId({
+          threadKey,
+          subjectSkill,
+          manualNotebookByThread: nlmState.manualNotebookByThread,
+          map: nlmState.map,
+          ignoreManualNotebook,
+        });
         activeNlmNotebookId = selectedNbId;
+        // A conversation id belongs to one notebook; never continue it in another.
+        const convNotebookId = nlmState.conversationNotebookByThread[threadKey];
+        if (convNotebookId && convNotebookId !== selectedNbId) {
+          delete nlmState.conversationIdsByThread[threadKey];
+        }
         const existingConvId = nlmState.conversationIdsByThread[threadKey] || "";
         const nlmPrompt = buildNotebookLmPrompt({
           contextText,
@@ -3834,6 +3921,7 @@
         }
         if (nlmRes.conversationId) {
           nlmState.conversationIdsByThread[threadKey] = nlmRes.conversationId;
+          nlmState.conversationNotebookByThread[threadKey] = selectedNbId;
         }
         firstVisibleAt = Date.now();
         assistantMsg.content = nlmRes.answer || "";
@@ -4015,6 +4103,11 @@
     const parsedFc = completedCleanly ? parseFlashcardBlock(cleanedFinal) : { card: null, cleanText: cleanedFinal, isIncomplete: false };
     return {
       ok: completedCleanly,
+      reason: assistantMsg.isNlmAuthError
+        ? "not-authenticated"
+        : lastErrorCode === "NLM_NO_NOTEBOOK"
+          ? "no-notebook"
+          : "",
       aborted: wasAborted,
       content: completedCleanly ? cleanedFinal : "",
       parsedCard: parsedFc.card || null,
@@ -4130,6 +4223,7 @@
     if (typeof document !== "undefined") {
       document.body.classList.remove("medgemma-open");
     }
+    if (backgroundBubbleText) showMiniBubble(backgroundBubbleText, 0);
     renderMascotUI();
     callbacks.onStateChange?.();
   }
@@ -4143,8 +4237,12 @@
     const prevId = currentCtx.question?.id || null;
     const prevRevealed = Boolean(currentCtx.isRevealed);
     const nextId = ctx?.question?.id || null;
+    // Flashcard browsing is silent, and so is the first step out of it: a card isn't a skipped question.
+    const silent = Boolean(ctx.silentMood || currentCtx.silent);
     currentCtx = {
       question: ctx.question || null,
+      subject: ctx.subject || "",
+      silent: Boolean(ctx.silentMood),
       topic: ctx.topic || "",
       selectedIndex: Number.isInteger(ctx.selectedIndex) ? ctx.selectedIndex : null,
       isRevealed: Boolean(ctx.isRevealed),
@@ -4159,10 +4257,14 @@
       toggles.includeImage = currentCtx.imageUrls.length > 0;
     } else if (currentCtx.isRevealed && toggles.hintMode) {
       toggles.hintMode = false;
+    } else if (prevRevealed && !currentCtx.isRevealed) {
+      toggles.hintMode = true; // the answer is hidden again, so restore the spoiler guard
     }
 
     // React as mascot when student just revealed an answer or skipped an unanswered question
-    if (prevId && prevId === nextId && !prevRevealed && currentCtx.isRevealed) {
+    if (silent) {
+      // no mascot reaction
+    } else if (prevId && prevId === nextId && !prevRevealed && currentCtx.isRevealed) {
       const hasIndices =
         Number.isInteger(currentCtx.selectedIndex) &&
         Number.isInteger(currentCtx.question?.answer);
@@ -4294,8 +4396,9 @@
     });
 
     el("mgNlmActiveSelect")?.addEventListener("change", (e) => {
-      const threadKey = getActiveThreadKey();
-      nlmState.manualNotebookByThread[threadKey] = String(e.target.value || "");
+      const { threadKey, subjectSkill, ignoreManualNotebook } = getActiveNotebookTarget();
+      const manualKey = getManualNotebookKey(threadKey, subjectSkill, ignoreManualNotebook);
+      nlmState.manualNotebookByThread[manualKey] = String(e.target.value || "");
       delete nlmState.conversationIdsByThread[threadKey];
     });
 
@@ -4449,6 +4552,7 @@
     setAvailable,
     setPermissions,
     setActiveTab,
+    getActiveTab: () => activeTab,
     setMode,
     getMode: () => settings.mode,
     setQuestionContext,
@@ -4458,6 +4562,9 @@
     sendMessage,
     stopStreaming,
     setTransientMood,
+    showMiniBubble,
+    hideMiniBubble,
+    resolveEffectiveNotebookId,
     MASCOT_SPRITES,
     resolveMascotMood,
     // Constants

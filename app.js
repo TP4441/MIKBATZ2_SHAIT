@@ -7222,11 +7222,22 @@
     aiApi.setAvailable(isMedGemmaAvailable());
   }
 
-  function syncMedGemmaQuestionContext(q = null, { forceRevealed = false } = {}) {
+  function syncMedGemmaQuestionContext(q = null, {
+    forceRevealed = false,
+    silentMood = false,
+    subjectFallback = "",
+    topicFallback = "",
+  } = {}) {
     const aiApi = window.MikbatzMedGemmaChat;
     if (!aiApi) return;
     if (!q) {
-      aiApi.setQuestionContext({ question: null });
+      aiApi.setQuestionContext({
+        question: null,
+        subject: subjectFallback,
+        topic: topicFallback,
+        isRevealed: Boolean(forceRevealed),
+        silentMood,
+      });
       return;
     }
     const att = progress.attempts?.[q.id] || null;
@@ -7245,6 +7256,7 @@
         exam: q.exam,
         num: q.num,
         subject: formatSubject(getSubject(q)),
+        baseSubject: q.baseSubject || "",
         stem: q.stem,
         options: Array.isArray(q.options) ? q.options.map((o) => (typeof o === "string" ? o : o?.text || "")) : [],
         answer: Array.isArray(q.correct) && q.correct.length > 0 ? q.correct[0] : null,
@@ -7255,6 +7267,20 @@
       communityNotes: commList,
       appealNote: q.appealNote || "",
       imageUrls,
+      silentMood,
+    });
+  }
+
+  // Keep Dr. Cat (and its NotebookLM notebook) on the card on screen, not on the practice queue.
+  function syncMedGemmaForCurrentFlashcard() {
+    if (currentMode !== "flashcard") return;
+    const card = getCurrentFcCard();
+    const srcQ = card?.isCustomFlashcard ? (Q_MAP.get(card.sourceQuestionId) || null) : card;
+    syncMedGemmaQuestionContext(srcQ, {
+      forceRevealed: Boolean(card && fcState.flipped),
+      silentMood: true,
+      subjectFallback: card?.subject || "",
+      topicFallback: card?.topic || "",
     });
   }
 
@@ -7304,7 +7330,8 @@
         },
         });
         syncMedGemmaAvailability();
-        syncMedGemmaQuestionContext(getActiveDrawBoardQuestion());
+        if (currentMode === "flashcard") syncMedGemmaForCurrentFlashcard();
+        else syncMedGemmaQuestionContext(getActiveDrawBoardQuestion());
       }
       return api;
     }).catch(() => null);
@@ -8241,14 +8268,6 @@
   // ============================================================
   const FC_PREFS_KEY = "mikbatz2_fc_prefs_v1";
   const FC_PEARLS_KEY = "mikbatz2_fc_pearls_v1";
-  const FC_DECK_LABELS = {
-    daily: "חזרה יומית",
-    answered: "שאלות שעניתי",
-    weak: "טעויות ומועדפים",
-    personal: "הכרטיסיות שלי",
-    new: "חדשות",
-    cram: "קראם",
-  };
   const fcState = {
     deck: "daily",      // daily | answered | weak | personal | new | cram
     style: "recall",    // recall | tf
@@ -8379,6 +8398,7 @@
     const view = el("flashcardView");
     if (!view) return;
     if (rebuildQueue) rebuildFlashcardQueue({ keepCardId });
+    syncMedGemmaForCurrentFlashcard();
 
     const poolForStats = filteredList.length > 0 || filters.statuses.size > 0 || filters.search.trim() || filters.subjects.size > 0 || filters.exams.size > 0 || (filters.topics && filters.topics.size > 0) || (filters.difficulties && filters.difficulties.size > 0)
       ? filteredList
@@ -8834,9 +8854,13 @@
     scheduleHomeRefresh();
     if (rebuildQueue && currentMode === "flashcard") renderFlashcardView({ rebuildQueue: true, keepCardId });
     if (!silent) {
-      showToast(existing ? "✓ הכרטיסייה עודכנה" : "💾 נשמר ב״הכרטיסיות שלי״!", {
-        actionLabel: currentMode === "flashcard" && fcState.deck === "personal" ? "" : "פתח",
-        onAction: () => openFlashcardsDeck("personal"),
+      showToast(existing ? "✓ הכרטיסייה עודכנה" : "💾 נשמר ב״הכרטיסיות שלי״", {
+        actionLabel: currentMode === "flashcard" && fcState.deck === "personal" ? "" : "פתח בכרטיסיות שלי",
+        onAction: () => {
+          openFlashcardsDeck("personal");
+          if (currentMode === "flashcard") renderFlashcardView({ rebuildQueue: true, keepCardId: id });
+        },
+        duration: 6000,
       });
     }
     return normalized;
@@ -8874,12 +8898,13 @@
       subjSelect.innerHTML = subjects.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(formatSubject(s))}</option>`).join("") + `<option value="אישיות">כללי / אישיות</option>`;
       const targetSubj = draft?.subject || "";
       const match = subjects.find((s) => s === targetSubj || formatSubject(s) === targetSubj);
-      subjSelect.value = match || (subjects[0] || "אישיות");
+      // A draft with an unlisted subject is "general"; only a blank new card defaults to the first subject.
+      subjSelect.value = match || (targetSubj ? "אישיות" : (subjects[0] || "אישיות"));
     }
     if (el("customFcDialogTitle")) {
       el("customFcDialogTitle").textContent = fcState.dialogCardId
         ? "✏️ עריכת כרטיסייה אישית"
-        : (fcState.dialogCreatedBy === "dr-cat" ? "🐱 עריכה ושמירת כרטיסייה מד״ר חתול" : "🃏 כרטיסייה אישית חדשה");
+        : (fcState.dialogCreatedBy === "dr-cat" ? "🐱 אישור כרטיסייה מד״ר חתול" : "🃏 כרטיסייה אישית חדשה");
     }
     if (el("cfcTopicInput")) el("cfcTopicInput").value = draft?.topic || "";
     if (el("cfcFrontInput")) el("cfcFrontInput").value = draft?.front || "";
@@ -8928,13 +8953,27 @@
     return "צור כרטיסיית לימוד ממוקדת למבחן והחזר בלוק :::flashcard תקין עם focus, front, back ו-pearl.";
   }
 
-  async function createFocusedFlashcardWithDrCat(card, { triggerBtn = null, switchToPersonal = true } = {}) {
+  // Opens the approval dialog once nothing else is in the way; nothing is saved until the student approves.
+  function presentDrCatFlashcardDraft(draft, onSaved) {
+    if (currentMode === "exam" && simState.active) {
+      showToast("🐱 הכרטיסייה מד״ר חתול מוכנה — היא מחכה בשיחה שלו לאחר הסימולציה.", { duration: 6000 });
+      return;
+    }
+    const openDialog = document.querySelector("dialog[open]");
+    if (openDialog) {
+      openDialog.addEventListener("close", () => {
+        setTimeout(() => presentDrCatFlashcardDraft(draft, onSaved), 0);
+      }, { once: true });
+      return;
+    }
+    openCustomFlashcardDialog({ ...draft, createdBy: "dr-cat" }, onSaved);
+  }
+
+  async function createFocusedFlashcardWithDrCat(card, { triggerBtn = null } = {}) {
     if (!card || fcState.drCatGenerating) return null;
     const isCustom = Boolean(card.isCustomFlashcard);
     const srcQ = isCustom ? (Q_MAP.get(card.sourceQuestionId) || null) : card;
     const isGeneral = !srcQ;
-    const prevDeck = fcState.deck;
-    const prevCardId = card.id;
     const originalBtnText = triggerBtn?.textContent || "";
 
     const setBtnBusy = (label) => {
@@ -8973,8 +9012,11 @@
 
     fcState.drCatGenerating = true;
     setBtnBusy("⏳ בודק את ד״ר חתול...");
+    let api = null;
+    let prevTab = "";
+    const requestTab = isGeneral ? "general" : "question";
     try {
-      const api = await ensureMedGemmaChat();
+      api = await ensureMedGemmaChat();
       if (!api) {
         showToast("לא ניתן לטעון את רכיב ד״ר חתול כרגע.");
         return null;
@@ -8986,6 +9028,27 @@
 
       // Step 1: Verify Dr. Cat installation & active provider readiness
       const subjectLabel = srcQ ? formatSubject(getSubject(srcQ)) : (card.subject || "");
+      const subjectRouting = {
+        subject: isGeneral ? subjectLabel : "",
+        topic: srcQ?.topic || card.topic || "",
+        subjectText: `${subjectLabel} ${card.topic || ""} ${card.front || ""}`.trim(),
+        ignoreManualNotebook: isGeneral,
+      };
+      const openForSetup = (reason, message = "") => {
+        api.open?.({
+          skipAutoLoad: true,
+          openSettings: reason === "no-notebook" || reason === "no-gemini-key",
+        });
+        const msgByReason = {
+          "no-extension": "תוסף ד״ר חתול לא מותקן או לא מגיב — נפתחו שלבי ההתקנה בצד.",
+          "not-authenticated": "התוסף מותקן, אך יש להתחבר ל-NotebookLM — נפתחו ההוראות בצד.",
+          "no-notebook": "לא הוגדרה מחברת NotebookLM לנושא זה — נפתח מיפוי המחברות בהגדרות.",
+          "ollama-offline": "Ollama המקומי לא פעיל כרגע — נפתחו אפשרויות החיבור בצד.",
+          "no-gemini-key": "נדרש להזין מפתח Gemini API — נפתחו ההגדרות בצד.",
+          "hybrid-offline": "אין ספק AI מחובר כרגע — נפתחו אפשרויות החיבור בצד.",
+        };
+        showToast(msgByReason[reason] || message || "ד״ר חתול לא מוכן עדיין — בדוק את החיבור בצד.");
+      };
       const readiness = typeof api.checkReadiness === "function"
         ? await api.checkReadiness({
             force: true,
@@ -8997,124 +9060,102 @@
                   topic: srcQ.topic || "",
                 }
               : null,
-            topic: srcQ?.topic || card.topic || "",
-            subjectText: `${subjectLabel} ${card.topic || ""} ${card.front || ""}`.trim(),
+            ...subjectRouting,
             isGeneral,
           })
         : { ok: true };
 
       if (!readiness?.ok) {
-        const shouldOpenSettings =
-          readiness?.reason === "no-notebook" || readiness?.reason === "no-gemini-key";
-        api.open?.({ skipAutoLoad: true, openSettings: shouldOpenSettings });
-        const msgByReason = {
-          "no-extension": "תוסף ד״ר חתול לא מותקן או לא מגיב — נפתחו שלבי ההתקנה בצד.",
-          "not-authenticated": "התוסף מותקן, אך יש להתחבר ל-NotebookLM — נפתחו ההוראות בצד.",
-          "no-notebook": "לא הוגדרה מחברת NotebookLM לנושא זה — נפתח מיפוי המחברות בהגדרות.",
-          "ollama-offline": "Ollama המקומי לא פעיל כרגע — נפתחו אפשרויות החיבור בצד.",
-          "no-gemini-key": "נדרש להזין מפתח Gemini API — נפתחו ההגדרות בצד.",
-          "hybrid-offline": "אין ספק AI מחובר כרגע — נפתחו אפשרויות החיבור בצד.",
-        };
-        showToast(msgByReason[readiness?.reason] || readiness?.message || "ד״ר חתול לא מוכן עדיין — בדוק את החיבור בצד.");
+        openForSetup(readiness?.reason, readiness?.message);
         return null;
       }
 
-      // Step 2: Configure question context (revealed, spoiler-free disabled) & send prompt
+      // Step 2: Run in the background; the drawer stays closed and Dr. Cat shows a thinking bubble
       setBtnBusy("⏳ יוצר כרטיסייה...");
-      api.setActiveTab?.(isGeneral ? "general" : "question");
-      if (!isGeneral && srcQ) {
-        syncMedGemmaQuestionContext(srcQ, { forceRevealed: true });
+      prevTab = api.getActiveTab?.() || "";
+      api.setActiveTab?.(requestTab);
+      if (srcQ) {
+        syncMedGemmaQuestionContext(srcQ, { forceRevealed: true, silentMood: true });
       }
-      api.open?.({ skipAutoLoad: true });
 
       const prompt = buildFocusedFlashcardPrompt(card, srcQ);
       const res = await api.sendMessage?.(prompt, {
         forceIncludeQuestion: !isGeneral,
         disableHintMode: true,
         forceFlashcard: true,
+        backgroundThinking: true,
+        ...subjectRouting,
       });
 
       if (!res?.ok) {
-        showToast(
-          res?.aborted
-            ? "יצירת הכרטיסייה נעצרה."
-            : (res?.error ? `ד״ר חתול החזיר שגיאה: ${res.error}` : "לא התקבלה תשובה תקינה מד״ר חתול.")
-        );
+        if (res?.aborted) {
+          showToast("יצירת הכרטיסייה נעצרה.");
+        } else if (["not-authenticated", "no-notebook", "no-gemini-key", "ollama-offline", "hybrid-offline"].includes(res?.reason)) {
+          openForSetup(res.reason, res.error);
+        } else {
+          api.setTransientMood?.("sad", 2600, "לא הצלחתי הפעם 😿");
+          showToast(res?.error ? `ד״ר חתול החזיר שגיאה: ${res.error}` : "לא התקבלה תשובה תקינה מד״ר חתול.", {
+            actionLabel: "פתח את ד״ר חתול",
+            onAction: () => api.open?.({ skipAutoLoad: true }),
+            duration: 6000,
+          });
+        }
         return null;
       }
 
-      // Step 3: Pull Dr. Cat's response and create "כרטיסיה שלי"
+      // Step 3: Turn Dr. Cat's response into a draft that waits for approval
       const parsed = res.parsedCard || api.parseFlashcardBlock?.(res.content || "")?.card || null;
       const front = cleanDrCatCardText(api, parsed?.front);
       const back = cleanDrCatCardText(api, parsed?.back);
       const pearl = cleanDrCatCardText(api, parsed?.pearl);
-      const subject = parsed?.subject || (srcQ ? getSubject(srcQ) : (card.subject || "אישיות"));
+      const knownSubject = getUniqueSubjects().includes(parsed?.subject) ? parsed.subject : "";
+      const subject = knownSubject || (srcQ ? getSubject(srcQ) : (card.subject || "אישיות"));
       const topic = cleanDrCatCardText(api, parsed?.topic || parsed?.focus || card.topic || srcQ?.topic || "");
       const sourceQuestionId = srcQ?.id || card.sourceQuestionId || "";
 
-      if (front && back) {
-        const saved = saveCustomFlashcard(
-          { front, back, pearl, subject, topic, sourceQuestionId, createdBy: "dr-cat" },
-          { silent: true, rebuildQueue: false }
-        );
-        if (!saved) return null;
-        res.markSaved?.(saved.id);
+      const onSaved = (saved) => {
+        if (saved?.id) res.markSaved?.(saved.id);
+      };
 
-        if (switchToPersonal && currentMode === "flashcard") {
-          fcState.deck = "personal";
-          saveFcPrefs();
-          renderFlashcardView({ rebuildQueue: true, keepCardId: saved.id });
-          showToast("🐱 נוצרה כרטיסייה שלי חדשה מד״ר חתול!", {
-            actionLabel: prevDeck !== "personal" ? `חזור ל${FC_DECK_LABELS[prevDeck] || "חפיסה הקודמת"}` : "",
-            onAction: () => {
-              fcState.deck = prevDeck;
-              saveFcPrefs();
-              renderFlashcardView({ rebuildQueue: true, keepCardId: prevCardId });
-            },
-          });
-        } else {
-          if (currentMode === "flashcard") renderFlashcardView({ rebuildQueue: true, keepCardId: prevCardId });
-          showToast("🐱 נוצרה כרטיסייה שלי חדשה מד״ר חתול!", {
-            actionLabel: "פתח בכרטיסיות שלי",
-            onAction: () => {
-              fcState.deck = "personal";
-              saveFcPrefs();
-              switchMode("flashcard", { fromUser: true });
-              renderFlashcardView({ rebuildQueue: true, keepCardId: saved.id });
-            },
-          });
-        }
-        return saved;
+      if (front && back) {
+        api.setTransientMood?.("happy", 2800, "הכרטיסייה מוכנה לאישור! 🃏");
+        presentDrCatFlashcardDraft({ front, back, pearl, subject, topic, sourceQuestionId }, onSaved);
+        return null;
       }
 
       // If Dr. Cat answered in free text without both front & back, preserve the reply in the editor dialog
       const fallbackText = cleanDrCatCardText(api, res.content || "");
       if (fallbackText) {
         showToast("ד״ר חתול ענה, אך ללא מבנה כרטיסייה מלא — פתחנו עריכה עם המענה שלו.");
-        openCustomFlashcardDialog(
-          {
-            subject,
-            topic,
-            front: front || (card.isCustomFlashcard ? card.front : ""),
-            back: back || fallbackText.slice(0, 2000),
-            pearl,
-            sourceQuestionId,
-            createdBy: "dr-cat",
-          },
-          (saved) => {
-            if (saved?.id) res.markSaved?.(saved.id);
-          }
-        );
+        presentDrCatFlashcardDraft({
+          front: front || (card.isCustomFlashcard ? card.front : ""),
+          back: back || fallbackText.slice(0, 2000),
+          pearl,
+          subject,
+          topic,
+          sourceQuestionId,
+        }, onSaved);
         return null;
       }
 
+      api.setTransientMood?.("sad", 2600);
       showToast("ד״ר חתול החזיר תשובה ריקה — נסה שוב.");
       return null;
     } catch (err) {
+      api?.setTransientMood?.("sad", 2600);
       showToast(`שגיאה ביצירת הכרטיסייה: ${err?.message || "שגיאה לא ידועה"}`);
       return null;
     } finally {
       fcState.drCatGenerating = false;
+      if (prevTab) {
+        // Undo the forced tab/reveal, so the hidden answer isn't exposed to the next chat message
+        if (!api.isOpen?.() && api.getActiveTab?.() === requestTab) api.setActiveTab?.(prevTab);
+        if (currentMode === "flashcard") {
+          syncMedGemmaForCurrentFlashcard();
+        } else if (srcQ && getActiveDrawBoardQuestion()?.id === srcQ.id) {
+          syncMedGemmaQuestionContext(srcQ, { silentMood: true });
+        }
+      }
       restoreBtn();
     }
   }
@@ -9122,10 +9163,7 @@
   function createFlashcardFromQuestion(q, options = {}) {
     if (!q) return;
     if (isMedGemmaAvailable()) {
-      void createFocusedFlashcardWithDrCat(q, {
-        triggerBtn: options.triggerBtn || null,
-        switchToPersonal: Boolean(options.switchToPersonal),
-      });
+      void createFocusedFlashcardWithDrCat(q, { triggerBtn: options.triggerBtn || null });
     } else {
       openCustomFlashcardDialog({
         subject: getSubject(q),
@@ -15526,15 +15564,14 @@
     el("btnFcAskDrCat")?.addEventListener("click", (e) => {
       const card = getCurrentFcCard();
       if (!card) return;
-      void createFocusedFlashcardWithDrCat(card, {
-        triggerBtn: e.currentTarget,
-        switchToPersonal: true,
-      });
+      void createFocusedFlashcardWithDrCat(card, { triggerBtn: e.currentTarget });
     });
     el("btnCloseCustomFcDialog")?.addEventListener("click", closeCustomFlashcardDialog);
     el("btnCancelCustomFc")?.addEventListener("click", closeCustomFlashcardDialog);
     el("customFlashcardForm")?.addEventListener("submit", (e) => {
       e.preventDefault();
+      // Approving a Dr. Cat draft leaves the student on the current card, in its current state
+      const keepInPlace = !fcState.dialogCardId && fcState.dialogCreatedBy === "dr-cat" && fcState.deck !== "personal";
       const saved = saveCustomFlashcard({
         id: fcState.dialogCardId || undefined,
         subject: el("cfcSubjectInput")?.value || "",
@@ -15544,8 +15581,12 @@
         pearl: el("cfcPearlInput")?.value || "",
         sourceQuestionId: fcState.dialogSourceQId || "",
         createdBy: fcState.dialogCreatedBy || "manual",
+      }, {
+        rebuildQueue: !keepInPlace,
+        keepCardId: currentMode === "flashcard" ? getCurrentFcCard()?.id || null : null,
       });
       if (saved) {
+        if (keepInPlace && currentMode === "flashcard") renderFlashcardView({ rebuildQueue: false });
         const cb = fcState.dialogOnSaved;
         closeCustomFlashcardDialog();
         if (typeof cb === "function") cb(saved);

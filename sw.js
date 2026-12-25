@@ -7,7 +7,7 @@
 // - Cross-origin requests (Cloudflare Worker API, R2 note images, fonts):
 //   network only. API responses are NEVER cached, so sync, notes and
 //   presence can never serve stale data.
-const VERSION = "2026-12-25-fc-drcat";
+const VERSION = "2026-12-25-fc-drcat-v2";
 const SHELL_CACHE = `mikbatz2-shell-${VERSION}`;
 const RUNTIME_CACHE = `mikbatz2-runtime-${VERSION}`;
 
@@ -16,9 +16,9 @@ const PRECACHE_URLS = [
   "./",
   "index.html",
   "manifest.webmanifest",
-  "styles.css?v=e60b66f145",
+  "styles.css?v=c3c5c3a4a1",
   "questions_data.js?v=32f5d9e383",
-  "dialog-controls.js?v=1b154745be",
+  "dialog-controls.js?v=6895f3a724",
   "recall-groups.js?v=a8e1b516be",
   "topics.js?v=cb3ab026a9",
   "custom-questions.js?v=1630a0bf2b",
@@ -30,12 +30,12 @@ const PRECACHE_URLS = [
   "celebration.js?v=21a02de57b",
   "flashcards-engine.js?v=e97e9d6e14",
   "home-dashboard.js?v=a0487dc397",
-  "app.js?v=a09fac358e",
+  "app.js?v=a63755a76c",
   "qr.js?v=2202e513e4",
   "drawboard.js?v=1aac81beb4",
   "export.js?v=51c6649389",
-  "medgemma-skills.js?v=807a413027",
-  "medgemma-chat.js?v=fba76f7d14",
+  "medgemma-skills.js?v=8889526c97",
+  "medgemma-chat.js?v=b3b5341506",
   "quotes-ticker.js?v=c8e5e7c098",
   "cat-ledger.js?v=116312886b",
   "cat-cosmetics.js?v=17e5834a38",

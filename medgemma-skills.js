@@ -214,10 +214,9 @@
     },
   };
 
-  function detectSubjectSkill(question, topic = "", userText = "") {
-    const hay = question
-      ? `${question?.subject || ""} ${question?.baseSubject || ""} ${topic || ""}`.toLowerCase()
-      : `${topic || ""} ${userText || ""}`.toLowerCase();
+  function matchSubjectSkillText(rawText) {
+    const hay = String(rawText || "").toLowerCase().trim();
+    if (!hay) return null;
     if (/המטו|אנמי|קריש|לוקמי|לימפו|טסיות|מיאלומ|hemato|anemi|coag|leukem|lymphom/.test(hay)) {
       return SUBJECT_SKILLS.hematology;
     }
@@ -233,7 +232,21 @@
     if (/פתולוג|היסטולוג|ביופסי|צביע|גידול|נמק|pathol|histol|biops/.test(hay)) {
       return SUBJECT_SKILLS.pathology;
     }
-    return SUBJECT_SKILLS.general;
+    return null;
+  }
+
+  // The declared subject always wins. Topic and free text are fallbacks only, because topics
+  // such as "דלקת כבד חריפה" contain keywords that belong to another subject.
+  function detectSubjectSkill(question, topic = "", userText = "") {
+    if (question) {
+      return (
+        matchSubjectSkillText(question.subject) ||
+        matchSubjectSkillText(question.baseSubject) ||
+        matchSubjectSkillText(topic) ||
+        SUBJECT_SKILLS.general
+      );
+    }
+    return matchSubjectSkillText(topic) || matchSubjectSkillText(userText) || SUBJECT_SKILLS.general;
   }
 
   function detectTaskSkill({ isGeneral = false, hintMode = false, isRevealed = false, hasImage = false, userText = "", isFollowUp = false } = {}) {

@@ -14960,6 +14960,13 @@ dialog.app-dialog {
   font-size: 0.95rem;
   resize: vertical;
 }
+/* An empty dir="auto" field resolves to LTR per the HTML spec; keep Hebrew placeholders and the first caret RTL.
+   Once text is typed, dir="auto" takes over again. */
+html[dir="rtl"] :is(textarea, input[type="text"], input:not([type]))[dir="auto"]:placeholder-shown,
+html[dir="rtl"] :is(textarea, input[type="text"], input:not([type]))[dir="auto"]::placeholder {
+  direction: rtl;
+  text-align: right;
+}
 .fc-flip-cta {
   margin-top: 16px;
   display: flex;
@@ -15160,7 +15167,6 @@ dialog.app-dialog {
   width: min(560px, calc(100vw - 24px));
   max-height: calc(100vh - 28px);
   margin: auto;
-  padding: 18px 20px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -15170,6 +15176,7 @@ dialog.app-dialog {
   background: rgba(16, 11, 27, 0.62);
 }
 .fc-custom-dialog form {
+  padding: 18px 20px; /* on the form: dialog.app-dialog resets the dialog's own padding */
   display: flex;
   flex-direction: column;
   gap: 10px;

@@ -325,7 +325,7 @@
           msgEl.classList.toggle("hidden", !message);
           const input = dialog.querySelector("#appPromptInput");
           input.value = defaultValue == null ? "" : String(defaultValue);
-          input.placeholder = placeholder || "";
+          input.placeholder = placeholder || " "; // non-empty, so the empty-field RTL rule (:placeholder-shown) applies
           input.setAttribute("inputmode", inputMode || "text");
           input.setAttribute("dir", dir || "auto");
           dialog.querySelector(".app-dialog-cancel").textContent = cancelLabel;
