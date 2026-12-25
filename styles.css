@@ -13802,6 +13802,8 @@ dialog.app-dialog {
 :root[data-ui-style="rpg"] .q-explanation {
   border-radius: 0;
   border: 0;
+  /* Framed on all sides here, so it needs padding on all sides */
+  padding: 12px 16px;
   box-shadow: 0 0 0 3px var(--hud-line);
 }
 
