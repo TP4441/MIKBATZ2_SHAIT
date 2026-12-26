@@ -6879,10 +6879,10 @@ async function handleAdminClearAnnouncement(env) {
 // client: every item id must exist and belong to its slot.
 const CAT_CATALOG_BY_SLOT = {
   character: [
-    "character-cat", "character-granuloma", "character-dog", "character-panda",
+    "character-cat", "character-dog", "character-panda",
   ],
   color: [
-    "color-orange", "color-black", "color-white", "color-blue", "color-red", "color-pink", "color-honey-milk",
+    "color-orange", "color-black", "color-white", "color-granuloma", "color-blue", "color-red", "color-pink", "color-honey-milk",
     "color-turquoise", "color-purple", "color-mint-choco", "color-lava", "color-galaxy", "color-sunset",
     "color-aurora", "color-monster", "color-gold", "color-rainbow",
   ],

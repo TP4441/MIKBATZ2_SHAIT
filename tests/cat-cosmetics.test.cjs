@@ -570,25 +570,26 @@ test("daily expansion day 2: 21 entries, panda integrates cleanly with hats/glas
   }
 });
 
-test("Eosinophilic Granuloma: 9999 points, always black with one bright pink paw", () => {
-  const entry = cosmetics.byId("character-granuloma");
+test("Eosinophilic Granuloma: a 9999-point fur color, black with one bright pink paw", () => {
+  const entry = cosmetics.byId("color-granuloma");
+  assert.equal(cosmetics.byId("character-granuloma"), null);
+  assert.equal(entry.slot, "color");
   assert.equal(entry.name, "אאוזנופיליק גרנולומה");
   assert.equal(entry.price, 9999);
   assert.equal(entry.level, 1);
   assert.equal(Math.max(...cosmetics.CATALOG.map((e) => e.price)), 9999);
 
   const pink = "#ff5fae";
-  const bare = { ...shop.DEFAULT_EQUIPPED, character: entry.id, bg: "" };
-  const svg = cosmetics.renderCatSvg(bare);
-  assert.match(svg, /aria-label="אאוזנופיליק גרנולומה"/);
-  assert.ok(svg.includes(pink));
-  const [, runs] = svg.match(new RegExp(`fill="${pink}" d="([^"]+)"`));
-  for (const [, x, y] of runs.matchAll(/M(\d+) (\d+)h/g)) {
-    assert.ok(Number(x) === 25 && Number(y) >= 32, "only the cat's left hind paw is pink");
+  const bare = { ...shop.DEFAULT_EQUIPPED, color: entry.id, bg: "" };
+  const pinkRuns = (svg) => [...svg.matchAll(new RegExp(`fill="${pink}" d="([^"]+)"`, "g"))].map((m) => m[1]).join("");
+  const paw = pinkRuns(cosmetics.renderCatSvg(bare));
+  assert.equal(paw, "M25 32h4v1h-4zM25 33h4v1h-4z", "only the left hind paw is pink");
+  for (const { id } of cosmetics.CATALOG.filter((e) => e.slot === "character")) {
+    assert.equal(pinkRuns(cosmetics.renderCatSvg({ ...bare, character: id })), paw, id);
   }
-  // No fur color, hat, glasses or mood brings another fur color back.
-  for (const color of cosmetics.CATALOG.filter((e) => e.slot === "color")) {
-    assert.equal(cosmetics.renderCatSvg({ ...bare, color: color.id }), svg, color.id);
+  // Clothes and companions never pick up the pink.
+  for (const other of cosmetics.CATALOG.filter((e) => e.slot !== "color" && e.slot !== "character")) {
+    assert.equal(pinkRuns(cosmetics.renderCatSvg({ ...bare, [other.slot]: other.id })), paw, other.id);
   }
   for (const mood of ["thinking", "talking", "happy", "sleeping", "sad", "confused"]) {
     const dressed = cosmetics.renderCatSvg({ ...bare, hat: "hat-santa", glasses: "glasses-round" }, { mood });
@@ -602,4 +603,5 @@ test("Eosinophilic Granuloma: 9999 points, always black with one bright pink paw
   state.points = 9999;
   assert.equal(shop.buyInState(state, entry).ok, true);
   assert.equal(state.points, 0);
+  assert.equal(state.equipped.color, entry.id);
 });
