@@ -1031,7 +1031,7 @@
   // The part of the 400x400 picture that shows the item: x, y, size. Measured
   // from the drawing itself, so new items need no settings.
   const SLOT_CROPS = {
-    character: [40, 50, 350], color: [40, 50, 350], hat: [80, 30, 240], glasses: [80, 60, 240],
+    character: [25, 25, 375], color: [25, 25, 375], hat: [80, 30, 240], glasses: [80, 60, 240],
     shirt: [90, 165, 220], coat: [80, 160, 240], pants: [100, 200, 200], shoes: [90, 180, 220],
     item: [0, 0, 400], pet: [0, 0, 400], fx: [0, 0, 400],
   };

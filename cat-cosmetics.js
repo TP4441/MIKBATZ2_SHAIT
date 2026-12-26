@@ -1680,15 +1680,534 @@
     },
   ];
 
+  // ---- Expansion of 2026-12-26: days 3-4, the swag set, facial hair and birds ----
+
+  // Characters below draw their coat with the fur letters, so every fur color
+  // repaints all of it. `natural` is their look under the default color.
+  const eyePair = (y, rows) => [px(14, y, rows), px(24, y, rows)];
+
+  // Whole-body fur colors (bodyPaint) also paint the feet, so they get plain ones.
+  const PLAIN_FEET = px(FEET.x, FEET.y, tint(FEET.rows, { c: "o" }));
+
+  // Amoeba: a wobbly cell with a purple nucleus and pseudopods.
+  const AMOEBA_HEAD = px(8, 5, [
+    "......kkkkk......kkk....",
+    "....kkoooookkkkkkoookk..",
+    "..kkoCCooovvvvoooooookk.",
+    ".koooCooovxxVVvoooooook.",
+    "koooooooovxVVVvooouuoook",
+    "kooooooooovvvvoooouuoook",
+    "koouuooooooooooooooooook",
+    "koouowKKoooooooowKKooook",
+    "kooooKKKooooooooKKKooook",
+    "koCooKKKooooooooKKKooCok",
+    "kopppoooooooooooooopppok",
+    ".koooooookooookoooooook.",
+    "..kkooooookkkkooooookk..",
+    "....kkooooooooooooookk..",
+    "......kkkkkkkkkkkkkk....",
+  ]);
+  const AMOEBA_BACK = draw([
+    box(11, 34, 20, 2, "z"), box(9, 35, 25, 1, "z"),
+    px(28, 23, ["....kkkk.", "..kkooook", ".koooCook", "kooooook.", "koooook..", "koookk...", "kkkk....."]),
+    px(5, 27, [".kkk..", "kooook", "koCook", "kooook", ".kkkkk"]),
+    px(BODY.x, BODY.y, tint(BODY.rows, { O: "o", c: "C" })),
+    px(16, 24, [".uu.", "uiiu", "uiiu", ".uu."]), px(22, 27, ["vv", "vV"]),
+    px(FEET.x, FEET.y, tint(FEET.rows, { c: "o" })),
+  ], { className: "amoeba-base-back" });
+
+  // Frog: eye domes above the head, wide mouth, folded hind legs.
+  const FROG_HEAD = px(8, 5, [
+    "....kkkk........kkkk....",
+    "..kkCCookk....kkooCCkk..",
+    ".kooooooookkkkooooooook.",
+    ".koowwwwoooooooowwwwook.",
+    "koowwwwwwoooooowwwwwwook",
+    "koowwwwwwoooooowwwwwwook",
+    "koowwKKKwoooooowKKKwwook",
+    "koowwwKKwoooooowwKKwwook",
+    "koowwKKKwoooooowKKKwwook",
+    "kooowwwwooOooOoowwwwoook",
+    "koppooooooooooooooooppok",
+    "kookooooooooooooooookook",
+    ".kookkkkkkkkkkkkkkkkook.",
+    "..kooccccccccccccccook..",
+    "...kkkkkkkkkkkkkkkkkk...",
+  ]);
+  const frogBack = (feet) => draw([
+    box(11, 34, 20, 2, "z"), box(7, 35, 27, 1, "z"),
+    ...both(5, 26, [".kkkk", "koook", "kCoOo", "koOoo", "koooo", "koooo", ".kkkk"]),
+    px(BODY.x, BODY.y, tint(BODY.rows, { O: "o" })),
+    feet,
+  ], { className: "frog-base-back" });
+  const FROG_BACK = frogBack(px(FEET.x, FEET.y, ["kCoCokkkkkkkkkkoCoCk", "kooook........kooook", ".kkkk..........kkkk."]));
+
+  // Birds share one round head; the eyes are 2x3 pixels at (14,11) and (24,11).
+  const BIRD_EYES = eyePair(11, ["wK", "KK", "KK"]);
+  const BIRD_HEAD = sym(5, [
+    "........kkkk", ".....kkkoooo", "....kooooooo", "...koooooooo", "..kooooooooo", "..kooooooooo", "..kooooooooo",
+    "..kooooooooo", "..kooooooooo", "..kooooooooo", "..kooooooooo",
+  ]);
+  const birdFeet = (light, dark) => px(FEET.x, FEET.y, [
+    `k${light}${light}${light}${light}kkkkkkkkkk${light}${light}${light}${light}k`,
+    `k${light}${dark}${light}${dark}k........k${dark}${light}${dark}${light}k`,
+    ".kkkk..........kkkk.",
+  ]);
+
+  // Rooster: comb (hidden under hats), beak with wattles, golden neck feathers, arched tail.
+  const ROOSTER_COMB = draw([sym(0, [
+    "....kk", ".kk.kr", "krrkrr", "krfrrr", "krfrrr", ".krrrr", ".krrrr",
+  ])], { className: "rooster-comb" });
+  const ROOSTER_BEAK = sym(13, ["..kk", ".kyy", "kyyl", "kYYY", ".kkk"]);
+  const ROOSTER_HEAD = draw([
+    BIRD_HEAD,
+    sym(16, [".kCooooooooo", ".kCCoCoooooo", "kCCoCCoCoooo", "kCkCCkCCkCCk", ".k.kk.kk.kk."]),
+    ...both(11, 15, ["rr", "rr"]), ...BIRD_EYES,
+    sym(17, ["krrr", "krrR", "krrk", "kRrk", ".kk."]), ROOSTER_BEAK,
+  ], { className: "rooster-base-head" });
+  const roosterBack = (feet) => draw([
+    box(11, 34, 20, 2, "z"), box(9, 35, 25, 1, "z"),
+    px(28, 12, [
+      "......kkkk..", "....kkGGGGk.", "...kGGggGGGk", "..kGGgkkkGGk", "..kGgkTTTkGk", ".kGgkTttTTkk",
+      ".kGgkTtkkTTk", "kGGkTtk.kTTk", "kGGkTtk..kk.", "kGGkTtk.....", "kGGGTTk.....", "kGGGTk......", "kGGGk.......",
+      "kGGk........", "kGk.........", "kk..........",
+    ]),
+    BODY, ...both(10, 23, [".OOO", "OoOo", "OOoO", "oOOo", ".OO."]), feet,
+  ], { className: "rooster-base-back" });
+  const ROOSTER_BACK = roosterBack(birdFeet("y", "Y"));
+
+  // Goose: orange bill with a knob, neck running into the body, upturned tail.
+  const GOOSE_BEAK = sym(10, ["..kk", ".kff", ".kfl", "..kf", ".kff", "kfFf", "kfff", "kFFF", ".kkk"]);
+  const GOOSE_HEAD = draw([
+    BIRD_HEAD,
+    sym(16, ["....kooooooo", ".....koooooo", "......kooooo", "......kOoooo", "......koOooo"]),
+    ...both(11, 15, ["pp"]), ...BIRD_EYES, GOOSE_BEAK,
+  ], { className: "goose-base-head" });
+  const gooseBack = (feet) => draw([
+    box(11, 34, 20, 2, "z"), box(9, 35, 25, 1, "z"),
+    px(28, 23, ["......kk", "....kkok", "..kkoook", "kkoooook", "koooOok.", "kooOOk..", "kkkkk..."]),
+    px(BODY.x, BODY.y, tint(BODY.rows, { O: "o" })),
+    ...both(11, 23, ["OOO..", "oooO.", "oooOO", "OOooO", "ooOO.", ".OO.."]), feet,
+  ], { className: "goose-base-back" });
+  const GOOSE_BACK = gooseBack(birdFeet("f", "F"));
+
+  // Facial hair sits under the nose of every character; it shares the glasses
+  // slot, so it replaces glasses. Birds get their beak drawn back over it.
+  const whiskers = (entry) => ({ ...entry, whiskers: true });
+  const CURLY = [
+    ".kk........", "kMMk.......", "kMkk.MMMMM.", "kMMkkMmmMMM", ".kMMMMMMMkk", "..kkkkkkk..",
+  ];
+  const FULL_BEARD = [
+    "kM.........", "kMM........", "kMMMMMMMMM.", "kMMMMMmmMMM", ".kMMmMMMMkk", ".kMMMMMkRRR", "..kMMmMMkkk",
+    "...kMMMMmMM", "....kMMMMMM", ".....kkMMmM", ".......kkkk",
+  ];
+
+  // Two crossing strands with rungs: DNA along x (shirt) or y (effect).
+  const helix = (from, to, center, reach, vertical) => {
+    const cells = [];
+    const dot = (along, across, color) => cells.push(vertical ? box(across, along, 1, 1, color) : box(along, across, 1, 1, color));
+    for (let at = from; at <= to; at += 1) {
+      const swing = Math.round(reach * Math.sin(((at - from) * Math.PI) / 5.5));
+      const [low, high] = [Math.min(-swing, swing), Math.max(-swing, swing)];
+      if (at % 2 === 0) for (let k = low + 1; k < high; k += 1) dot(at, center + k, "s");
+      dot(at, center + swing, "h");
+      dot(at, center - swing, "B");
+    }
+    return cells;
+  };
+
+  // 3x5 letters for signs.
+  const LETTERS = {
+    A: [".#.", "#.#", "###", "#.#", "#.#"], C: [".##", "#..", "#..", "#..", ".##"], D: ["##.", "#.#", "#.#", "#.#", "##."],
+    J: ["..#", "..#", "..#", "#.#", ".#."], R: ["##.", "#.#", "##.", "#.#", "#.#"], T: ["###", ".#.", ".#.", ".#.", ".#."],
+    Z: ["###", "..#", ".#.", "#..", "###"],
+  };
+  const sign = (x, y, text, colors) => [...text].flatMap((ch, i) => (LETTERS[ch]
+    ? [px(x + i * 4, y, LETTERS[ch].map((row) => row.replace(/#/g, colors[i % colors.length])))] : []));
+
+  const flower = (x, y, petal, heartColor = "y") => px(x, y, [`.${petal}.`, `${petal}${heartColor}${petal}`, `.${petal}.`]);
+
+  const DAILY3_ITEMS = [
+    furColor("color-matcha-milk", "מאצ׳ה־חלב", "common", 80, 2,
+      (key, x, y) => ((key === "o" && (x + y) % 9 < 2) ? "#8fb35f" : solid("#a8c686", "#7ba23f", "#f7f3e3", "#d9e8c3")(key))),
+    furColor("color-jellyfish", "מדוזה זוהרת", "epic", 400, 5, (key, x, y) => {
+      if ((key === "o" || key === "O") && (x * 5 + y * 7) % 23 === 0) return "#d7fff6";
+      return banded(6, [
+        solid("#f9a8d4", "#ec4899", "#fff0f7", "#fbcfe8"),
+        solid("#c084fc", "#9333ea", "#faf5ff", "#e9d5ff"),
+        solid("#818cf8", "#6366f1", "#eef2ff", "#c7d2fe"),
+        solid("#38bdf8", "#0284c7", "#f0f9ff", "#bae6fd"),
+        solid("#2dd4bf", "#0d9488", "#f0fdfa", "#99f6e4"),
+      ])(key, x, y);
+    }),
+
+    item("hat-sailor", "hat", "כובע מלח", "common", 80, 2, free(sym(0, [
+      "......kkkkkk", "...kkkwwwwww", "..kwwwwwwwww", "..kwwwwwwwWW", "kkkkkkkkkkkk",
+      "kwwwwwwwwwww", "kwbbbbbbbbbb", "kwwwwwwwwwww", "kWWWWWWWWWWW", ".kkkkkkkkkkk",
+    ]))),
+    item("hat-petridish", "hat", "צלחת פטרי", "rare", 150, 3, free(
+      sym(0, [
+        "......kkkkkk", "...kkkAAAAAA", ".kkAArrrrrrr", "kAArrrrrrrrr", "kArrrrrrrrrr", "kAArrrrrrrrr", "kAAAArrrrrrr",
+        "kBAAAAAAAAAA", ".kkBBBBBBBBB", "...kkkkkkkkk",
+      ]),
+      px(14, 2, ["HH.", "HlH", ".H."]), px(20, 4, ["wH", "HH"]), px(25, 2, [".H.", "HwH", ".H."]), px(17, 5, ["l"]), px(23, 3, ["l"]),
+    ) + CAT_EARS_SVG),
+
+    item("glasses-infinity", "glasses", "משקפי אינסוף", "common", 80, 2, free(sym(11, [
+      "..vvvvv....", ".vxiiivv...", "vxiiiiivv..", "vviiiiiivvv", "vviiiiivvVV", ".vviiivvV..", "..vvvvv....",
+    ])) + CAT_ROUND_EYES_SVG),
+    item("glasses-magnifier", "glasses", "משקפי זכוכית מגדלת", "rare", 150, 3, free(
+      ...both(6, 17, ["...kmk", "..kmk.", ".kmk..", ".kk..."]),
+      ...both(9, 9, [
+        "..kkkkkk..", ".kYYYYYYk.", "kYwwwwwwYk", "kYwKKKKwYk", "kYwKwKKwYk", "kYwKKKKwYk", "kYwwwwwwYk", ".kYYYYYYk.", "..kkkkkk..",
+      ]), box(19, 13, 2, 1, "k"))),
+
+    item("shirt-watermelon", "shirt", "חולצת אבטיח", "common", 80, 2, worn(torso([
+      "hhhhhhGGGGGGGGGGhhhhhh",
+      "hhhhhhhaaaaaaaahhhhhhh",
+      "hhhKhhhhhhKhhhhhhhKhhh",
+      "hhhKhhhhhhKhhhhhhhKhhh",
+      "hhhhhhKhhhhhhhKhhhhhhh",
+      "hhhhhhKhhhhhhhKhhhhhhh",
+      "HHHHHHHHHHHHHHHHHHHHHH",
+      "aaaaaaaaaaaaaaaaaaaaaa",
+      "GGGGGGGGGGGGGGGGGGGGGG",
+    ]))),
+    item("shirt-dna", "shirt", "חולצת DNA", "rare", 150, 3, worn(
+      torso(Array(9).fill("N".repeat(22))), px(15, 20, ["QQQQQQQQQQ", ".QQQQQQQQ."]), ...helix(9, 30, 24, 2.4, false))),
+
+    item("pants-khaki", "pants", "מכנסי חאקי", "common", 50, 1, worn(torso(halves([
+      "MMMMMMMMMMy", "eemeeeeeeem", "eeemeeeeeem", "eeeeeeeeeem", "eeeeeeeeekk",
+    ]), 27), cuffs("mmmm"))),
+    item("pants-bubble", "pants", "מכנסי בועות", "rare", 150, 3, worn(torso([
+      "bbbbbbbbbbbbbbbbbbbbbb",
+      "BwuBBBBBuuBBBBwuBBBBBB",
+      "BuuBBwuBuuBBBBuuBBuuBB",
+      "BBBBBuuBBBBBuuBBBBuwBB",
+      "BBwuBBBBBkkkkBBBwuBBBB",
+    ], 27), cuffs("uuuu"))),
+
+    item("coat-floral", "coat", "חלוק פרחוני", "common", 80, 2, worn(
+      torso(tint(COAT_ROWS, { b: "H", q: "H", B: "w", k: "h" })),
+      flower(11, 21, "r"), flower(10, 26, "v"), flower(14, 28, "r"), flower(26, 21, "v"), flower(27, 26, "r"), flower(23, 28, "t"))),
+    item("coat-hazmat", "coat", "חליפת מגן", "epic", 400, 5, worn(
+      torso(halves([
+        "SSSSSSSSSSS", "yyyyySSSSSD", "yyyyyyyyyyD", "yyyyYyyyyyD", "yyyYyyyyyyD", "yyyYyyyyyyD", "yyyYyyyyyyD",
+        "KyKyKyKyKyK", "yKyKyKyKyKy", "yyyyyyyyyyY", "yyyyyyyyyyY", "YYYYYYYYYkk",
+      ])),
+      px(12, 22, ["KKKKK", "KyKyK", "KKyKK", "KyKyK", "KKKKK"]))),
+
+    item("shoes-boat", "shoes", "נעלי סירה", "common", 50, 1, free(...both(9, 31, [
+      ".kkkkkk.", "kmmwwmMk", "kmwmmwMk", "kmmmmmMk", "kwwwwwwk", ".kkkkkk.",
+    ]))),
+    item("shoes-flippers", "shoes", "סנפירים", "rare", 150, 3, free(...both(4, 30, [
+      ".....kkkkkk.", "....kTTTTTTk", "...kttttttTk", "..ktuttuttk.", ".ktuttuttTk.", "ktuttutttTk.", ".kkkkkkkkk..",
+    ]))),
+
+    item("item-magnet", "item", "מגנט פרסה", "common", 50, 1, free(
+      px(3, 6, ["y.y", ".l.", "y.y"]),
+      px(0, 10, [
+        "kkkk.kkkk", "kwWk.kwWk", "kwWk.kwWk", "krrk.krRk", "krrk.krRk", "krrk.krRk", "krrrkrrRk", "krfrrrrRk", ".krrrrRk.", "..kkkkk..",
+      ]), ARM)),
+    item("item-flask", "item", "ארלנמייר", "rare", 150, 3, free(
+      px(3, 4, ["u..", "..t", ".u."]),
+      px(0, 8, [
+        "..kkkkk..", "...kwk...", "...kAk...", "...kAk...", "..kwAAk..", "..kwAAk..", ".kwAAAAk.", ".ktttttk.",
+        "kttuttttk", "ktttttutk", "kTTTTTTTk", ".kkkkkkk.",
+      ]), ARM)),
+
+    item("bg-reef", "bg", "שונית אלמוגים", "common", 80, 2, scene(
+      box(0, 0, 40, 10, "B"), box(0, 10, 40, 24, "b"), box(0, 34, 40, 6, "e"), box(0, 33, 40, 1, "l"),
+      ...[[4, 0], [16, 0], [30, 0]].map(([x, y]) => px(x, y, ["uuu...", ".uuu..", "..uu..", "...uu.", "....u."])),
+      px(0, 22, ["..kk..kk.", ".khhkkhhk", ".khhkkhhk", "kkhhkhhk.", "khhhhhk..", "khHhhhkkk", ".khhhhhhk", "..khhHhk.", "..khhhk..", "..khhhk..", "..khhhk.."]),
+      px(32, 24, ["k.kk.kk.", "vkvvkvvk", "vkvvkvvk", "vvvvvvk.", "kvxvvvk.", ".kvvxk..", ".kvvvk..", ".kvvvk..", ".kvvvk.."]),
+      px(0, 11, ["..kkkk..k", ".kyyyykyk", "kyKywyyyk", ".kyyyykyk", "..kkkk..k"]),
+      px(32, 14, ["k..kkkk.", "kfkffffk", "kfffwfKk", "kfkffffk", "k..kkkk."]),
+      ...[[3, 5], [35, 8], [6, 19], [36, 21]].map(([x, y]) => px(x, y, [".u.", "uwu", ".u."])),
+      px(5, 36, ["r.r", ".r.", "r.r"]), px(33, 36, ["ww", "WW"]))),
+    item("bg-petridish", "bg", "צלחת פטרי ענקית", "epic", 400, 5, scene(
+      box(0, 0, 40, 40, "Q"), box(0, 35, 40, 5, "d"), box(0, 34, 40, 1, "S"),
+      ...Array.from({ length: 37 }, (_, i) => {
+        const y = i - 18;
+        const half = Math.round(Math.sqrt(19.4 ** 2 - y * y));
+        const inner = Math.abs(y) < 17 ? Math.round(Math.sqrt(17.2 ** 2 - y * y)) : 0;
+        return px(20 - half, i, [`k${"A".repeat(half * 2 - 2)}k`].map((row) => (inner
+          ? row.slice(0, half - inner) + "r".repeat(inner * 2) + row.slice(half + inner) : row)));
+      }),
+      ...[[5, 11], [32, 8], [3, 21], [33, 22], [12, 4], [25, 3]].map(([x, y], i) =>
+        px(x, y, tint([".HHH.", "HbbbH", "HbwbH", "HbbbH", ".HHH."], { b: "lgw"[i % 3] }))),
+      ...[[9, 7], [29, 13], [4, 17], [35, 18], [19, 3], [7, 28], [32, 29]].map(([x, y]) => px(x, y, ["Hl", "lH"])))),
+
+    item("fx-spores", "fx", "נבגים מרחפים", "common", 50, 1, draw([
+      ...[[1, 2], [34, 4], [2, 24], [34, 27]].map(([x, y]) => px(x, y, ["G.G.G", ".aaa.", "GaGaG", ".aaa.", "G.G.G"])),
+      ...[[4, 13], [35, 16], [27, -2], [1, 32]].map(([x, y]) => px(x, y, [".v.", "vxv", ".v."])),
+      ...[[8, 0], [1, 9], [37, 12], [6, 19], [38, 22]].map(([x, y]) => px(x, y, ["a"])),
+    ], { className: "cat-anim-sparkle" })),
+    item("fx-dna", "fx", "סלילי DNA", "rare", 150, 3, draw([
+      ...helix(-2, 31, 3, 2.6, true), ...helix(-2, 31, 36, 2.6, true),
+    ], { className: "cat-anim-sparkle" })),
+
+    item("character-amoeba", "character", "דוקטור אמבה", "rare", 150, 3, AMOEBA_BACK + draw([AMOEBA_HEAD])),
+  ];
+
+  const DAILY4_ITEMS = [
+    furColor("color-dewdrop", "טיפת טל", "common", 80, 2,
+      (key, x, y) => ((key === "o" && (x * 5 + y * 3) % 17 === 0) ? "#ffffff" : solid("#7fd8c9", "#3aa88f", "#eafff8", "#b8f0df")(key))),
+    furColor("color-firefly-night", "ליל גחליליות", "epic", 400, 5, (key, x, y) => {
+      if ((key === "o" || key === "O") && (x * 7 + y * 5) % 19 === 0) return "#fef3a5";
+      return banded(6, [
+        solid("#2c3e78", "#1d2a57", "#dbeafe", "#7db4e6"),
+        solid("#24598c", "#183f66", "#e0f2fe", "#7dd3fc"),
+        solid("#1f7580", "#14525a", "#ecfeff", "#67e8f9"),
+        solid("#218a7c", "#16645a", "#f0fdfa", "#5eead4"),
+        solid("#2f8f5b", "#1f6b41", "#f0fdf4", "#86efac"),
+      ])(key, x, y);
+    }),
+
+    item("hat-lily-pad", "hat", "כובע עלה נופר", "common", 80, 2, free(
+      sym(3, [
+        "........kkkkkk", "...kkkkkgggggg", ".kkgggggggaggg", "kgggaggggaggGg", "kggggaggagggGg", ".kkGGggggGGggg", "...kkkkkkkkkkk",
+      ]),
+      px(25, 6, ["..k.", ".kk.", "kkk."]),
+      px(15, -3, ["....kk....", "..kkHHkk..", ".khkHHkhk.", "khhHllHhhk", "khhHllHhhk", ".khhhhhhk.", "..kkkkkk.."]),
+    ) + CAT_EARS_SVG),
+    item("hat-tophat", "hat", "כובע צילינדר", "rare", 150, 3, free(
+      sym(-3, ["kkkkkkkk", "kSddDDDD", "kSdDDDDD", "kSdDDDDD", "kSdDDDDD", "kSdDDDDD", "krrrrrrr", "kRRRRRRR"]),
+      sym(5, [".kkkkkkkkk", "kSddDDDDDD", ".kkkkkkkkk"])) + CAT_EARS_SVG),
+
+    item("glasses-aviator", "glasses", "משקפי טייסים", "common", 80, 2, free(
+      ...both(9, 11, ["yyyyyyyyy", "yKdSKKKKy", "yKSdKKKKy", "yKKKKKKKy", ".yKKKKKy.", "..yyyyy.."]),
+      box(18, 11, 4, 1, "Y"), box(18, 13, 4, 1, "Y"), ...both(8, 11, ["Y"]))),
+    item("glasses-frog-eyes", "glasses", "משקפי עיני צפרדע", "rare", 150, 3, free(
+      ...both(9, 8, [
+        "..kkkkkk..", ".kggaaggk.", "kgwwwwwwgk", "kgwwwwwwgk", "kgKKKKKKgk", "kgKKwKKKgk", "kgwwwwwwgk", ".kGggggGk.", "..kkkkkk..",
+      ]), box(19, 12, 2, 1, "k"))),
+
+    item("shirt-pond", "shirt", "חולצת בריכה", "common", 80, 2, worn(
+      torso(["BBBBBBbbbbbbbbbbBBBBBB", "BBBBBBBbbbbbbbbBBBBBBB", ...Array(7).fill("B".repeat(22))]),
+      px(11, 23, [".ggg..", "ggGggg", ".gggG."]), px(13, 22, ["h.h", ".y."]),
+      px(23, 25, [".gggg.", "gggGgg", ".GG.g."]), px(17, 27, ["ww..ww"]), px(23, 22, ["uu.uu"]), px(18, 24, ["uu"]), px(12, 27, ["uu"]))),
+    item("shirt-piano", "shirt", "חולצת פסנתר", "rare", 150, 3, worn(torso([
+      "DDDDDDrrrrrrrrrrDDDDDD",
+      "DDDDDDDRRRRRRRRDDDDDDD",
+      "yyyyyyyyyyyyyyyyyyyyyy",
+      "wwKKwKKwswwKKwKKwKKwsw",
+      "wwKKwKKwswwKKwKKwKKwsw",
+      "wwswwswwswwswwswwswwsw",
+      "wwswwswwswwswwswwswwsw",
+      "DDDDDDDDDDDDDDDDDDDDDD",
+      "DDDDDDDDDDDDDDDDDDDDDD",
+    ]))),
+
+    item("pants-linen", "pants", "מכנסי פשתן", "common", 50, 1, worn(torso(halves([
+      "sssssssssss", "WWWWWWWWWWW", "WsWWWsWWWsW", "WWWsWWWsWWs", "WsWWWsWWWkk",
+    ]), 27), px(18, 28, ["m..m", "m..m"]), cuffs("ssss"))),
+    item("pants-camo", "pants", "מכנסי הסוואה", "rare", 150, 3, worn(torso([
+      "MMMMMMMMMMyyMMMMMMMMMM",
+      "GGggGGmmGGGGaaGGGmmGGg",
+      "gggGGmmmGGGGGaaGGGmGgg",
+      "GgGaaGmGGGGggGGGaaGGGg",
+      "mGGGaaGGGkkkkgGGGaGGmm",
+    ], 27), cuffs("GmGg"))),
+
+    item("coat-tuxedo", "coat", "טוקסידו", "rare", 150, 3, worn(
+      box(15, 20, 10, 12, "w"), torso(tint(COAT_ROWS, { b: "D", q: "d", B: "S", k: "K" })),
+      sym(20, ["rrk", "rrR", "rrk"]), box(19, 25, 1, 1, "K"), box(19, 28, 1, 1, "K"), px(11, 23, ["w.w", "www"]))),
+    item("coat-poncho", "coat", "פונצ׳ו צבעוני", "epic", 400, 5, worn(...[
+      sym(20, [
+        "....krrrrrrrrr", "..kkrryrryrryr", ".kyyyyyyyyyyyy", ".kttttttttttTt", "kttwttwttwttwt", "ktwwwwwwwwwwww", "kttttttttttttt",
+        "kvvvvvvvvvvvvv", "kvyvvyvvyvvyvv", "krrrrrrrrrrrrr", "kykykykykykyky", ".y.y.y.y.y.y.y",
+      ]),
+    ].map(over))),
+
+    item("shoes-soccer", "shoes", "נעלי כדורגל", "common", 50, 1, free(...both(9, 31, [
+      ".kkkkkk.", "kgGwwggk", "kggwgwgk", "kgwgwggk", "kwwwwwwk", "kk.kk.kk",
+    ]))),
+    item("shoes-platform", "shoes", "נעלי פלטפורמה", "rare", 150, 3, free(...both(9, 28, [
+      ".kkkkkk.", "khHHhhhk", "khHhhhhk", "khhhhhhk", "kvvvvvvk", "kxyxyxyk", "kvvvvvvk", "kyxyxyxk", ".kkkkkk.",
+    ]))),
+
+    item("item-lantern", "item", "עששית נייר", "common", 50, 1, free(ARM, px(0, 23, [
+      "....k....", "..kkkkk..", ".krrrrrk.", "krfyyyfrk", "krflllfrk", "krflllfrk", "krfyyyfrk", ".kRrrrRk.", "..kkkkk..",
+      "...yky...", "....y....", "...y.y...",
+    ]))),
+    item("item-guitar", "item", "גיטרה", "rare", 150, 3, free(
+      px(3, -1, [".kkkk.", "ykMMky", ".kMMk.", "ykMMky", ".kkkk."]),
+      ...Array.from({ length: 19 }, (_, i) => px(4, 4 + i, [i % 4 === 3 ? "kssk" : "kDDk"])),
+      px(0, 22, [
+        "..kkkkkkkk..", ".kmmmmmmmMk.", ".kmmmmmmmMk.", "..kmmKKmMk..", "..kmKKKKMk..", ".kmmKKKKmMk.", "kmmmmKKmmmMk",
+        "kmmmmssmmmMk", "kmmMMMMMMmMk", "kmmmmmmmmmMk", ".kmmmmmmMMk.", "..kkkkkkkk..",
+      ]), ARM)),
+
+    item("bg-pond", "bg", "בריכת נופרים", "common", 80, 2, scene(
+      box(0, 0, 40, 14, "A"), box(0, 14, 40, 26, "B"), box(0, 12, 40, 2, "g"), box(0, 14, 40, 1, "b"),
+      px(31, 1, [".yyyy.", "yyllyy", "ylyyyy", "yyyyyy", ".yyyy."]), px(3, 2, ["..www..", "wwwwwww"]), px(19, 4, ["..www..", "wwwwwww"]),
+      ...[[1, 6], [5, 9], [33, 9], [37, 6]].map(([x, y]) =>
+        px(x, y, [".M.", ".M.", ".M.", ".G.", ".G.", "GG.", ".GG", ".G.", ".G.", ".G.", ".G."])),
+      ...[[0, 23], [32, 21], [0, 34], [31, 34]].map(([x, y]) => px(x, y, ["..kkkkk..", ".kggaggk.", "kgggggkkk", ".kGGGGGk.", "..kkkkk.."])),
+      px(2, 20, [".khk.", "khHhk", "khyhk"]), px(33, 31, [".khk.", "khHhk", "khyhk"]),
+      ...[[6, 18], [33, 18], [2, 30], [35, 28]].map(([x, y]) => px(x, y, ["uuu"])))),
+    item("bg-jazz-club", "bg", "מועדון ג׳אז", "epic", 400, 5, scene(
+      box(0, 0, 40, 33, "N"), box(0, 33, 40, 7, "M"), box(0, 32, 40, 1, "m"), box(0, 36, 40, 1, "m"),
+      ...Array.from({ length: 24 }, (_, i) => box(17 - Math.floor(i / 2), 8 + i, 6 + 2 * Math.floor(i / 2), 1, "Q")),
+      ...[0, 34].map((x) => px(x, 0, Array(32).fill("rRrrRr"))), box(0, 0, 40, 1, "R"),
+      ...sign(12, 2, "JAZZ", "hytx"), box(11, 0, 1, 8, "Q"), box(28, 0, 1, 8, "Q"),
+      box(0, 24, 6, 1, "y"), box(34, 24, 6, 1, "y"))),
+
+    item("fx-ripples", "fx", "אדוות מים", "common", 50, 1, draw([
+      ...[[0, 3], [32, 0], [32, 15], [0, 27]].map(([x, y]) =>
+        px(x, y, ["..bbbb..", ".bBBBBb.", "bB.ww.Bb", ".bBBBBb.", "..bbbb.."])),
+      ...[[2, 14], [34, 28], [28, -2]].map(([x, y]) => px(x, y, [".b.", "bBb", "bwb", ".b."])),
+    ], { className: "cat-anim-sparkle" })),
+    item("fx-snowflakes", "fx", "פתיתי שלג", "rare", 150, 3, draw([
+      ...[[0, 1], [33, 4], [0, 25], [32, 24]].map(([x, y]) =>
+        px(x, y, ["...w...", ".w.w.w.", "..wBw..", "wwBwBww", "..wBw..", ".w.w.w.", "...w..."])),
+      ...[[3, 13], [35, 15], [28, -2], [9, -1], [2, 34]].map(([x, y]) => px(x, y, ["w.w", ".B.", "w.w"])),
+      ...[[8, 5], [1, 10], [38, 1], [1, 20], [37, 21]].map(([x, y]) => px(x, y, ["w"])),
+    ], { className: "cat-anim-sparkle" })),
+
+    item("character-frog", "character", "דוקטור צפרדע", "rare", 150, 3, FROG_BACK + draw([FROG_HEAD])),
+  ];
+
+  const SWAG_ITEMS = [
+    whiskers(item("glasses-mustache", "glasses", "שפם קלאסי", "common", 50, 1, free(sym(16, [
+      "..MMMMM.", "kkMmmMMM", "kMMMMMMk", ".kkkkkk.",
+    ])))),
+    whiskers(item("glasses-mustache-curly", "glasses", "שפם מסולסל", "common", 80, 2, free(sym(14, CURLY)))),
+    whiskers(item("glasses-mustache-thick", "glasses", "שפם עבות", "rare", 150, 3, free(sym(16, [
+      "..SSSSSS.", ".kSssSSss", "kSSSsSSSs", "kSdSSSdSS", "kdSkdSkdS", ".kk.kk.kk",
+    ])))),
+    whiskers(item("glasses-mustache-gold", "glasses", "שפם זהב", "epic", 400, 5, free(
+      sym(14, CURLY.map((row) => row.replace(/M/g, "y").replace(/m/g, "l"))), glint(6, 11), glint(32, 18)))),
+
+    item("hat-swag-cap", "hat", "כובע הפוך", "rare", 150, 3, free(
+      ...both(5, 8, ["kkkk", "krrr", ".kkk"]),
+      sym(0, [
+        ".......kkkkk", ".....kkrrrrr", "...kkrrrrrrR", "..krrfrrrrrR", ".krrfrrrrrrR", ".krrrrrrkkkk", "krrrrrrkDDDD", "krrrrrkDDDDD",
+        "krrrrrk.....", "kRRRRkwwwwww", "kkkkkkkkkkkk",
+      ]))),
+    item("glasses-swag-gold", "glasses", "משקפי סוואג זהב", "rare", 150, 3, free(
+      sym(11, [
+        "kkkkkkkkkkkk", "kyllyyyyyyyy", "kyKdSKKKKKyy", "kyKSKKKKKKyk", ".kyKKKKKKyk.", "..kyyyyyyk..", "...kkkkkk...",
+      ]), glint(30, 9))),
+    item("shirt-basketball", "shirt", "גופיית כדורסל", "common", 80, 2, worn(
+      torso(halves([
+        "...wrrrw...", "...wrrrrwww", "..wrrrrrrrr", "..wrrrrrrrr", ".wrrrrrrrrr", "wrrrrrrrrrr", "wrrrrrrrrrr", "wrrrrrrrrrr", "wwwwwwwwwww",
+      ])),
+      px(16, 23, ["www..www", "..w....w", "www..www", "w......w", "www..www"]))),
+    item("pants-baggy", "pants", "מכנסי באגי", "common", 80, 2, free(
+      sym(26, [
+        "...kkkkkkkkkk", "..kMMMMMMMMMy", ".kbBbbbbbbbbq", ".kbBbbbbbbbbq", "kbbBbbbbbbbkk", "kbbbbbbbbbbk.", "kBBBBBBBBBBk.", ".kkkkkkkkkk..",
+      ]))),
+    item("coat-fur", "coat", "מעיל פרווה", "epic", 400, 5, worn(
+      torso(tint(COAT_ROWS, { b: "m", q: "m", B: "w", k: "s" })),
+      ...[[10, 24], [13, 26], [11, 28], [14, 23], [26, 24], [28, 26], [25, 28], [23, 23], [28, 29], [12, 30]]
+        .map(([x, y]) => px(x, y, ["M.", ".M"])),
+      ...both(9, 20, ["kwWwwWww", "kWwwWwwW", "kwwWwwW.", ".kWkWkk."]).map(over),
+      box(9, 31, 9, 1, "w"), box(22, 31, 9, 1, "w"))),
+    item("shoes-high-tops", "shoes", "סניקרס גבוהות", "rare", 150, 3, free(...both(9, 28, [
+      ".kkkkkk.", "krRrwwrk", "krRrrwrk", "krrrwwrk", "krrrrwrk", "kwwwrrrk", "kwwwwwwk", "kWWWWWWk", ".kkkkkk.",
+    ]))),
+    item("item-gold-chain", "item", "שרשרת זהב עבה", "epic", 400, 5, free(
+      sym(20, ["kyk......", "kYyk.....", ".kyYk....", "..kYyk...", "...kyYkkk", "....kYyYy", ".....kkkk"]),
+      px(16, 25, ["..kkkk..", ".kyllyk.", "kyyKKyyk", "kyKyyyYk", "kyyKKyYk", "kyyyyKYk", "kyyKKYYk", ".kYYYYk.", "..kkkk.."]))),
+    item("item-boombox", "item", "בומבוקס", "rare", 150, 3, free(
+      note(1, 2, "h"),
+      px(0, 10, [
+        "..kkkkkkkk..", "..k......k..", "kkkkkkkkkkkk", "kSrSyllySgSk", "kSSSSSSSSSSk", "kSKKKSSKKKSk", "kKKwKKKKwKKk", "kKwsKSSKwsKk",
+        "kSKKKSSKKKSk", "kkkkkkkkkkkk",
+      ]), ARM)),
+    item("bg-graffiti", "bg", "קיר גרפיטי", "epic", 400, 5, scene(
+      box(0, 0, 40, 34, "m"),
+      ...Array.from({ length: 9 }, (_, i) => [box(0, 3 + i * 4, 40, 1, "M"),
+        ...[0, 1, 2, 3, 4].map((n) => box(n * 8 + (i % 2) * 4 + 3, i * 4, 1, 3, "M"))]).flat(),
+      box(0, 34, 40, 6, "d"), box(0, 33, 40, 1, "S"),
+      ...[box(8, 0, 25, 7, "k"), box(9, 1, 23, 5, "N")], ...sign(9, 1, "DR.CAT", "yyyhhh"),
+      px(0, 10, [".kkkkkk.", "kttttttk", "ktwtttwk", "ktKttKtk", "kttttttk", "ktkkkktk", "kttttttk", ".kkkkkk.", "..t..t..", "..t....."]),
+      px(32, 11, [".kk.kk..", "khhkhhk.", "khwhhhk.", "khhhhhk.", ".khhhk..", "..khk...", "..hk....", "..h....."]),
+      px(1, 24, ["...y...", "...y...", "yyyyyyy", ".yylyy.", "..yyy..", ".yy.yy.", ".y...y."]),
+      px(33, 23, ["..vvv..", ".v...v.", "v.v.v.v", "v.....v", "v.vvv.v", ".v...v.", "..vvv.."]))),
+    item("fx-bling", "fx", "בלינג", "rare", 150, 3, draw([
+      ...[[0, 5], [31, 19], [0, 30]].map(([x, y]) => px(x, y, ["kkkkkkkkk", "kgGgggGgk", "kggglgggk", "kgGgggGgk", "kkkkkkkkk"])),
+      ...[[32, 3], [1, 17]].map(([x, y]) => px(x, y, [".kkkkk.", "kuwuBuk", "kkkkkkk", ".kuBbk.", "..kBk..", "...k..."])),
+      sparkle(26, -3), glint(8, 0), glint(35, 12), glint(35, 30), glint(2, 13),
+    ], { className: "cat-anim-sparkle" })),
+  ];
+
+  // Requested on 2026-12-26: rooster and goose, hair ribbon and beards.
+  const FARM_ITEMS = [
+    item("character-rooster", "character", "דוקטור תרנגול", "rare", 150, 3, ROOSTER_BACK + ROOSTER_COMB + ROOSTER_HEAD),
+    item("character-goose", "character", "דוקטור אווז", "rare", 150, 3, GOOSE_BACK + GOOSE_HEAD),
+    item("pet-rooster", "pet", "תרנגול מלווה", "rare", 150, 3, free(px(26, 17, [
+      "...kk.kk......",
+      "..krrkrrk.kkk.",
+      "..krrrrrkkGGGk",
+      ".kffffffkGGTGk",
+      ".kfwKfffkGTkGk",
+      "kyfKKfffkGTkkk",
+      "yyyffffFkGTk..",
+      "kYkfffFFkGTk..",
+      ".krkffFFFkTk..",
+      ".krkfmmmmmmk..",
+      "..kfmmmMMmmmk.",
+      "..kmmmmMMMmmk.",
+      "..kmmmmmmMmmk.",
+      "...kmmmmmmmk..",
+      "....kkkkkkk...",
+      "....kyk.kyk...",
+      "....kyk.kyk...",
+      "...kyyykyyyk..",
+    ]))),
+    item("pet-goose", "pet", "אווז מלווה", "rare", 150, 3, free(px(26, 16, [
+      "...kkkk.......",
+      "..kwwwwk......",
+      ".kwwKwwk......",
+      "kffwwwwk......",
+      "fffFwwsk......",
+      "kkkkwwsk......",
+      "...kwwsk......",
+      "...kwwsk......",
+      "...kwwsk...kk.",
+      "...kwwwkkkkwwk",
+      "..kwwwwwwwwwwk",
+      "..kwwwwssswwsk",
+      "..kwwwswwwswsk",
+      "..kwwwwsssswk.",
+      "...kwwwwwwsk..",
+      "....kkkkkkk...",
+      "....kfk.kfk...",
+      "....kfk.kfk...",
+      "...kfffkfffk..",
+    ]))),
+    item("hat-hair-ribbon", "hat", "סרט לשיער", "common", 80, 2, free(
+      sym(7, ["kkkkkkkkkk", "khhhhhhhhh", "kRRRRRRRRR", "kkkkkkkkkk"])) + CAT_EARS_SVG + free(px(19, 0, [
+      "kkk.......kkk",
+      "khhkk...kkhhk",
+      "khHhhkkkhhHhk",
+      "khhhRkHkRhhhk",
+      "khhhhkkkhhhhk",
+      "khhkk...kkhhk",
+      "kkk.......kkk",
+    ]))),
+    whiskers(item("glasses-beard-goatee", "glasses", "זקן תיש", "common", 80, 2, free(
+      sym(16, ["..MMMMM.", ".kMmmMMM", "kMMkkkkk", "kMk.....", ".k......"]),
+      sym(19, ["kkkk", "kMmM", "kMMm", "kMmM", ".kMM", "..kM", "...k"])))),
+    whiskers(item("glasses-beard-full", "glasses", "זקן מלא", "rare", 150, 3, free(sym(14, FULL_BEARD)))),
+    whiskers(item("glasses-beard-viking", "glasses", "זקן ויקינגי", "epic", 400, 5, free(
+      sym(14, FULL_BEARD.map((row) => row.replace(/M/g, "F").replace(/m/g, "f"))),
+      ...both(14, 23, ["kFfk", "kfFk", "kyYk", "kFfk", "kfFk", ".kk."])))),
+  ];
+
   // Shown in the shop from the first level to the last.
-  const CATALOG = [...FIRST_ITEMS, ...TIERED_ITEMS, ...DAILY1_ITEMS, ...DAILY2_ITEMS, ...PRESTIGE_ITEMS]
+  const CATALOG = [...FIRST_ITEMS, ...TIERED_ITEMS, ...DAILY1_ITEMS, ...DAILY2_ITEMS, ...PRESTIGE_ITEMS,
+    ...DAILY3_ITEMS, ...DAILY4_ITEMS, ...SWAG_ITEMS, ...FARM_ITEMS]
     .sort((a, b) => a.level - b.level || a.price - b.price);
 
   const SLOTS = [
     { id: "character", label: "דמות" },
     { id: "color", label: "צבע" },
     { id: "hat", label: "כובעים" },
-    { id: "glasses", label: "משקפיים" },
+    { id: "glasses", label: "משקפיים וזקנים" },
     { id: "shirt", label: "חולצות" },
     { id: "pants", label: "מכנסיים" },
     { id: "coat", label: "חלוקים" },
@@ -1773,6 +2292,47 @@
     return color?.darkFur && LINE_MOODS.has(mood) ? svg.replaceAll(PALETTE.k, PALETTE.s) : svg;
   }
 
+  // Amoeba: eyes at (13..15,12..14), smile at y 16..17.
+  const AMOEBA_MOOD_FACES = {
+    thinking: dogFace([px(13, 10, ["kkk"]), px(24, 9, ["kkk"]), px(13, 12, ["KKw", "KKK", "ooo"]), px(24, 12, ["KKw", "KKK", "ooo"])]),
+    talking: dogFace([px(17, 16, ["okkkko", "okRRko", "ookkoo"])]),
+    happy: dogFace([px(13, 12, ["oko", "kok", "ooo"]), px(24, 12, ["oko", "kok", "ooo"]), px(18, 17, ["RRRR"])]),
+    sleeping: dogFace([px(13, 12, ["ooo", "ooo", "kkk"]), px(24, 12, ["ooo", "ooo", "kkk"]), px(33, 4, ["BBB", "..B", ".B.", "BBB"])]),
+    sad: dogFace([px(12, 10, ["..k", "kk."]), px(25, 10, ["k..", ".kk"]), px(13, 15, ["B", "B"]),
+      px(17, 16, ["okkkko", "kooook"])]),
+    confused: dogFace([px(13, 9, ["kkk"]), px(18, 17, ["ko", "ok"]), px(32, 3, ["y.y", ".y.", "y.y"])]),
+  };
+
+  // Frog: the eyelids close over the white of the eyes, x 11..16 and 23..28.
+  const frogLids = (rows) => [px(11, 8, rows), px(23, 8, rows)];
+  const FROG_MOOD_FACES = {
+    thinking: dogFace(frogLids([".oooo.", "oooooo", "kkkkkk"])),
+    talking: dogFace([sym(17, ["..kkkkkk", "..kRRRRR", "...kkkkk"])]),
+    happy: dogFace([...frogLids([".oooo.", "oooooo", "oooooo", "ookkoo", "okooko", "oooooo", ".oooo."]), sym(18, ["..kRRRRR", "...kkkkk"])]),
+    sleeping: dogFace([...frogLids([".oooo.", "oooooo", "oooooo", "oooooo", "oooooo", "kkkkkk", ".oooo."]),
+      px(33, 1, ["BBB", "..B", ".B.", "BBB"])]),
+    sad: dogFace([px(11, 8, [".ooo.", "ooo", "o"]), px(23, 8, ["..ooo.", "...ooo", ".....o"]), px(13, 15, ["B", "B"]),
+      sym(16, ["..kkkkkk", ".kcccccc"])]),
+    confused: dogFace([px(11, 8, [".oooo.", "oooooo", "kkkkkk"]), px(33, 1, ["y.y", ".y.", "y.y"])]),
+  };
+
+  // Birds: eyes at (14..15,11..13); only the beak differs.
+  const birdFaces = (openBeak) => ({
+    thinking: dogFace([px(13, 9, ["kkk"]), px(24, 8, ["kkk"]), ...eyePair(11, ["Kw", "KK", "oo"])]),
+    talking: dogFace([openBeak]),
+    happy: dogFace([px(13, 11, ["okko", "kook", "oooo"]), px(23, 11, ["okko", "kook", "oooo"]), openBeak]),
+    sleeping: dogFace([px(13, 11, ["oooo", "oooo", "kkkk"]), px(23, 11, ["oooo", "oooo", "kkkk"]),
+      px(33, 4, ["BBB", "..B", ".B.", "BBB"])]),
+    sad: dogFace([px(12, 9, ["..kk", "kk.."]), px(24, 9, ["kk..", "..kk"]), px(14, 14, ["B", "B"])]),
+    confused: dogFace([px(13, 8, ["kkk"]), px(24, 9, ["kkk"]), px(32, 3, ["y.y", ".y.", "y.y"])]),
+  });
+  const ROOSTER_MOOD_FACES = birdFaces(sym(16, ["kRRR", "kYYY", ".kkk"]));
+  const GOOSE_MOOD_FACES = birdFaces(sym(17, ["kRRR", "kFFF", ".kkk"]));
+  const BIRD_EYES_SVG = draw(BIRD_EYES);
+
+  // Hats that leave the top of the head free, so the rooster keeps its comb.
+  const OPEN_HATS = new Set(["hat-none", "hat-halo"]);
+
   // Main characters swap base body/head/mood faces while sharing all clothes,
   // fur colors, hats, glasses, companions, backgrounds and effects.
   const CHARACTERS = {
@@ -1786,6 +2346,29 @@
     "character-panda": {
       label: "דוקטור פנדה", back: PANDA_BASE_BACK, plainBack: PANDA_PLAIN_BACK, head: PANDA_BASE_HEAD, faces: PANDA_MOOD_FACES,
       hasCatFeatures: false, roundEyes: PANDA_ROUND_EYES_SVG, monocleEye: PANDA_MONOCLE_EYE_SVG,
+    },
+    // `natural` colors the coat until the user picks a fur color.
+    "character-amoeba": {
+      label: "דוקטור אמבה", back: AMOEBA_BACK, head: draw([AMOEBA_HEAD], { className: "amoeba-base-head" }), faces: AMOEBA_MOOD_FACES,
+      hasCatFeatures: false, natural: solid("#9bdc7a", "#5fae52", "#e6fbd0", "#c9f2ac"),
+      roundEyes: draw([px(13, 12, ["wKK", "KKK", "KKK"]), px(24, 12, ["wKK", "KKK", "KKK"])]),
+      monocleEye: draw([px(24, 12, ["wKK", "KKK", "KKK"])]),
+    },
+    "character-frog": {
+      label: "דוקטור צפרדע", back: FROG_BACK, plainBack: frogBack(PLAIN_FEET), head: draw([FROG_HEAD], { className: "frog-base-head" }), faces: FROG_MOOD_FACES,
+      hasCatFeatures: false, natural: solid("#5fbf6e", "#33804b", "#f1f7c9", "#a6e3a1"),
+      roundEyes: draw([px(13, 11, ["KKK", "wKK", "KKK"]), px(24, 11, ["KKK", "wKK", "KKK"])]),
+      monocleEye: draw([px(24, 11, ["KKK", "wKK", "KKK"])]),
+    },
+    "character-rooster": {
+      label: "דוקטור תרנגול", back: ROOSTER_BACK, plainBack: roosterBack(PLAIN_FEET), head: ROOSTER_HEAD, crest: ROOSTER_COMB, faces: ROOSTER_MOOD_FACES,
+      hasCatFeatures: false, natural: solid("#b9562b", "#86371b", "#eab05a", "#f2b84b"),
+      roundEyes: BIRD_EYES_SVG, monocleEye: draw([BIRD_EYES[1]]), beak: draw([ROOSTER_BEAK]),
+    },
+    "character-goose": {
+      label: "דוקטור אווז", back: GOOSE_BACK, plainBack: gooseBack(PLAIN_FEET), head: GOOSE_HEAD, faces: GOOSE_MOOD_FACES,
+      hasCatFeatures: false, natural: solid("#fbfdff", "#c3d0de", "#ffffff", "#e6edf5"),
+      roundEyes: BIRD_EYES_SVG, monocleEye: draw([BIRD_EYES[1]]), beak: draw([GOOSE_BEAK]),
     },
   };
 
@@ -1815,14 +2398,23 @@
     const character = CHARACTERS[eq.character] || CHARACTERS["character-cat"];
     const color = byId(eq.color);
     const parts = [];
+    // The natural coat colors only the body and the paw that holds an item.
+    const own = (svg) => (!color?.paint && character.natural ? recolorFur(svg, character.natural) : svg);
     let scenery = "";
     for (const slot of LAYER_ORDER) {
-      if (slot === "pants") parts.push(color?.bodyPaint ? recolorFur(character.plainBack || character.back, color.bodyPaint) : character.back);
-      if (slot === "glasses") parts.push(character.head, moodFace(character, options.mood, color));
+      if (slot === "pants") parts.push(color?.bodyPaint ? recolorFur(character.plainBack || character.back, color.bodyPaint) : own(character.back));
+      if (slot === "glasses") {
+        if (character.crest && OPEN_HATS.has(eq.hat || "hat-none")) parts.push(character.crest);
+        parts.push(own(character.head), own(moodFace(character, options.mood, color)));
+      }
       const entry = byId(eq[slot]);
       if (!entry || !entry.svg) continue;
       if (slot === "bg") scenery = options.noBackground ? "" : entry.svg;
-      else parts.push(adaptLayerForCharacter(entry.svg, slot, character));
+      else {
+        const layer = adaptLayerForCharacter(entry.svg, slot, character);
+        parts.push(slot === "item" ? own(layer) : layer);
+      }
+      if (entry.whiskers && character.beak) parts.push(character.beak);
     }
     const label = escapeAttr(options.label || character.label);
     const paint = color?.paint;
@@ -1849,7 +2441,7 @@
   }
 
   const api = {
-    icon, CATALOG, DAILY1_ITEMS, DAILY2_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
+    icon, CATALOG, DAILY1_ITEMS, DAILY2_ITEMS, DAILY3_ITEMS, DAILY4_ITEMS, SWAG_ITEMS, FARM_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
     BASE, BASE_BACK, BASE_HEAD, CHARACTERS, byId, renderCatSvg, renderBackdropSvg, MOOD_FACES,
   };
   if (typeof window !== "undefined") window.CatCosmetics = api;

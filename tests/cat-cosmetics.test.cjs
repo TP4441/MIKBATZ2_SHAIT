@@ -448,7 +448,7 @@ test("app.js initializes the progress limits before it loads saved progress", ()
 });
 
 test("daily expansion: 25 entries, dog & companions integrate cleanly", () => {
-  assert.equal(cosmetics.CATALOG.length, 164);
+  assert.equal(cosmetics.CATALOG.length, 228);
   assert.equal(cosmetics.SLOTS.length, 12);
   assert.equal(cosmetics.DAILY1_ITEMS.length, 25);
   const paid = cosmetics.DAILY1_ITEMS.filter((e) => e.price > 0);
@@ -604,4 +604,56 @@ test("Eosinophilic Granuloma: a 9999-point fur color, black with one bright pink
   assert.equal(shop.buyInState(state, entry).ok, true);
   assert.equal(state.points, 0);
   assert.equal(state.equipped.color, entry.id);
+});
+
+test("expansion of 2026-12-26: days 3-4, swag, facial hair and birds", () => {
+  const groups = [cosmetics.DAILY3_ITEMS, cosmetics.DAILY4_ITEMS, cosmetics.SWAG_ITEMS, cosmetics.FARM_ITEMS];
+  assert.deepEqual(groups.map((items) => items.length), [21, 21, 14, 8]);
+  const added = groups.flat();
+  assert.ok(added.every((e) => e.price > 0 && !e.tiered));
+  assert.equal(new Set(cosmetics.CATALOG.map((e) => e.name)).size, cosmetics.CATALOG.length, "names are unique");
+  const workerSrc = fs.readFileSync(path.join(__dirname, "..", "worker", "src", "index.js"), "utf8");
+  const levelBlock = workerSrc.slice(workerSrc.indexOf("const CAT_ITEM_MIN_LEVEL"), workerSrc.indexOf("const CAT_MAX_LIST_OFFSET"));
+  const workerLevels = Object.fromEntries([...levelBlock.matchAll(/"([a-z0-9-]+)":\s*(\d+)/g)].map((m) => [m[1], Number(m[2])]));
+  for (const entry of added) assert.equal(workerLevels[entry.id] || 1, entry.level, entry.id);
+});
+
+test("new characters: own look, every mood, every fur color, no cat parts", () => {
+  const orange = [cosmetics.PALETTE.o, cosmetics.PALETTE.O];
+  for (const name of ["amoeba", "frog", "rooster", "goose"]) {
+    const bare = { ...shop.DEFAULT_EQUIPPED, character: `character-${name}`, bg: "" };
+    const plain = cosmetics.renderCatSvg(bare);
+    assert.match(plain, new RegExp(`${name}-base-head`));
+    // Holding an item must not bring back the orange paw of the cat.
+    const holding = cosmetics.renderCatSvg({ ...bare, item: "item-flask" });
+    for (const color of orange) assert.ok(!plain.includes(color) && !holding.includes(color), name);
+    for (const mood of ["thinking", "talking", "happy", "sleeping", "sad", "confused"]) {
+      const svg = cosmetics.renderCatSvg(bare, { mood });
+      assert.match(svg, /cat-face/, `${name} ${mood}`);
+      for (const color of orange) assert.ok(!svg.includes(color), `${name} ${mood}`);
+    }
+    for (const entry of cosmetics.CATALOG.filter((e) => e.slot === "color" && e.id !== "color-orange")) {
+      assert.notEqual(cosmetics.renderCatSvg({ ...bare, color: entry.id }), plain, `${name} ${entry.id}`);
+    }
+    for (const hat of cosmetics.CATALOG.filter((e) => e.slot === "hat")) {
+      assert.doesNotMatch(cosmetics.renderCatSvg({ ...bare, hat: hat.id }), /class="cat-ears"/, `${name} ${hat.id}`);
+    }
+  }
+});
+
+test("rooster comb hides under hats, and beaks stay in front of facial hair", () => {
+  const rooster = { ...shop.DEFAULT_EQUIPPED, character: "character-rooster", bg: "" };
+  assert.match(cosmetics.renderCatSvg(rooster), /rooster-comb/);
+  assert.match(cosmetics.renderCatSvg({ ...rooster, hat: "hat-halo" }), /rooster-comb/);
+  assert.doesNotMatch(cosmetics.renderCatSvg({ ...rooster, hat: "hat-tophat" }), /rooster-comb/);
+  const facial = cosmetics.CATALOG.filter((e) => e.whiskers);
+  assert.equal(facial.length, 7);
+  for (const id of ["character-rooster", "character-goose"]) {
+    const { beak } = cosmetics.CHARACTERS[id];
+    for (const entry of facial) {
+      assert.equal(entry.slot, "glasses");
+      const svg = cosmetics.renderCatSvg({ ...rooster, character: id, glasses: entry.id });
+      assert.ok(svg.indexOf(beak) > svg.indexOf(entry.svg), `${id} ${entry.id}`);
+    }
+  }
 });
