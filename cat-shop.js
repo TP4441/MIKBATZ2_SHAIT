@@ -1054,12 +1054,15 @@
     return crops.get(entry.id);
   }
 
+  const hasFixedFur = (equipped) => Boolean(cosmetics.CHARACTERS[equipped.character]?.fixedPaint);
+
   // The item alone on the user's character, without the other clothes.
   function renderThumb(entry) {
     if (entry.slot === "bg") return cosmetics.renderBackdropSvg({ bg: entry.id });
     const outfit = {
       ...DEFAULT_EQUIPPED,
-      character: state.equipped.character,
+      // A character with a fixed coat would make every color look the same.
+      character: entry.slot === "color" && hasFixedFur(state.equipped) ? DEFAULT_EQUIPPED.character : state.equipped.character,
       color: state.equipped.color,
       bg: "",
       [entry.slot]: entry.id,
@@ -1173,6 +1176,9 @@
       buyBtn.innerHTML = locked ? `${cosmetics.icon("lock")}<span>רמה ${entry.level}</span>`
         : confirming ? "כן, לפתוח"
         : `<span>פתח ב־${entry.price}</span>${cosmetics.icon("coin")}`;
+    }
+    if (activeSlot === "color" && !confirming && hasFixedFur(state.equipped)) {
+      text = `ל${cosmetics.byId(state.equipped.character).name} יש פרווה קבועה, וצבע לא משנה אותה. הצבע יופיע בדמויות האחרות.`;
     }
     modalEl.querySelector(".cat-shop-pick-name").textContent = pickNote?.title || title;
     modalEl.querySelector(".cat-shop-pick-meta").textContent = pickNote?.text || text;

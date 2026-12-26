@@ -448,7 +448,7 @@ test("app.js initializes the progress limits before it loads saved progress", ()
 });
 
 test("daily expansion: 25 entries, dog & companions integrate cleanly", () => {
-  assert.equal(cosmetics.CATALOG.length, 163);
+  assert.equal(cosmetics.CATALOG.length, 164);
   assert.equal(cosmetics.SLOTS.length, 12);
   assert.equal(cosmetics.DAILY1_ITEMS.length, 25);
   const paid = cosmetics.DAILY1_ITEMS.filter((e) => e.price > 0);
@@ -505,7 +505,7 @@ test("daily expansion: 25 entries, dog & companions integrate cleanly", () => {
   assert.ok(cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, pet: "pet-kitten" }).length > baseLen);
 });
 
-test("daily expansion day 2: 21 entries, 163 total, panda integrates cleanly with hats/glasses/colors/worker", () => {
+test("daily expansion day 2: 21 entries, panda integrates cleanly with hats/glasses/colors/worker", () => {
   const daily = cosmetics.DAILY2_ITEMS;
   assert.equal(daily.length, 21);
   assert.ok(daily.every((e) => e.price > 0 && !e.tiered && !e.beta));
@@ -568,4 +568,38 @@ test("daily expansion day 2: 21 entries, 163 total, panda integrates cleanly wit
   for (const entry of cosmetics.CATALOG) {
     assert.equal(workerLevels[entry.id] || 1, entry.level, `worker min level matches ${entry.id}`);
   }
+});
+
+test("Eosinophilic Granuloma: 9999 points, always black with one bright pink paw", () => {
+  const entry = cosmetics.byId("character-granuloma");
+  assert.equal(entry.name, "אאוזנופיליק גרנולומה");
+  assert.equal(entry.price, 9999);
+  assert.equal(entry.level, 1);
+  assert.equal(Math.max(...cosmetics.CATALOG.map((e) => e.price)), 9999);
+
+  const pink = "#ff5fae";
+  const bare = { ...shop.DEFAULT_EQUIPPED, character: entry.id, bg: "" };
+  const svg = cosmetics.renderCatSvg(bare);
+  assert.match(svg, /aria-label="אאוזנופיליק גרנולומה"/);
+  assert.ok(svg.includes(pink));
+  const [, runs] = svg.match(new RegExp(`fill="${pink}" d="([^"]+)"`));
+  for (const [, x, y] of runs.matchAll(/M(\d+) (\d+)h/g)) {
+    assert.ok(Number(x) === 25 && Number(y) >= 32, "only the cat's left hind paw is pink");
+  }
+  // No fur color, hat, glasses or mood brings another fur color back.
+  for (const color of cosmetics.CATALOG.filter((e) => e.slot === "color")) {
+    assert.equal(cosmetics.renderCatSvg({ ...bare, color: color.id }), svg, color.id);
+  }
+  for (const mood of ["thinking", "talking", "happy", "sleeping", "sad", "confused"]) {
+    const dressed = cosmetics.renderCatSvg({ ...bare, hat: "hat-santa", glasses: "glasses-round" }, { mood });
+    assert.ok(!dressed.includes(cosmetics.PALETTE.o), mood);
+    assert.match(dressed, /cat-face/);
+  }
+
+  const state = shop.defaultState();
+  state.points = 9998;
+  assert.deepEqual(shop.buyInState(state, entry), { ok: false, reason: "insufficient" });
+  state.points = 9999;
+  assert.equal(shop.buyInState(state, entry).ok, true);
+  assert.equal(state.points, 0);
 });

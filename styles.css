@@ -7789,6 +7789,10 @@ body:has(.modal-overlay:not(.hidden)), body:has(dialog[open]) { overflow: hidden
   .q-flags .flag-btn, .icon-btn.icon-only, .strike-btn { min-inline-size: 44px; min-block-size: 44px; }
 }
 @media (max-width: 700px) {
+  /* Two real columns: the id rule above would otherwise keep an empty third one */
+  #studyNavFooter { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #studyNavFooter .q-nav-center { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #studyNavFooter .q-nav-center button { padding-inline: 6px; }
   #studyNavFooter > button { justify-self: stretch; }
   .question-card :is(.option-btn, textarea, .strike-btn) { scroll-margin-block-end: 5rem; }
 }

@@ -325,6 +325,15 @@
     });
   }
 
+  // ---- Eosinophilic Granuloma (alternative main character) ----
+  // Dr. Cat's own drawing with a fixed coat: black all over, except the paw
+  // of the cat's own left hind leg (right side of the picture), in bright pink.
+  const GRANULOMA_FUR = solid("#2b2e3a", "#20222c", "#3b3f4e", "#343846");
+  const granulomaPaint = (key, x, y) =>
+    (y >= FEET.y && x >= 25 ? "#ff5fae" : GRANULOMA_FUR(key));
+  const GRANULOMA_BACK = recolorFur(BASE_BACK, granulomaPaint);
+  const GRANULOMA_HEAD = recolorFur(BASE_HEAD, GRANULOMA_FUR);
+
   // ---- Items spread over levels 1-10 ----
   // Rarity and price follow from the level, so every level opens something new.
   const LEVEL_TIERS = {
@@ -1658,8 +1667,13 @@
     item("character-panda", "character", "דוקטור פנדה", "rare", 150, 3, PANDA_BASE_BACK + PANDA_BASE_HEAD),
   ];
 
+  // The most expensive item in the shop. Level 1, so the price is the only condition.
+  const PRESTIGE_ITEMS = [
+    item("character-granuloma", "character", "אאוזנופיליק גרנולומה", "legendary", 9999, 1, GRANULOMA_BACK + GRANULOMA_HEAD),
+  ];
+
   // Shown in the shop from the first level to the last.
-  const CATALOG = [...FIRST_ITEMS, ...TIERED_ITEMS, ...DAILY1_ITEMS, ...DAILY2_ITEMS]
+  const CATALOG = [...FIRST_ITEMS, ...TIERED_ITEMS, ...DAILY1_ITEMS, ...DAILY2_ITEMS, ...PRESTIGE_ITEMS]
     .sort((a, b) => a.level - b.level || a.price - b.price);
 
   const SLOTS = [
@@ -1743,6 +1757,13 @@
     confused: dogFace([px(13, 9, ["kk"]), px(32, 6, ["y.y", ".y.", "y.y"])]),
   };
 
+  // Closed eyes and brows are drawn in the outline color, which disappears on
+  // black fur, so these moods use a light line instead.
+  const GRANULOMA_MOOD_FACES = { ...MOOD_FACES };
+  for (const mood of ["happy", "sleeping", "sad", "confused"]) {
+    GRANULOMA_MOOD_FACES[mood] = MOOD_FACES[mood].replaceAll(PALETTE.k, PALETTE.s);
+  }
+
   // Main characters swap base body/head/mood faces while sharing all clothes,
   // fur colors, hats, glasses, companions, backgrounds and effects.
   const CHARACTERS = {
@@ -1756,6 +1777,12 @@
     "character-panda": {
       label: "דוקטור פנדה", back: PANDA_BASE_BACK, head: PANDA_BASE_HEAD, faces: PANDA_MOOD_FACES,
       hasCatFeatures: false, roundEyes: PANDA_ROUND_EYES_SVG, monocleEye: PANDA_MONOCLE_EYE_SVG,
+    },
+    // fixedPaint replaces the chosen fur color on every layer (ears over hats,
+    // eyes behind glasses, moods), so this cat always stays black.
+    "character-granuloma": {
+      label: "אאוזנופיליק גרנולומה", back: GRANULOMA_BACK, head: GRANULOMA_HEAD, faces: GRANULOMA_MOOD_FACES,
+      hasCatFeatures: true, fixedPaint: GRANULOMA_FUR,
     },
   };
 
@@ -1794,7 +1821,7 @@
       else parts.push(adaptLayerForCharacter(entry.svg, slot, character));
     }
     const label = escapeAttr(options.label || character.label);
-    const paint = byId(eq.color)?.paint;
+    const paint = character.fixedPaint || byId(eq.color)?.paint;
     const figure = paint ? recolorFur(parts.join(""), paint) : parts.join("");
     const cat = options.noBackground
       ? figure
