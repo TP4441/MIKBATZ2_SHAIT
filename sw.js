@@ -7,7 +7,7 @@
 // - Cross-origin requests (Cloudflare Worker API, R2 note images, fonts):
 //   network only. API responses are NEVER cached, so sync, notes and
 //   presence can never serve stale data.
-const VERSION = "2026-12-27-classic-default";
+const VERSION = "2026-12-27-cat-daily5-owl-bat";
 const SHELL_CACHE = `mikbatz2-shell-${VERSION}`;
 const RUNTIME_CACHE = `mikbatz2-runtime-${VERSION}`;
 
@@ -16,7 +16,7 @@ const PRECACHE_URLS = [
   "./",
   "index.html",
   "manifest.webmanifest",
-  "styles.css?v=3b6b74592c",
+  "styles.css?v=f7b8944817",
   "questions_data.js?v=c90e54a05b",
   "dialog-controls.js?v=6895f3a724",
   "recall-groups.js?v=a8e1b516be",
@@ -38,7 +38,7 @@ const PRECACHE_URLS = [
   "medgemma-chat.js?v=b3b5341506",
   "quotes-ticker.js?v=c8e5e7c098",
   "cat-ledger.js?v=116312886b",
-  "cat-cosmetics.js?v=9fbde93d73",
+  "cat-cosmetics.js?v=831635e5ae",
   "cat-area.js?v=c8e1975abe",
   "cat-shop.js?v=93bd072aa9",
   "favicon.ico?v=20261130-cat-cutout",

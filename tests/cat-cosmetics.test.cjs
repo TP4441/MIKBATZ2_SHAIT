@@ -448,7 +448,7 @@ test("app.js initializes the progress limits before it loads saved progress", ()
 });
 
 test("daily expansion: 25 entries, dog & companions integrate cleanly", () => {
-  assert.equal(cosmetics.CATALOG.length, 228);
+  assert.equal(cosmetics.CATALOG.length, 250);
   assert.equal(cosmetics.SLOTS.length, 12);
   assert.equal(cosmetics.DAILY1_ITEMS.length, 25);
   const paid = cosmetics.DAILY1_ITEMS.filter((e) => e.price > 0);
@@ -620,7 +620,7 @@ test("expansion of 2026-12-26: days 3-4, swag, facial hair and birds", () => {
 
 test("new characters: own look, every mood, every fur color, no cat parts", () => {
   const orange = [cosmetics.PALETTE.o, cosmetics.PALETTE.O];
-  for (const name of ["amoeba", "frog", "rooster", "goose"]) {
+  for (const name of ["amoeba", "frog", "rooster", "goose", "owl"]) {
     const bare = { ...shop.DEFAULT_EQUIPPED, character: `character-${name}`, bg: "" };
     const plain = cosmetics.renderCatSvg(bare);
     assert.match(plain, new RegExp(`${name}-base-head`));
@@ -648,7 +648,7 @@ test("rooster comb hides under hats, and beaks stay in front of facial hair", ()
   assert.doesNotMatch(cosmetics.renderCatSvg({ ...rooster, hat: "hat-tophat" }), /rooster-comb/);
   const facial = cosmetics.CATALOG.filter((e) => e.whiskers);
   assert.equal(facial.length, 7);
-  for (const id of ["character-rooster", "character-goose"]) {
+  for (const id of ["character-rooster", "character-goose", "character-owl"]) {
     const { beak } = cosmetics.CHARACTERS[id];
     for (const entry of facial) {
       assert.equal(entry.slot, "glasses");
@@ -656,4 +656,35 @@ test("rooster comb hides under hats, and beaks stay in front of facial hair", ()
       assert.ok(svg.indexOf(beak) > svg.indexOf(entry.svg), `${id} ${entry.id}`);
     }
   }
+});
+
+test("expansion of 2026-12-27 (day 5): owl, bat companion & night/library set", () => {
+  const daily = cosmetics.DAILY5_ITEMS;
+  assert.equal(daily.length, 22);
+  assert.ok(daily.every((e) => e.price > 0 && !e.tiered && !e.beta));
+  for (const slot of cosmetics.SLOTS) {
+    const entries = daily.filter((e) => e.slot === slot.id);
+    const expected = slot.id === "character" || slot.id === "pet" ? 1 : 2;
+    assert.equal(entries.length, expected, `${slot.id}: ${entries.length}`);
+  }
+  assert.equal(daily.filter((e) => e.rarity === "epic").length, 3);
+  assert.equal(daily.filter((e) => e.rarity === "legendary").length, 0);
+  // Owl ear tufts hide under hats (visible with none/halo), and bat renders cleanly beside it.
+  const owl = { ...shop.DEFAULT_EQUIPPED, character: "character-owl", bg: "" };
+  assert.match(cosmetics.renderCatSvg(owl), /owl-tufts/);
+  assert.match(cosmetics.renderCatSvg({ ...owl, hat: "hat-halo" }), /owl-tufts/);
+  assert.doesNotMatch(cosmetics.renderCatSvg({ ...owl, hat: "hat-nightcap" }), /owl-tufts/);
+  assert.doesNotMatch(cosmetics.renderCatSvg({ ...owl, hat: "hat-feather" }), /owl-tufts/);
+  assert.ok(cosmetics.renderCatSvg({ ...owl, pet: "pet-bat" }).length > cosmetics.renderCatSvg(owl).length);
+  // Owl keeps its own eyes under translucent glasses (including the new moon glasses).
+  for (const glassesId of ["glasses-round", "glasses-monocle", "glasses-cloud", "glasses-moon"]) {
+    const onOwl = cosmetics.renderCatSvg({ ...owl, glasses: glassesId });
+    const onCat = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, bg: "", glasses: glassesId });
+    assert.notEqual(onOwl, onCat, glassesId);
+  }
+  // Worker mirror covers all day 5 items and min-levels.
+  const workerSrc = fs.readFileSync(path.join(__dirname, "..", "worker", "src", "index.js"), "utf8");
+  const levelBlock = workerSrc.slice(workerSrc.indexOf("const CAT_ITEM_MIN_LEVEL"), workerSrc.indexOf("const CAT_MAX_LIST_OFFSET"));
+  const workerLevels = Object.fromEntries([...levelBlock.matchAll(/"([a-z0-9-]+)":\s*(\d+)/g)].map((m) => [m[1], Number(m[2])]));
+  for (const entry of daily) assert.equal(workerLevels[entry.id] || 1, entry.level, entry.id);
 });

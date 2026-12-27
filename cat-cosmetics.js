@@ -2198,9 +2198,393 @@
       ...both(14, 23, ["kFfk", "kfFk", "kyYk", "kFfk", "kfFk", ".kk."])))),
   ];
 
+  // ---- Expansion of 2026-12-27 (day 5): owl, library bat & night/study set ----
+
+  // Owl: round feathered head with ear tufts (hidden under hats), twin cream
+  // facial discs, golden beak (redrawn over facial hair), tucked side wings,
+  // scalloped chest feathers and a short tail. Uses fur letters so every fur
+  // color repaints the whole owl cleanly.
+  const OWL_EYES = eyePair(12, ["wKK", "KKK", "KKK"]);
+  const OWL_TUFTS = draw([sym(1, [
+    "kk........",
+    "kOk.......",
+    "koOk......",
+    "kcoOk.....",
+    ".koOk.....",
+    "..kOk.....",
+  ])], { className: "owl-tufts" });
+  const OWL_BEAK = sym(14, ["..kk", ".kyy", "kyyl", "kYYY", ".kkk"]);
+  const OWL_HEAD = draw([
+    sym(5, [
+      "........kkkk",
+      ".....kkkoooo",
+      "....koOOoooo",
+      "...kOooooooO",
+      "..kOookcckkk",
+      "..kOokcccccc",
+      "..kooccccccc",
+      "..kooccccccc",
+      "..kooccccccc",
+      "..kooccccccc",
+      "..kOoccccccc",
+      "...kOoCCCCCC",
+      "...kOOoCCCCC",
+      "....kkOOOOOO",
+      "......kkkkkk",
+    ]),
+    // Cute V-shaped feathery brow ridge diving between the facial discs
+    sym(9, ["..........oo", "..........oO", "...........O"]),
+    ...both(11, 15, ["pp"]),
+    ...OWL_EYES,
+    OWL_BEAK,
+  ], { className: "owl-base-head" });
+  const owlBack = (feet) => draw([
+    box(11, 34, 20, 2, "z"), box(9, 35, 25, 1, "z"),
+    px(28, 26, ["...kkk", ".kkoOk", "koOOok", "koOok.", "kkkk.."]),
+    px(BODY.x, BODY.y, tint(BODY.rows, { O: "o" })),
+    // Scalloped owl belly plumage ticks
+    px(16, 22, ["O..O..O"]), px(15, 24, ["O..O..O..O"]), px(16, 26, ["O..O..O"]), px(15, 28, ["O..O..O..O"]),
+    // Tucked wings inside the silhouette so coats, held items and pets stay clear
+    ...both(9, 22, ["OOO.", "oOOo", "ooOO", "oOoO", "oOO.", ".OO."]),
+    feet,
+  ], { className: "owl-base-back" });
+  const OWL_BACK = owlBack(birdFeet("y", "Y"));
+  const OWL_EYES_SVG = draw(OWL_EYES);
+
+  const DAILY5_ITEMS = [
+    // fur colors
+    furColor("color-coffee-cream", "קפה־קרם", "common", 80, 2,
+      (key, x, y) => ((key === "o" && (x * 3 + y * 5) % 13 === 0)
+        ? "#f5dfc0"
+        : solid("#8f5b34", "#5c361c", "#fff4e4", "#e6b482")(key))),
+    furColor("color-moonlit", "אור ירח", "epic", 400, 5, (key, x, y) => {
+      if ((key === "o" || key === "O") && (x * 5 + y * 7) % 19 === 0) return "#ffffff";
+      if ((key === "o" || key === "O") && (x * 3 + y * 11) % 29 === 0) return "#fef3a5";
+      return banded(6, [
+        solid("#7e94bc", "#54688f", "#f2f6ff", "#c2d4f2"),
+        solid("#96add4", "#667da8", "#f7faff", "#d2e0f7"),
+        solid("#aec2e6", "#7b94bf", "#fbfdff", "#e1ebfb"),
+        solid("#c8d7f2", "#96add4", "#ffffff", "#edf3ff"),
+        solid("#e1ebfb", "#aec2e6", "#ffffff", "#f7faff"),
+      ])(key, x, y);
+    }),
+
+    // hats
+    item("hat-feather", "hat", "כובע נוצה", "common", 80, 2, free(
+      px(22, -3, [
+        ".......kkk.",
+        "......ktuk.",
+        ".....kttutk",
+        "....kttuuk.",
+        "...ktwtttk.",
+        "..ktwtttk..",
+        ".ktwttkk...",
+        "kTwkk......",
+        "kwk........",
+      ]),
+      sym(1, [
+        ".......kkkkk",
+        ".....kkmmmmm",
+        "...kkmmMMMMm",
+        "..kmmmmmmmmm",
+        ".kmmmmMMMMMm",
+        ".kMMMMMMMMMM",
+        "kTtttttttttt",
+        "kTTTTTTTTTTT",
+        ".kkkkkkkkkkk",
+      ]),
+      px(19, 7, ["ly", "YY"]),
+    ) + CAT_EARS_SVG),
+    item("hat-nightcap", "hat", "כובע שינה כוכבים", "rare", 150, 3, free(
+      sym(-2, [
+        ".......kkkkk",
+        ".....kknnnnn",
+        "....knnynnnn",
+        "...knnnnnnny",
+        "..knnnnnnnnn",
+        "..knnynnnnny",
+        ".knnnnnnnnnn",
+        ".kQQQQQQQQQQ",
+      ]),
+      px(24, -1, [
+        "kk.kkk..",
+        "nnkwwwk.",
+        "nnwwwwwk",
+        ".kwwWWwk",
+        "..kWWwk.",
+        "...kkk..",
+      ]),
+      sym(6, [
+        "..kkkkkkkkkk",
+        ".kwwwwwwwwww",
+        "kwwWwwWwwWww",
+        ".kWWWWWWWWWW",
+        "..kkkkkkkkkk",
+      ]),
+    )),
+
+    // glasses
+    item("glasses-moon", "glasses", "משקפי ירח", "common", 80, 2, free(
+      sym(11, [
+        "..kYYYYY....",
+        "lyyyliiiY...",
+        "kyyiiiiiiY..",
+        "kYiiiiiiiYYY",
+        "kYiiiiiiiY..",
+        ".kYyyyyyY...",
+        "..kYYYYk....",
+      ]),
+    ) + CAT_ROUND_EYES_SVG),
+    item("glasses-owl-eyes", "glasses", "משקפי עיני ינשוף", "rare", 150, 3, free(
+      ...both(9, 9, [
+        "..kkkkkk..",
+        ".kmmMMmmk.",
+        "kmwwwwwwmk",
+        "kmwwKKwwmk",
+        "kmwwKwKKmk",
+        "kmwwKKwwmk",
+        "kMwwwwwwMk",
+        ".kMMMMMMk.",
+        "..kkkkkk..",
+      ]),
+      box(19, 12, 2, 2, "k"),
+    )),
+
+    // shirts (9 rows y=20..28 so bottom meets pants at y=27 seamlessly)
+    item("shirt-books", "shirt", "חולצת ספרים", "common", 80, 2, worn(
+      torso([
+        "ccccccMMMMMMcccccccccc",
+        "ccccccceeeeccccccccccc",
+        "cccccccccccccccccccccc",
+        "ccrMctMcvMcbMcyMctMcrM",
+        "ccrMctMxvMcbMcyMctMcrM",
+        "ccRMCTMxvMcqMcYMctMcrM",
+        "cMMMMMMMMMMMMMMMMMMMMc",
+        "cccccccccccccccccccccc",
+        "ecccccccccccccccccccce",
+      ].map((r) => r.replace("C", "c"))),
+      px(15, 20, ["c", "c"]), px(24, 20, ["c", "c"]),
+    )),
+    item("shirt-moon", "shirt", "חולצת ירח", "rare", 150, 3, worn(
+      torso([
+        "nnnnnnQQQQQQnnnnnnnnnn",
+        "nnnnnnnQQQQnnnnnnnnnnn",
+        "nnnnnnnnnnnnnnnnnnnnnn",
+        "nnnnnnnnnnnnnnnnnnnnnn",
+        "nnnnnnnnnnnnnnnnnnnnnn",
+        "nnnnnnnnnnnnnnnnnnnnnn",
+        "nnnnnnnnnnnnnnnnnnnnnn",
+        "nnnnnnnnnnnnnnnnnnnnnn",
+        "QQQQQQQQQQQQQQQQQQQQQQ",
+      ]),
+      px(16, 21, [
+        "..lyyy..",
+        ".lyy....",
+        "lyyy....",
+        "lyyy....",
+        "lyyyy...",
+        ".lyyyyy.",
+        "..yyyy..",
+      ]),
+      px(12, 21, ["w"]), px(26, 22, ["l"]), px(11, 26, ["l"]), px(27, 26, ["w"]), px(22, 22, ["w"]),
+    )),
+
+    // pants (5 rows y=27..31 meeting cuffs at y=32 cleanly)
+    item("pants-stars", "pants", "מכנסי כוכבים", "common", 50, 1, worn(
+      torso([
+        "QQQQQQQQQQyyQQQQQQQQQQ",
+        "nnnynnnnnynnnnnnnynnnn",
+        "nnnnnnlnnnnnnlnnnnnnnn",
+        "nnnynnnnnnnnnnnnnnynnn",
+        "nnnnnnnnnkkkknnnnnnnnn",
+      ], 27), cuffs("QQQQ"))),
+    item("pants-tweed", "pants", "מכנסי טוויד", "rare", 150, 3, worn(
+      torso([
+        "MMMMMMMMMMyyMMMMMMMMMM",
+        "mmeMmemmMeqqmMmemmMemm",
+        "emMmemmMeeqqemMmemmMem",
+        "mmeMmemmMeqqmMmemmMemm",
+        "emMmemmMMkkkkMmemmMemm",
+      ], 27), cuffs("MMMM"))),
+
+    // coats
+    item("coat-librarian", "coat", "חלוק ספרן", "rare", 150, 3, worn(
+      torso(tint(COAT_ROWS, { b: "m", q: "M", B: "e", k: "M" })),
+      // Book corners peeking from both pockets + warm brass buttons
+      px(11, 25, ["krk", "kRk"]), px(12, 24, ["y"]),
+      px(26, 25, ["ktk", "kTk"]), px(27, 24, ["l"]),
+      px(11, 27, ["MMMM", "MeeM", "MMMM"]),
+      px(25, 27, ["MMMM", "MeeM", "MMMM"]),
+      px(14, 24, ["y"]), px(14, 28, ["y"]), px(25, 24, ["y"]), px(25, 28, ["y"]),
+    )),
+    item("coat-night-cloak", "coat", "גלימת לילה", "epic", 400, 5, worn(
+      cloak("N", "n", [10, 8, 7, 6, 5, 5, 4, 4, 3, 3, 2, 2, 2]),
+      torso(tint(COAT_ROWS, { b: "n", q: "Q", B: "v", k: "N" })),
+      // Golden moon clasp bridging the neckline
+      sym(20, [".k", "ky", "yl", "Yk"]),
+      px(11, 23, ["l"]), px(28, 22, ["y"]), px(12, 27, ["y"]), px(26, 27, ["l"]),
+      px(10, 30, ["y.l.y.l"]), px(23, 30, ["l.y.l.y"]),
+      box(9, 31, 7, 1, "Y"), box(24, 31, 7, 1, "Y"),
+    )),
+
+    // shoes (low slippers at y=30, moon boots at y=29, ending cleanly at y=35)
+    item("shoes-owl-slippers", "shoes", "נעלי בית ינשוף", "common", 80, 2, pair(30, [
+      ".kkkkkk.",
+      "kmwwkwmk",
+      "kmwKKwmk",
+      "kmmYYmmk",
+      "kMMMMMMk",
+      ".kkkkkk.",
+    ])),
+    item("shoes-moon-boots", "shoes", "מגפי ירח", "rare", 150, 3, pair(29, [
+      ".kkkkkk.",
+      "kwWWWWwk",
+      "kssyyssk",
+      "kWWWWWWk",
+      "kssssSSk",
+      "kddddddk",
+      ".kkkkkk.",
+    ])),
+
+    // accessories (anchored cleanly on the raised paw ARM)
+    item("item-teapot", "item", "קומקום תה", "common", 50, 1, free(
+      px(4, 6, ["w..", ".w.", "..w"]),
+      px(0, 10, [
+        ".....kkk....",
+        "....klyyk...",
+        "...kkkkkk...",
+        "..kttttttk..",
+        ".kttuutttkkk",
+        "kktttttttktk",
+        "ktkttttttktk",
+        ".kttTTTTtktk",
+        "..kTTTTTkkk.",
+        "...kkkkkk...",
+      ]),
+      ARM)),
+    item("item-telescope", "item", "טלסקופ", "rare", 150, 3, free(
+      px(1, 3, ["l..y", ".w.."]),
+      px(0, 7, [
+        "kkkk........",
+        "kuwwk.......",
+        "kBBukk......",
+        ".kBnnkk.....",
+        "..kynnnk....",
+        "...kyynnk...",
+        "....knnnkk..",
+        ".....kyynnk.",
+        "......kmnnkk",
+        ".......kmmmk",
+        "........kmyk",
+        ".........kkk",
+      ]),
+      ARM)),
+
+    // backgrounds (scene frame coordinates: 0..39 x 0..39)
+    item("bg-owl-tree", "bg", "עץ הינשוף", "common", 80, 2, scene(
+      // Calm dusk-blue gradient sky (no harsh white box behind the character)
+      box(0, 0, 40, 14, "q"), box(0, 14, 40, 13, "b"), box(0, 27, 40, 6, "B"),
+      box(0, 33, 40, 7, "G"), box(0, 32, 40, 1, "g"),
+      // Soft glowing moon & distant dusk stars
+      px(31, 3, [".llll.", "llyyyl", "lyyyll", "llylll", ".llll."]),
+      px(21, 3, ["l"]), px(27, 9, ["l"]), px(37, 13, ["l"]), px(24, 15, ["w"]),
+      // Gentle distant rolling ridge on the right horizon
+      px(20, 30, ["....gggggggggggggggg"]),
+      px(14, 31, ["..gggggGGGGGGGGGGGGGGGGGGG"]),
+      // Majestic curved oak trunk on the left with a warm glowing hollow
+      box(0, 8, 7, 25, "M"), box(1, 8, 2, 25, "m"), box(6, 12, 1, 21, "m"),
+      px(7, 29, ["mM"]), px(7, 30, ["MMm"]), px(7, 31, ["MMmm"]), px(7, 32, ["MMMMm"]),
+      px(2, 18, [".MMM.", "MeYye", "Melye", ".MMM."]),
+      // Curved oak branch extending gently toward center-top
+      px(7, 9, ["...gg...g..."]),
+      px(7, 10, ["mmMMMMmmMM.."]),
+      px(7, 11, ["MMMMmmmmm..."]),
+      // Lush layered oak canopy framing the upper-left corner
+      px(0, 0, [
+        "GGGGGGGGGGGGGGGGGGGG",
+        "ggggGGggggGGggggGGgg",
+        "ggGGgggGGggggGGgggGg",
+        ".kggggggGGggggGGggk.",
+        "..kkkkkggggggggkkk..",
+        "......kkkkkkkkkk....",
+      ]),
+      px(0, 6, ["GGGGGGG", "gggGGgg", "kggggk.", ".kkkk.."]),
+      // Quiet mossy floor tufts & tiny flowers
+      px(2, 31, [".ggg.", "ggaag"]), px(30, 31, [".ggg.", "ggaag"]),
+      px(10, 35, ["l", "g"]), px(33, 35, ["H", "g"]), px(26, 37, ["y", "g"]),
+    )),
+    item("bg-starry-meadow", "bg", "אחו כוכבים", "epic", 400, 5, scene(
+      // Layered midnight indigo sky
+      box(0, 0, 40, 12, "N"), box(0, 12, 40, 14, "Q"), box(0, 22, 40, 4, "n"),
+      // Rolling meadow hills (instead of a flat line)
+      px(0, 25, [
+        ".....gggggg.............ggggggg.........",
+        "...ggGGGGGGggg.......gggGGGGGGGggg......",
+        "gggGGGGGGGGGGGgggggggGGGGGGGGGGGGGgggggg",
+      ]),
+      box(0, 28, 40, 12, "G"),
+      px(0, 28, ["..ggg...g......ggg........g..ggg....g..."]),
+      // Glowing crescent moon + halo
+      px(30, 2, [
+        "..lll...",
+        ".lyyl...",
+        "lyyyN...",
+        "lyyyN...",
+        "lyyyy...",
+        ".lyyyl..",
+        "..lll...",
+      ]),
+      // Crisp twinkling stars & distant sparkles
+      glint(5, 3), glint(23, 6),
+      ...[[2, 9], [11, 2], [17, 7], [26, 12], [7, 15], [35, 14], [14, 18], [29, 20], [37, 8], [1, 20]]
+        .map(([x, y]) => px(x, y, ["l"])),
+      ...[[13, 5], [33, 18], [4, 12]].map(([x, y]) => px(x, y, ["w"])),
+      // Soft meadow wildflowers & glowing fireflies near bottom edge
+      px(2, 31, ["h.h", ".G."]), px(34, 31, ["H.H", ".G."]),
+      px(7, 34, ["l", "g"]), px(31, 35, ["l", "g"]), px(15, 36, ["y", "g"]), px(25, 34, ["u", "g"]),
+      px(4, 23, ["l"]), px(36, 22, ["l"]),
+    )),
+
+    // fx (kept neatly in outer perimeter, never obscuring face)
+    item("fx-feathers", "fx", "נוצות מרחפות", "common", 50, 1, draw([
+      ...[[1, 3], [32, 2], [2, 20], [33, 22], [4, 32], [31, 33]].map(([x, y], i) =>
+        px(x, y, i % 2 === 0
+          ? ["...kk", "..kck", ".kewk", "kmek.", "kmk..", "k...."]
+          : ["kk...", "kck..", ".kewk", "..kmk", "..kmk", "....k"])),
+    ], { className: "cat-anim-sparkle" })),
+    item("fx-moon-dust", "fx", "אבק ירח", "rare", 150, 3, draw([
+      ...[[2, 3], [33, 2], [3, 17], [34, 16], [1, 28], [33, 29]]
+        .map(([x, y]) => px(x, y, [".l.", "lyw", ".l."])),
+      ...[[15, 1], [24, 3], [36, 10], [2, 11], [36, 24], [8, 35], [29, 35]]
+        .map(([x, y], i) => px(x, y, [i % 2 === 0 ? "x" : "l"])),
+      sparkle(20, -1),
+      px(2, 22, [".ll", "ly.", ".ll"]),
+    ], { className: "cat-anim-sparkle" })),
+
+    // main character: owl replaces Dr. Cat on the exact same grid & clothes
+    item("character-owl", "character", "דוקטור ינשוף", "rare", 150, 3, OWL_BACK + OWL_TUFTS + OWL_HEAD),
+
+    // companion: hovering little library bat holding an open book beside the character
+    item("pet-bat", "pet", "עטלף ספרייה", "rare", 150, 3, free(px(27, 16, [
+      "..kk....kk...",
+      ".kpk....kpk..",
+      ".kvvkkkkvvk..",
+      "..kvvvvvvk...",
+      "kkVwKvvKwVkkk",
+      "kVVvvppvvVVVk",
+      ".kVvvvvvvVk..",
+      "..k.kvvk.k...",
+      "..krrkkrrk...",
+      ".krwwkkwwrk..",
+      ".krwwkkwwrk..",
+      "..kYYkkYYk...",
+      "...kkkkkk....",
+    ]))),
+  ];
+
   // Shown in the shop from the first level to the last.
   const CATALOG = [...FIRST_ITEMS, ...TIERED_ITEMS, ...DAILY1_ITEMS, ...DAILY2_ITEMS, ...PRESTIGE_ITEMS,
-    ...DAILY3_ITEMS, ...DAILY4_ITEMS, ...SWAG_ITEMS, ...FARM_ITEMS]
+    ...DAILY3_ITEMS, ...DAILY4_ITEMS, ...SWAG_ITEMS, ...FARM_ITEMS, ...DAILY5_ITEMS]
     .sort((a, b) => a.level - b.level || a.price - b.price);
 
   const SLOTS = [
@@ -2330,7 +2714,23 @@
   const GOOSE_MOOD_FACES = birdFaces(sym(17, ["kRRR", "kFFF", ".kkk"]));
   const BIRD_EYES_SVG = draw(BIRD_EYES);
 
-  // Hats that leave the top of the head free, so the rooster keeps its comb.
+  // Owl mood faces, aligned to OWL_EYES at (13..15,12..14) / (24..26,12..14) and OWL_BEAK.
+  const OWL_MOOD_FACES = {
+    thinking: dogFace([px(13, 10, ["kkk"]), px(24, 10, ["kkk"]),
+      px(13, 12, ["KwK", "KKK", "ccc"]), px(24, 12, ["KwK", "KKK", "ccc"])]),
+    talking: dogFace([sym(17, ["kRRR", "kYYY", ".kkk"])]),
+    happy: dogFace([px(13, 12, ["ckc", "kck", "ccc"]), px(24, 12, ["ckc", "kck", "ccc"]),
+      px(11, 15, ["hh"]), px(27, 15, ["hh"]), sym(17, ["kRRR", "kYYY", ".kkk"])]),
+    sleeping: dogFace([px(13, 12, ["ccc", "ccc", "kkk"]), px(24, 12, ["ccc", "ccc", "kkk"]),
+      px(33, 3, ["BBB", "..B", ".B.", "BBB"])]),
+    sad: dogFace([px(13, 10, ["k..", ".k."]), px(24, 10, ["..k", ".k."]),
+      px(13, 15, ["B", "B"])]),
+    confused: dogFace([px(13, 10, ["kkk"]), px(24, 9, ["kkk"]),
+      px(33, 3, ["y.y", ".y.", "y.y"])]),
+  };
+
+  // Hats that leave the top of the head free, so the rooster keeps its comb
+  // and the owl keeps its ear tufts.
   const OPEN_HATS = new Set(["hat-none", "hat-halo"]);
 
   // Main characters swap base body/head/mood faces while sharing all clothes,
@@ -2370,6 +2770,11 @@
       hasCatFeatures: false, natural: solid("#fbfdff", "#c3d0de", "#ffffff", "#e6edf5"),
       roundEyes: BIRD_EYES_SVG, monocleEye: draw([BIRD_EYES[1]]), beak: draw([GOOSE_BEAK]),
     },
+    "character-owl": {
+      label: "דוקטור ינשוף", back: OWL_BACK, plainBack: owlBack(PLAIN_FEET), head: OWL_HEAD, crest: OWL_TUFTS, faces: OWL_MOOD_FACES,
+      hasCatFeatures: false, natural: solid("#9a653e", "#6b4226", "#fff4e2", "#e3c598"),
+      roundEyes: OWL_EYES_SVG, monocleEye: draw([OWL_EYES[1]]), beak: draw([OWL_BEAK]),
+    },
   };
 
   // Adapts cat-ear cutouts and translucent-glasses eye patches to the active character.
@@ -2404,7 +2809,7 @@
     for (const slot of LAYER_ORDER) {
       if (slot === "pants") parts.push(color?.bodyPaint ? recolorFur(character.plainBack || character.back, color.bodyPaint) : own(character.back));
       if (slot === "glasses") {
-        if (character.crest && OPEN_HATS.has(eq.hat || "hat-none")) parts.push(character.crest);
+        if (character.crest && OPEN_HATS.has(eq.hat || "hat-none")) parts.push(own(character.crest));
         parts.push(own(character.head), own(moodFace(character, options.mood, color)));
       }
       const entry = byId(eq[slot]);
@@ -2441,7 +2846,7 @@
   }
 
   const api = {
-    icon, CATALOG, DAILY1_ITEMS, DAILY2_ITEMS, DAILY3_ITEMS, DAILY4_ITEMS, SWAG_ITEMS, FARM_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
+    icon, CATALOG, DAILY1_ITEMS, DAILY2_ITEMS, DAILY3_ITEMS, DAILY4_ITEMS, SWAG_ITEMS, FARM_ITEMS, DAILY5_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
     BASE, BASE_BACK, BASE_HEAD, CHARACTERS, byId, renderCatSvg, renderBackdropSvg, MOOD_FACES,
   };
   if (typeof window !== "undefined") window.CatCosmetics = api;
