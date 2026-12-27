@@ -1,13 +1,13 @@
 <!DOCTYPE html>
-<html lang="he" dir="rtl" data-theme="light" data-ui-style="rpg">
+<html lang="he" dir="rtl" data-theme="light" data-ui-style="classic">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="robots" content="noindex, nofollow" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://mikbatz2-api.mikbatz1-tal.workers.dev https://pub-5c4593d2ad784ef596c9424e96b14fe0.r2.dev; media-src 'self' data: blob:; connect-src 'self' https://mikbatz2-api.mikbatz1-tal.workers.dev https://generativelanguage.googleapis.com http://127.0.0.1:11434 http://localhost:11434 http://127.0.0.1:8765 http://localhost:8765; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#E9DEFA" />
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171036" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#DFD3EE" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#241142" />
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -210,19 +210,19 @@
               <div class="theme-popover-group" role="group" aria-label="סגנון עיצוב">
                 <div class="theme-popover-label">סגנון עיצוב</div>
                 <div class="theme-choice-list">
-                  <button type="button" class="theme-choice" data-ui-style-choice="rpg" aria-pressed="true">
-                    <span class="theme-swatch theme-swatch-rpg" aria-hidden="true"><i></i><i></i><i></i></span>
-                    <span class="theme-choice-copy">
-                      <span>עולם דוקטור חתול</span>
-                      <span class="theme-choice-sub">פיקסלים ו-RPG</span>
-                    </span>
-                    <span class="theme-choice-check" aria-hidden="true">✓</span>
-                  </button>
-                  <button type="button" class="theme-choice" data-ui-style-choice="classic" aria-pressed="false">
+                  <button type="button" class="theme-choice" data-ui-style-choice="classic" aria-pressed="true">
                     <span class="theme-swatch theme-swatch-classic" aria-hidden="true"><i></i><i></i><i></i></span>
                     <span class="theme-choice-copy">
                       <span>סגול נקי</span>
                       <span class="theme-choice-sub">קלאסי ורגוע</span>
+                    </span>
+                    <span class="theme-choice-check" aria-hidden="true">✓</span>
+                  </button>
+                  <button type="button" class="theme-choice" data-ui-style-choice="rpg" aria-pressed="false">
+                    <span class="theme-swatch theme-swatch-rpg" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span class="theme-choice-copy">
+                      <span>עולם דוקטור חתול</span>
+                      <span class="theme-choice-sub">פיקסלים ו-RPG</span>
                     </span>
                     <span class="theme-choice-check" aria-hidden="true">✓</span>
                   </button>
@@ -1832,7 +1832,7 @@
         <li><kbd>N</kbd> <span>פתיחה/סגירה ידנית של מגירת ההערות 💬</span></li>
         <li><kbd>R</kbd> <span>ערבוב סדר השאלות 🔀</span></li>
         <li><kbd>H</kbd> <span>הסתרת/הצגת הסרגל העליון</span></li>
-        <li><kbd>T</kbd> <span>החלפת סגנון עיצוב (דוקטור חתול / סגול נקי)</span></li>
+        <li><kbd>T</kbd> <span>החלפת סגנון עיצוב (סגול נקי / דוקטור חתול)</span></li>
         <li><kbd>Shift</kbd> + <kbd>T</kbd> <span>החלפת מצב בהיר / כהה</span></li>
         <li><kbd>Esc</kbd> <span>סגירת זום תמונה / חלון</span></li>
       </ul>
@@ -2962,7 +2962,7 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script defer src="asset-versions.js?v=26034defdb"></script>
+  <script defer src="asset-versions.js?v=eba4611f95"></script>
   <script defer src="questions_data.js?v=c90e54a05b"></script>
   <script defer src="dialog-controls.js?v=6895f3a724"></script>
   <script defer src="recall-groups.js?v=a8e1b516be"></script>
@@ -2976,6 +2976,6 @@
   <script defer src="celebration.js?v=2be9091ceb"></script>
   <script defer src="flashcards-engine.js?v=fec9a4f1b6"></script>
   <script defer src="home-dashboard.js?v=e03cdfb11c"></script>
-  <script defer src="app.js?v=dc20697393"></script>
+  <script defer src="app.js?v=a6ef4b07b8"></script>
 </body>
 </html>

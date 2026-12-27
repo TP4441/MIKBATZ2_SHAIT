@@ -4,7 +4,7 @@
   const STORAGE_KEY = "med_exam_cluster2_progress_v1";
   const THEME_KEY = "med_exam_theme_v1";
   const UI_STYLE_KEY = "med_exam_ui_style_v1";
-  const DEFAULT_UI_STYLE = "rpg";
+  const DEFAULT_UI_STYLE = "classic";
   const THEME_META_COLORS = {
     rpg: { light: "#E9DEFA", dark: "#171036" },
     classic: { light: "#DFD3EE", dark: "#241142" },
@@ -6083,7 +6083,7 @@
 
   // Theme & Visual Style (Dual Theme: Dr. Cat RPG World / Calm Purple Classic)
   function normalizeUiStyle(val) {
-    return val === "classic" ? "classic" : "rpg";
+    return val === "rpg" ? "rpg" : "classic";
   }
 
   function normalizeColorScheme(val) {
@@ -6095,7 +6095,7 @@
     const style = normalizeUiStyle(uiStyle || document.documentElement.getAttribute("data-ui-style"));
     const meta = document.querySelector('meta[name="color-scheme"]');
     if (meta) meta.setAttribute("content", scheme);
-    const palette = THEME_META_COLORS[style] || THEME_META_COLORS.rpg;
+    const palette = THEME_META_COLORS[style] || THEME_META_COLORS.classic;
     const lightMeta = document.querySelector('meta[name="theme-color"][media*="light"]');
     const darkMeta = document.querySelector('meta[name="theme-color"][media*="dark"]');
     if (lightMeta) lightMeta.setAttribute("content", palette.light);
