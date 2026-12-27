@@ -3,13 +3,14 @@
 
   const GOAL_CELEBRATED_KEY = "med_exam_cluster2_goal_celebrated_v1";
   const MAX_STORED_GOALS = 30;
+  const STREAK_STEP = 5;
   const COALESCE_MS = 140;
   const MODAL_RETRY_MS = 350;
   const LOAD_WAIT_MS = 2500;
   const END_HOLD_MS = 400;
   const REDUCED_MOTION_DURATION_MS = 4500;
 
-  // All 6 animations converted from the source archive into transparent animated WebP
+  // All 7 animations converted from the source archive into transparent animated WebP
   // (whisk uses only "מטרפה כל הכבוד - משודרג 2") with static posters for prefers-reduced-motion.
   const CELEBRATION_ITEMS = [
     {
@@ -66,6 +67,15 @@
       height: 330,
       durationMs: 5760,
     },
+    {
+      id: "eliyahu-grapes",
+      src: "assets/celebrations/eliyahu-grapes.webp",
+      poster: "assets/celebrations/eliyahu-grapes-poster.webp",
+      alt: "אליהו ענבים — מקום של כבוד!",
+      width: 440,
+      height: 330,
+      durationMs: 11600,
+    },
   ];
 
   // ---------- Pure helpers (unit-tested in tests/celebration.test.cjs) ----------
@@ -86,6 +96,11 @@
     return d && g ? `${d}:${g}` : "";
   }
 
+  function isStreakMilestone(streak) {
+    const n = Number(streak);
+    return Number.isInteger(n) && n >= STREAK_STEP && n % STREAK_STEP === 0;
+  }
+
   function mergePendingEvents(events) {
     const merged = { dailyGoal: null, levelUp: null };
     for (const evt of Array.isArray(events) ? events : []) {
@@ -99,20 +114,40 @@
         if (!merged.levelUp || level > merged.levelUp.level) {
           merged.levelUp = { level };
         }
+      } else if (evt.reason === "streak" && isStreakMilestone(evt.streak)) {
+        const count = Number(evt.streak);
+        if (!merged.streak || count > merged.streak.count) {
+          merged.streak = { count };
+        }
       }
     }
     return merged;
   }
 
   function formatAnnouncement(merged) {
-    if (merged?.dailyGoal && merged?.levelUp) {
+    const hasGoal = Boolean(merged?.dailyGoal);
+    const hasLevel = Boolean(merged?.levelUp);
+    const hasStreak = Boolean(merged?.streak);
+    if (hasGoal && hasLevel && hasStreak) {
+      return `יעד יומי הושלם, עלית לרמה ${merged.levelUp.level} ורצף של ${merged.streak.count} תשובות נכונות!`;
+    }
+    if (hasGoal && hasLevel) {
       return `יעד יומי הושלם ועלית לרמה ${merged.levelUp.level}!`;
     }
-    if (merged?.levelUp) {
+    if (hasGoal && hasStreak) {
+      return `יעד יומי הושלם ורצף של ${merged.streak.count} תשובות נכונות!`;
+    }
+    if (hasLevel && hasStreak) {
+      return `עלית לרמה ${merged.levelUp.level} ורצף של ${merged.streak.count} תשובות נכונות!`;
+    }
+    if (hasLevel) {
       return `עלית לרמה ${merged.levelUp.level}!`;
     }
-    if (merged?.dailyGoal) {
+    if (hasGoal) {
       return `יעד יומי הושלם! ${merged.dailyGoal.todayAnswered} מתוך ${merged.dailyGoal.goal} שאלות`;
+    }
+    if (hasStreak) {
+      return `רצף של ${merged.streak.count} תשובות נכונות!`;
     }
     return "כל הכבוד!";
   }
@@ -230,6 +265,18 @@
     }
   }
 
+  function isStreakOnlyBlocked() {
+    if (typeof document === "undefined") return false;
+    return Boolean(
+      document.body?.classList?.contains("focus-study") ||
+      document.body?.classList?.contains("exam-focus-mode")
+    );
+  }
+
+  function isMergedBlocked(merged) {
+    return Boolean(merged?.streak && !merged.dailyGoal && !merged.levelUp && isStreakOnlyBlocked());
+  }
+
   function fillCaptionDom(container, merged) {
     container.textContent = "";
     const addText = (txt) => container.appendChild(document.createTextNode(txt));
@@ -240,14 +287,21 @@
       container.appendChild(bdi);
     };
 
-    if (merged?.dailyGoal && merged?.levelUp) {
-      addText(`יעד יומי הושלם · עלית לרמה ${merged.levelUp.level}!`);
+    const parts = [];
+    if (merged?.dailyGoal) parts.push("יעד יומי הושלם");
+    if (merged?.levelUp) parts.push(`עלית לרמה ${merged.levelUp.level}`);
+    if (merged?.streak) parts.push(`רצף של ${merged.streak.count}`);
+
+    if (parts.length >= 2) {
+      addText(`${parts.join(" · ")}!`);
     } else if (merged?.levelUp) {
       addText(`עלית לרמה ${merged.levelUp.level}!`);
     } else if (merged?.dailyGoal) {
       addText("יעד יומי הושלם! (");
       addBdiLtr(`${merged.dailyGoal.todayAnswered}/${merged.dailyGoal.goal}`);
       addText(")");
+    } else if (merged?.streak) {
+      addText(`רצף של ${merged.streak.count} תשובות נכונות!`);
     } else {
       addText("כל הכבוד!");
     }
@@ -448,6 +502,7 @@
   }
 
   async function presentMerged(merged, forcedItem = null) {
+    if (isMergedBlocked(merged)) return;
     ensureDom();
     if (!overlayEl || !imgEl || !captionEl) return;
     if (isAnyModalOpen()) {
@@ -468,6 +523,11 @@
     // Warm the asset before revealing so the animation starts cleanly at frame 0.
     await loadImageAsset(targetSrc);
     if (!activeShowing || activeMerged !== merged) return;
+    if (isMergedBlocked(merged)) {
+      activeShowing = false;
+      activeMerged = null;
+      return;
+    }
     if (isAnyModalOpen()) {
       activeShowing = false;
       activeMerged = null;
@@ -513,7 +573,8 @@
     if (!pendingBatch.length) return;
     const batch = pendingBatch.splice(0);
     const merged = mergePendingEvents(batch);
-    if (!merged.dailyGoal && !merged.levelUp) return;
+    if (!merged.dailyGoal && !merged.levelUp && !merged.streak) return;
+    if (isMergedBlocked(merged)) return;
 
     if (activeShowing) {
       queuedMerged.push(merged);
@@ -529,7 +590,11 @@
 
   function trigger(event) {
     if (!event || typeof event !== "object") return;
-    if (event.reason !== "daily-goal" && event.reason !== "level-up") return;
+    if (event.reason === "streak") {
+      if (!isStreakMilestone(event.streak)) return;
+    } else if (event.reason !== "daily-goal" && event.reason !== "level-up") {
+      return;
+    }
     pendingBatch.push(event);
     if (!coalesceTimer) {
       coalesceTimer = setTimeout(flushPendingBatch, COALESCE_MS);
@@ -562,29 +627,34 @@
         detail: {
           hadDailyGoal: Boolean(finished.dailyGoal),
           hadLevelUp: Boolean(finished.levelUp),
+          hadStreak: Boolean(finished.streak),
           level: finished.levelUp?.level || 0,
+          streak: finished.streak?.count || 0,
         },
       }));
     }
 
-    if (queuedMerged.length) {
+    while (queuedMerged.length) {
       const next = queuedMerged.shift();
+      if (isMergedBlocked(next)) continue;
       if (isAnyModalOpen()) {
         queuedMerged.unshift(next);
         scheduleModalRetry();
       } else {
         void presentMerged(next);
       }
+      break;
     }
   }
 
   function demoShow(itemId, options = {}) {
     const forced = itemId ? CELEBRATION_ITEMS.find((x) => x.id === itemId) || null : null;
-    const merged = mergePendingEvents([
-      options.reason === "level-up"
-        ? { reason: "level-up", level: options.level || 5 }
-        : { reason: "daily-goal", goal: options.goal || 20, todayAnswered: options.todayAnswered || 20 },
-    ]);
+    const evt = options.reason === "level-up"
+      ? { reason: "level-up", level: options.level || 5 }
+      : options.reason === "streak"
+      ? { reason: "streak", streak: options.streak || STREAK_STEP }
+      : { reason: "daily-goal", goal: options.goal || 20, todayAnswered: options.todayAnswered || 20 };
+    const merged = mergePendingEvents([evt]);
     clearDismissTimer();
     activeShowing = false;
     activeMerged = null;
@@ -593,9 +663,11 @@
 
   const api = {
     GOAL_CELEBRATED_KEY,
+    STREAK_STEP,
     CELEBRATION_ITEMS,
     pickNextItem,
     goalToken,
+    isStreakMilestone,
     mergePendingEvents,
     formatAnnouncement,
     hasCelebratedDailyGoal,

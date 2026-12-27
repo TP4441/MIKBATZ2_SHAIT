@@ -8194,6 +8194,7 @@
       sessionResults.push(Boolean(isCorrect));
       recordSessionSubject(q, isCorrect);
       recordDaily(isCorrect);
+      maybeCelebrateStreak(isCorrect);
     }
 
     persistStudySession();
@@ -9245,6 +9246,35 @@
     }
   }
 
+  function getCurrentSessionStreak() {
+    let streak = 0;
+    for (let i = sessionResults.length - 1; i >= 0 && sessionResults[i]; i--) streak++;
+    return streak;
+  }
+
+  function isStreakCelebrationBlocked() {
+    return Boolean(
+      simState.active ||
+      currentMode === "exam" ||
+      focusModeEnabled ||
+      document.body?.classList?.contains("focus-study") ||
+      document.body?.classList?.contains("exam-focus-mode")
+    );
+  }
+
+  function maybeCelebrateStreak(isCorrect) {
+    if (!isCorrect || isStreakCelebrationBlocked()) return;
+    const cel = window.MikbatzCelebration;
+    if (!cel) return;
+    const streak = getCurrentSessionStreak();
+    const step = cel.STREAK_STEP || 5;
+    if (streak > 0 && streak % step === step - 1) {
+      cel.preloadNext?.();
+    } else if (cel.isStreakMilestone ? cel.isStreakMilestone(streak) : (streak >= step && streak % step === 0)) {
+      cel.trigger?.({ reason: "streak", streak });
+    }
+  }
+
   // Focus mode: hide chrome, enlarge the question, sticky bottom nav.
   let focusModeEnabled = false;
   function syncFocusModeUI() {
@@ -9469,6 +9499,7 @@
     sessionResults.push(Boolean(knew));
     recordSessionSubject(q, knew);
     recordDaily(knew);
+    maybeCelebrateStreak(knew);
     saveProgress({ syncCloud: false });
     nextQuestion();
   }
