@@ -688,3 +688,25 @@ test("expansion of 2026-12-27 (day 5): owl, bat companion & night/library set", 
   const workerLevels = Object.fromEntries([...levelBlock.matchAll(/"([a-z0-9-]+)":\s*(\d+)/g)].map((m) => [m[1], Number(m[2])]));
   for (const entry of daily) assert.equal(workerLevels[entry.id] || 1, entry.level, entry.id);
 });
+
+test("monster tail sits on the left side and never overlaps any companion pet", () => {
+  const pixels = (svg) => {
+    const out = [];
+    for (const [, d] of svg.matchAll(/ d="([^"]+)"/g)) {
+      for (const [, x, y, w] of d.matchAll(/M(\d+) (-?\d+)h(\d+)v1h-\d+z/g)) {
+        out.push({ x0: Number(x), x1: Number(x) + Number(w) - 1, y: Number(y) });
+      }
+    }
+    return out;
+  };
+  const tail = pixels(cosmetics.byId("item-monster-tail").svg);
+  assert.ok(tail.length > 0);
+  const tailMaxX = Math.max(...tail.map((r) => r.x1));
+  const tailMinX = Math.min(...tail.map((r) => r.x0));
+  assert.equal(tailMinX, 0);
+  assert.ok(tailMaxX <= 11, `tail ends at x=${tailMaxX}`);
+  for (const pet of cosmetics.CATALOG.filter((e) => e.slot === "pet" && e.svg)) {
+    const petMinX = Math.min(...pixels(pet.svg).map((r) => r.x0));
+    assert.ok(tailMaxX < petMinX, `${pet.id} starts at x=${petMinX}, overlaps tail ending at x=${tailMaxX}`);
+  }
+});
