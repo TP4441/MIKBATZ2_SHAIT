@@ -448,7 +448,7 @@ test("app.js initializes the progress limits before it loads saved progress", ()
 });
 
 test("daily expansion: 25 entries, dog & companions integrate cleanly", () => {
-  assert.equal(cosmetics.CATALOG.length, 250);
+  assert.equal(cosmetics.CATALOG.length, 272);
   assert.equal(cosmetics.SLOTS.length, 12);
   assert.equal(cosmetics.DAILY1_ITEMS.length, 25);
   const paid = cosmetics.DAILY1_ITEMS.filter((e) => e.price > 0);
@@ -620,7 +620,7 @@ test("expansion of 2026-12-26: days 3-4, swag, facial hair and birds", () => {
 
 test("new characters: own look, every mood, every fur color, no cat parts", () => {
   const orange = [cosmetics.PALETTE.o, cosmetics.PALETTE.O];
-  for (const name of ["amoeba", "frog", "rooster", "goose", "owl"]) {
+  for (const name of ["amoeba", "frog", "rooster", "goose", "owl", "dragonfly"]) {
     const bare = { ...shop.DEFAULT_EQUIPPED, character: `character-${name}`, bg: "" };
     const plain = cosmetics.renderCatSvg(bare);
     assert.match(plain, new RegExp(`${name}-base-head`));
@@ -709,4 +709,39 @@ test("monster tail sits on the left side and never overlaps any companion pet", 
     const petMinX = Math.min(...pixels(pet.svg).map((r) => r.x0));
     assert.ok(tailMaxX < petMinX, `${pet.id} starts at x=${petMinX}, overlaps tail ending at x=${tailMaxX}`);
   }
+});
+
+test("expansion of 2026-12-28 (day 6): dragonfly, tadpole companion & pond/reeds set", () => {
+  const daily = cosmetics.DAILY6_ITEMS;
+  assert.equal(daily.length, 22);
+  assert.ok(daily.every((e) => e.price > 0 && !e.tiered && !e.beta));
+  for (const slot of cosmetics.SLOTS) {
+    const entries = daily.filter((e) => e.slot === slot.id);
+    const expected = slot.id === "character" || slot.id === "pet" ? 1 : 2;
+    assert.equal(entries.length, expected, `${slot.id}: ${entries.length}`);
+  }
+  assert.equal(daily.filter((e) => e.rarity === "epic").length, 3);
+  assert.equal(daily.filter((e) => e.rarity === "legendary").length, 0);
+  // Wings are in coat, compound eyes in glasses, antennae in hat, one pet in pet slot.
+  assert.equal(cosmetics.byId("coat-dragonfly-wings").slot, "coat");
+  assert.equal(cosmetics.byId("glasses-compound").slot, "glasses");
+  assert.equal(cosmetics.byId("hat-antennae").slot, "hat");
+  assert.equal(cosmetics.byId("pet-tadpole").slot, "pet");
+  // Dragonfly antennae hide under solid hats (visible with none/halo).
+  const df = { ...shop.DEFAULT_EQUIPPED, character: "character-dragonfly", bg: "" };
+  assert.match(cosmetics.renderCatSvg(df), /dragonfly-antennae/);
+  assert.match(cosmetics.renderCatSvg({ ...df, hat: "hat-halo" }), /dragonfly-antennae/);
+  assert.doesNotMatch(cosmetics.renderCatSvg({ ...df, hat: "hat-wizard" }), /dragonfly-antennae/);
+  assert.doesNotMatch(cosmetics.renderCatSvg({ ...df, hat: "hat-antennae" }), /dragonfly-antennae/);
+  // Translucent glasses (including new dewdrop glasses) preserve each character's own eyes.
+  for (const glassesId of ["glasses-round", "glasses-monocle", "glasses-cloud", "glasses-moon", "glasses-dew"]) {
+    const onDf = cosmetics.renderCatSvg({ ...df, glasses: glassesId });
+    const onCat = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, bg: "", glasses: glassesId });
+    assert.notEqual(onDf, onCat, glassesId);
+  }
+  // Worker mirror covers all day 6 items and min-levels.
+  const workerSrc = fs.readFileSync(path.join(__dirname, "..", "worker", "src", "index.js"), "utf8");
+  const levelBlock = workerSrc.slice(workerSrc.indexOf("const CAT_ITEM_MIN_LEVEL"), workerSrc.indexOf("const CAT_MAX_LIST_OFFSET"));
+  const workerLevels = Object.fromEntries([...levelBlock.matchAll(/"([a-z0-9-]+)":\s*(\d+)/g)].map((m) => [m[1], Number(m[2])]));
+  for (const entry of daily) assert.equal(workerLevels[entry.id] || 1, entry.level, entry.id);
 });

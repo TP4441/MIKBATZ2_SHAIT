@@ -2583,9 +2583,491 @@
     ]))),
   ];
 
+  // ---- Expansion of 2026-12-28 (day 6): dragonfly, tadpole & pond/reeds set ----
+
+  // Dragonfly: faceted sapphire compound eyes centered at the glasses line
+  // (x=13..15, 24..26; y=12..14), slender translucent wings drawn in the back
+  // layer so coats/clothes stay crisp, graceful segmented abdomen tail, and
+  // curved antennae (`crest`) tucked cleanly under solid hats. Uses fur letters
+  // (o/O/c/C) with `natural` teal so every fur color repaints the shell cleanly.
+  const DRAGONFLY_EYES = [
+    px(11, 10, [
+      ".kkkk.",
+      "kBBBBk",
+      "kBwKBk",
+      "kbBKKk",
+      "kBBBBk",
+      ".kkkk.",
+    ]),
+    px(23, 10, [
+      ".kkkk.",
+      "kBBBBk",
+      "kBwKBk",
+      "kbBKKk",
+      "kBBBBk",
+      ".kkkk.",
+    ]),
+  ];
+  const DRAGONFLY_EYES_SVG = draw(DRAGONFLY_EYES);
+  const DRAGONFLY_ANTENNAE = draw([sym(0, [
+    "....ku....",
+    "...kuyk...",
+    "....kOk...",
+    ".....ko...",
+    "......ko..",
+    ".......k..",
+  ])], { className: "dragonfly-antennae" });
+  const DRAGONFLY_HEAD = draw([
+    sym(5, [
+      "........kkkk",
+      ".....kkkoooo",
+      "....koOOoooo",
+      "...kOooooooO",
+      "..kOoooooooo",
+      "..kooooooooo",
+      "..kooooooooo",
+      "..kooooooooo",
+      "..kOoccccccc",
+      "...koccccccc",
+      "...kOoCCccck",
+      "....kOCCCCCC",
+      ".....kkOOOOO",
+      "......kkkkkk",
+    ]),
+    // Glossy forehead highlight & subtle rosy cheeks + happy smile
+    sym(7, ["..........CC", "...........c"]),
+    ...both(11, 15, ["pp"]),
+    px(18, 16, ["k..k", ".kk."]),
+    ...DRAGONFLY_EYES,
+  ], { className: "dragonfly-base-head" });
+  const dragonflyBack = (feet) => draw([
+    box(11, 34, 20, 2, "z"), box(9, 35, 25, 1, "z"),
+    // Two slender translucent wing pairs swept gracefully up and out
+    ...both(0, 7, [
+      "..kkkkkkk...",
+      ".kTTuuuuukk.",
+      "kuBiuwiuuukk",
+      "kuiiuBiiuuk.",
+      ".kkuiiuuuk..",
+      "...kkkkkk...",
+    ]).map(behind),
+    ...both(2, 14, [
+      ".kkkkkk...",
+      "kTuuuuuk..",
+      "kuiiBiuk..",
+      ".kkkkkk...",
+    ]).map(behind),
+    // Sleek segmented dragonfly abdomen peeking behind right flank
+    px(28, 25, [
+      "..kkkk..",
+      ".koOOok.",
+      ".kCCCCk.",
+      "..kooOk.",
+      "..kOOok.",
+      "...kCok.",
+      "...kOOk.",
+      "....kkk.",
+    ]),
+    px(BODY.x, BODY.y, tint(BODY.rows, { O: "o" })),
+    // Subtle thoracic segment sheen down the chest
+    px(16, 22, ["O..O..O"]), px(15, 25, ["O..O..O..O"]),
+    feet,
+  ], { className: "dragonfly-base-back" });
+  const DRAGONFLY_BACK = dragonflyBack(PLAIN_FEET);
+
+  const DAILY6_ITEMS = [
+    // fur colors
+    furColor("color-reed", "ירוק קנים", "common", 80, 2, (key, x, y) => {
+      if ((key === "o" || key === "O") && (x + Math.floor(y / 3)) % 7 === 0) {
+        return key === "o" ? "#8dbb58" : "#4f7429";
+      }
+      if (key === "o" && (x * 5 + y * 3) % 19 === 0) return "#648f36";
+      return solid("#79a846", "#4d7127", "#f0f6da", "#c5de92")(key);
+    }),
+    furColor("color-iridescent", "שפירית ססגונית", "epic", 400, 5, (key, x, y) => {
+      if ((key === "o" || key === "O") && (x * 3 + y * 7) % 17 === 0) return "#ffffff";
+      if ((key === "o" || key === "O") && (x * 5 + y * 11) % 29 === 0) return "#fef3a5";
+      return banded(5, [
+        solid("#2fb5a5", "#1b7d78", "#e6fbff", "#a5e8dc"),
+        solid("#2f8fd6", "#1f639e", "#eaf6ff", "#a9d8f7"),
+        solid("#8656d6", "#5a35a0", "#f3eaff", "#c9adf5"),
+        solid("#f0568c", "#c23a6e", "#fff0f6", "#ffc2d6"),
+        solid("#f2b84b", "#c98a1f", "#fff8e0", "#ffdf8a"),
+        solid("#2fb5a5", "#1b7d78", "#e6fbff", "#a5e8dc"),
+      ])(key, x, y);
+    }),
+
+    // hats (keep cat ears visible on Dr. Cat; stripped for other characters)
+    item("hat-antennae", "hat", "קשת מחושים", "rare", 150, 3, free(
+      ...both(9, -2, [
+        ".ku.......",
+        "kuyk......",
+        "kTTk......",
+        ".ktk......",
+        "..ktk.....",
+        "...ktk....",
+        "....ktk...",
+        ".....ktk..",
+      ]),
+      sym(6, [
+        "..kkkkkkkk",
+        ".ktttttttt",
+        "ktTuTtTuTt",
+        ".kkkkkkkkk",
+      ]),
+    ) + CAT_EARS_SVG),
+    item("hat-reed", "hat", "כובע קנים", "common", 80, 2, free(
+      ...both(9, -2, [
+        "..kkk.....",
+        ".kMMMk....",
+        ".kMmMk..g.",
+        ".kMMMk.gg.",
+        "..kMk..g..",
+        "...g..gg..",
+        "..gg.gg...",
+        "..g..g....",
+      ]),
+      px(18, 2, [".kk.", "klyk", ".gg.", ".gg."]),
+      sym(6, [
+        "..kkkkkkkk",
+        ".kGGgGGgGG",
+        "kggGggGggG",
+        ".kkkkkkkkk",
+      ]),
+    ) + CAT_EARS_SVG),
+
+    // glasses (symmetrically centered; dewdrop keeps each character's own eyes)
+    item("glasses-compound", "glasses", "משקפי עיניים מורכבות", "rare", 150, 3, free(
+      box(18, 13, 4, 1, "k"),
+      sym(10, [
+        "...kkkkkkk..",
+        ".kkBwwBBBBk.",
+        "kBBBBbBvvBBk",
+        "kBbuBBbbvBBk",
+        "kBBbBbbBKKBk",
+        ".kTTBBBBBBk.",
+        "..kkkkkkkk..",
+      ]),
+    )),
+    item("glasses-dew", "glasses", "משקפי טל", "common", 80, 2, free(
+      sym(10, [
+        ".....kk.....",
+        "...kBiiBk...",
+        "..kwiBiiik..",
+        ".kBiiiiiiik.",
+        ".kBiiiiiiik.",
+        ".kBiiiiiiik.",
+        "..kBiiiiBk..",
+        "...kkkkkk...",
+      ]),
+      box(18, 13, 4, 1, "B"),
+    ) + CAT_ROUND_EYES_SVG),
+
+    // shirts (9 rows y=20..28 meeting pants at y=27 seamlessly)
+    item("shirt-dragonfly", "shirt", "חולצת שפירית", "common", 80, 2, worn(
+      torso([
+        "EEEEEEttttttEEEEEEEEEE",
+        "EEEEEEEttttEEEEEEEEEEE",
+        "EEEEEEEEEEEEEEEEEEEEEE",
+        "EEEEEEEEEEEEEEEEEEEEEE",
+        "EEEEEEEEEEEEEEEEEEEEEE",
+        "EEEEEEEEEEEEEEEEEEEEEE",
+        "EEEEEEEEEEEEEEEEEEEEEE",
+        "EEEEEEEEEEEEEEEEEEEEEE",
+        "tttttttttttttttttttttt",
+      ]),
+      sym(22, [
+        "..kBuiuk",
+        ".kBwwuuk",
+        "..kkkkkT",
+        "...kuBkT",
+        "....kkkT",
+      ]),
+      px(19, 21, ["yy"]),
+    )),
+    item("shirt-wing-veins", "shirt", "חולצת עורקי כנף", "rare", 150, 3, worn(
+      torso([
+        "uuuuuuTTTTTTuuuuuuuuuu",
+        "uuuuuuuTTTTuuuuuuuuuuu",
+        "AuBAtuAuBAtuAuBAtuAuBA",
+        "uAtuuBuAtuuBuAtuuBuAtu",
+        "tAAwAtBtAAwAtBtAAwAtBt",
+        "uAtuuBuAtuuBuAtuuBuAtu",
+        "AuBAtuAuBAtuAuBAtuAuBA",
+        "uAtuuBuAtuuBuAtuuBuAtu",
+        "TTTTTTTTTTTTTTTTTTTTTT",
+      ]),
+    )),
+
+    // pants (5 rows y=27..31 meeting cuffs at y=32 cleanly)
+    item("pants-shallows", "pants", "מכנסי מים רדודים", "common", 50, 1, worn(
+      torso([
+        "bbbbbbbbbbuuBBBBbbbbbb",
+        "BBBBwBBBuBBBBBwwBBuBBB",
+        "BuBBBBBBwBBBBBBuBBwBBB",
+        "bbbbuuBBBBBBwBBBBuBBBB",
+        "bBBBBBBBBkkkkuBBBBBBBb",
+      ], 27), cuffs("BwwB"))),
+    item("pants-segmented", "pants", "מכנסי מקטעים", "rare", 150, 3, worn(
+      torso([
+        "TTTTTTTTTTyyTTTTTTTTTT",
+        "ttttttttttqqtttttttttt",
+        "TuuTTTTuuTqqTuuTTTTuuT",
+        "vvvvvvvvvvqqvvvvvvvvvv",
+        "TTTTTTTTTkkkkTTTTTTTTT",
+      ], 27), cuffs("tTuT"))),
+
+    // coats (wings drawn behind body outline so shoulders/head stay clear)
+    item("coat-dragonfly-wings", "coat", "כנפי שפירית", "epic", 400, 5, worn(
+      ...both(0, 5, [
+        ".kkkkkkkkk....",
+        "kTTTuuuuuukk..",
+        "kTuBiuwiBiuuk.",
+        "kuuiiBiiuiiuk.",
+        ".kTuiiuuuBukk.",
+        "..kkTTuuuiuk..",
+        "....kkkkkkkk..",
+      ]).map(behind),
+      ...both(1, 12, [
+        ".kkkkkkkkk..",
+        "kTTuuuuuuuk.",
+        "kuBixuwiBik.",
+        ".kuuiBiiuuk.",
+        "..kkkkkkkk..",
+      ]).map(behind),
+      torso(tint(COAT_ROWS, { b: "t", q: "T", B: "u", k: "T" })),
+      sym(20, [".k", "ky", "yl", "Yk"]),
+      px(11, 27, ["uuuu", "uBiu", "uuuu"]),
+      px(25, 27, ["uuuu", "uiBu", "uuuu"]),
+    )),
+    item("coat-pond-mist", "coat", "חלוק ערפל בריכה", "common", 80, 2, worn(
+      torso(tint(COAT_ROWS, { b: "J", q: "S", B: "A", k: "S" })),
+      px(10, 29, ["wA.AwA", "AAwAAw", "wwAAww"]),
+      px(24, 29, ["AwA.Aw", "wAAwAA", "wwAAww"]),
+      px(14, 23, ["u"]), px(14, 27, ["w"]),
+      px(25, 23, ["u"]), px(25, 27, ["w"]),
+    )),
+
+    // shoes (grounded at y=35 matching existing shoes)
+    item("shoes-water-strider", "shoes", "נעלי רץ מים", "rare", 150, 3, pair(30, [
+      ".kkkkkk.",
+      "kTTTTTTk",
+      "kttuuTtk",
+      "kBBBBBBk",
+      "uuwBBwuu",
+      ".kkkkkk.",
+    ])),
+    item("shoes-pond-mud", "shoes", "מגפי בוץ", "common", 80, 2, pair(29, [
+      ".kkkkkk.",
+      "kggGGggk",
+      "kGGGGGGk",
+      "kGmGGmGk",
+      "kmMGGMmk",
+      "kMMMMMMk",
+      ".kkkkkk.",
+    ])),
+
+    // accessories (anchored cleanly through raised paw ARM at x=4..5, y=20..23)
+    item("item-cattail", "item", "קנה־סוף", "common", 50, 1, free(
+      px(1, 2, [
+        "...kk...",
+        "..kMMk..",
+        ".kMmMMk.",
+        ".kMeMMk.",
+        ".kMmMMk.",
+        ".kMeMMk.",
+        ".kMMMMk.",
+        "..kMMk..",
+        "...gk...",
+        "g..gg..g",
+        ".g.gg.g.",
+        ".ggGGg..",
+        "..gGG...",
+        "..gGg...",
+        "...gg...",
+        "...gg...",
+        "...gg...",
+        "...gg...",
+        "...gg...",
+        "...gg...",
+        "...gg...",
+        "...gg...",
+        "...gg...",
+        "...kk...",
+      ]),
+      ARM,
+    )),
+    item("item-pond-net", "item", "רשת בריכה", "rare", 150, 3, free(
+      px(0, 1, [
+        "...kkkkkkk..",
+        "..kBBuuuBBk.",
+        ".kBiuwBuiiBk",
+        "kBuiiBiiBuik",
+        "kBiBiBiBiBik",
+        ".kBuiBuiBik.",
+        "..kBiiBiiBk.",
+        "...kkkkkkk..",
+        ".....kmk....",
+        ".....kMk....",
+        ".....kmk....",
+        ".....kMk....",
+        ".....kmk....",
+        ".....kMk....",
+        ".....kmk....",
+        ".....kMk....",
+        ".....kmk....",
+        ".....kMk....",
+        ".....kmk....",
+        ".....kMk....",
+        ".....kmk....",
+        ".....kMk....",
+        ".....kmk....",
+        ".....kMk....",
+        "......k.....",
+      ]),
+      ARM,
+    )),
+
+    // backgrounds (scene frame coordinates: 0..39 x 0..39)
+    item("bg-reed-pond", "bg", "בריכת קנים", "common", 80, 2, scene(
+      // Layered sunlit morning sky
+      box(0, 0, 40, 8, "E"), box(0, 8, 40, 9, "A"), box(0, 17, 40, 3, "u"),
+      // Soft glowing sun & wispy clouds
+      px(31, 2, [".llll.", "llyyyl", "lyllly", "llyyyl", ".llll."]),
+      px(11, 3, ["..www..", "wwwwwww"]), px(21, 6, [".wwwww."]),
+      // Tiny hovering dragonfly silhouette in upper sky
+      px(14, 10, ["B.B.B", ".kTk."]),
+      // Gentle distant green shoreline
+      px(0, 18, ["ggggg.....ggg...............ggggg....ggg"]),
+      box(0, 19, 40, 2, "G"), box(0, 20, 40, 1, "g"),
+      // Layered calm pond water with shimmering ripples
+      box(0, 21, 40, 10, "B"), box(0, 31, 40, 9, "b"),
+      box(0, 21, 40, 1, "u"),
+      px(9, 24, ["u.www"]), px(23, 27, ["ww.u"]), px(14, 34, ["B.u.B"]), px(26, 36, ["w.B"]),
+      // Outlined curving cattails & reeds framing left & right edges
+      px(0, 6, [
+        ".kk....g..",
+        "kMMk..gg..",
+        "kMmk..g...",
+        "kMMk.gg...",
+        ".kk..g..g.",
+        "..g..g.gg.",
+        "..g.gg.g..",
+        "..gg.g.g..",
+        "..g..ggg..",
+        "..g..g.g..",
+        ".gg..g.g..",
+        ".g..gg.g..",
+        ".g..g..g..",
+        ".g..g..g..",
+      ]),
+      px(31, 7, [
+        "..g....kk.",
+        ".gg...kMMk",
+        "..g...kMmk",
+        ".g.g..kMMk",
+        ".g.g...kk.",
+        ".g.gg..g..",
+        ".g..g..g..",
+        ".g.gg..gg.",
+        ".g.g....g.",
+        ".ggg....g.",
+        "..g.g...g.",
+        "..g.g...g.",
+        "..g.g...g.",
+      ]),
+      // Lily pads with notch & tiny pink water lily
+      px(3, 27, ["..kkk..", ".kgggk.", "kggaggk", ".kGGkk."]),
+      px(5, 25, [".hk.", "kHhk"]),
+      px(30, 30, ["..kkk..", ".kgggk.", "kgaggk.", ".kGGGk."]),
+    )),
+    item("bg-dragonfly-dusk", "bg", "שקיעת שפיריות", "epic", 400, 5, scene(
+      // Smooth layered twilight sunset sky
+      box(0, 0, 40, 5, "N"), box(0, 5, 40, 4, "Q"), box(0, 9, 40, 4, "V"),
+      box(0, 13, 40, 4, "v"), box(0, 17, 40, 3, "h"), box(0, 20, 40, 2, "f"),
+      box(0, 22, 40, 1, "y"),
+      // Glowing sinking sun right on the horizon
+      px(15, 16, [
+        "...llll...",
+        "..lyyyyl..",
+        ".lyyyyyyl.",
+        "lyyyyyyyyl",
+        "lffffffffl",
+        "ffffffffff",
+        "yyyyyyyyyy",
+      ]),
+      // Deep indigo pond water + shimmering golden-rose sun reflection
+      box(0, 23, 40, 8, "n"), box(0, 31, 40, 9, "N"),
+      px(14, 23, ["yylyylyyyyyl"]), px(15, 24, ["ffyyffyfff"]),
+      px(16, 26, ["y.ff.yy.f"]), px(17, 28, ["h.yy.h"]),
+      px(18, 31, ["f.y.f"]), px(19, 34, ["y.h"]),
+      // Crisp twinkling evening stars
+      px(4, 2, ["l"]), px(12, 4, ["w"]), px(28, 3, ["l"]), px(35, 6, ["w"]), px(7, 8, ["l"]),
+      // Graceful slender dragonfly silhouettes gliding across the dusk sky
+      px(3, 6, ["w..w...w", ".kTkkTTk", "..kTTk..", "u..u...u"]),
+      px(29, 9, ["w...w..w", "kTTkkTk.", "..kTTk..", "u...u..u"]),
+      // Dark curved reeds & cattails framing far corners (leaving center open)
+      px(0, 13, [
+        "NN....", "NN....", "N.....", "NN...N", "NN..NN", "N..NN.", "N..N..", "N.NN..", "N.N...", "NNN...", "NN....", "NN....", "N.....",
+      ]),
+      px(34, 13, [
+        "....NN", "....NN", ".....N", "N...NN", "NN..NN", ".NN..N", "..N..N", "..NN.N", "...N.N", "...NNN", "....NN", "....NN", ".....N",
+      ]),
+      // Warm evening fireflies & water sparkles
+      px(5, 29, ["y"]), px(33, 27, ["l"]), px(8, 35, ["l"]), px(31, 34, ["y"]),
+      px(26, 25, ["h"]), px(11, 25, ["h"]),
+    )),
+
+    // fx (framed neatly in outer perimeter, never obstructing face or pet)
+    item("fx-water-sparkles", "fx", "נצנוצי מים", "common", 50, 1, draw([
+      ...[[2, 3], [33, 2], [2, 19], [34, 14], [4, 31], [32, 33]]
+        .map(([x, y]) => px(x, y, [".B.", "BwB", ".B."])),
+      ...[[15, -1], [24, 0], [1, 11], [37, 6], [8, 35], [27, 36]]
+        .map(([x, y]) => px(x, y, ["u"])),
+      glint(19, -2),
+    ], { className: "cat-anim-sparkle" })),
+    item("fx-wing-glint", "fx", "הבזקי כנפיים", "rare", 150, 3, draw([
+      // Symmetrical tiny crystalline micro-wings & sparkling flares at perimeter
+      ...[[1, 4], [32, 3], [1, 24]]
+        .map(([x, y]) => px(x, y, [
+          "uu...uu",
+          "uwi.iwu",
+          ".kTTTk.",
+          "...t...",
+        ])),
+      sparkle(33, 14), sparkle(3, 14),
+      glint(19, -2), glint(34, 32), glint(5, 34),
+    ], { className: "cat-anim-sparkle" })),
+
+    // main character: dragonfly replaces Dr. Cat on exact same grid & clothes
+    item("character-dragonfly", "character", "דוקטור שפירית", "rare", 150, 3,
+      DRAGONFLY_BACK + DRAGONFLY_ANTENNAE + DRAGONFLY_HEAD),
+
+    // companion: adorable little tadpole floating in a sparkling water bubble
+    item("pet-tadpole", "pet", "ראשן קטן", "common", 80, 2, free(
+      // Two tiny rising water bubbles above the main bubble
+      px(34, 18, ["Bu", "uB"]),
+      px(31, 20, ["u"]),
+      // Main translucent bubble + cute tadpole hugging right side (x=28..39)
+      px(28, 22, [
+        "...BBBBBB...",
+        "..BwwiiiiB..",
+        ".BwiiKKKiiB.",
+        "BiiKwwKKKiiB",
+        "BiiKpKKKdKKB",
+        "BiiKssuKKKTB",
+        "BiiiKsuTTuTB",
+        ".BiiiTTTTuB.",
+        ".BiiiiTTiiB.",
+        "..BiiiiiiB..",
+        "...BBBBBB...",
+      ]),
+    )),
+  ];
+
   // Shown in the shop from the first level to the last.
   const CATALOG = [...FIRST_ITEMS, ...TIERED_ITEMS, ...DAILY1_ITEMS, ...DAILY2_ITEMS, ...PRESTIGE_ITEMS,
-    ...DAILY3_ITEMS, ...DAILY4_ITEMS, ...SWAG_ITEMS, ...FARM_ITEMS, ...DAILY5_ITEMS]
+    ...DAILY3_ITEMS, ...DAILY4_ITEMS, ...SWAG_ITEMS, ...FARM_ITEMS, ...DAILY5_ITEMS, ...DAILY6_ITEMS]
     .sort((a, b) => a.level - b.level || a.price - b.price);
 
   const SLOTS = [
@@ -2730,8 +3212,24 @@
       px(33, 3, ["y.y", ".y.", "y.y"])]),
   };
 
-  // Hats that leave the top of the head free, so the rooster keeps its comb
-  // and the owl keeps its ear tufts.
+  // Dragonfly mood faces, aligned to DRAGONFLY_EYES (11..16, 23..28; y=10..15).
+  // Eyelids use o/O so every fur color repaints them cleanly.
+  const DRAGONFLY_MOOD_FACES = {
+    thinking: dogFace([px(12, 9, ["kkk"]), px(24, 9, ["kkk"]),
+      px(12, 11, ["ooOO", "oKKo"]), px(24, 11, ["ooOO", "oKKo"])]),
+    talking: dogFace([px(18, 16, ["kRRk", ".kk."])]),
+    happy: dogFace([px(12, 12, [".kk.", "k..k"]), px(24, 12, [".kk.", "k..k"]),
+      px(11, 15, ["hh"]), px(27, 15, ["hh"]), px(18, 16, ["kRRk", ".kk."])]),
+    sleeping: dogFace([px(12, 12, ["oooo", ".kkk"]), px(24, 12, ["oooo", ".kkk"]),
+      px(33, 3, ["BBB", "..B", ".B.", "BBB"])]),
+    sad: dogFace([px(12, 9, ["k..", ".k."]), px(25, 9, ["..k", ".k."]),
+      px(12, 15, ["B", "B"])]),
+    confused: dogFace([px(12, 8, ["kkk"]), px(24, 9, ["kkk"]),
+      px(33, 3, ["y.y", ".y.", "y.y"])]),
+  };
+
+  // Hats that leave the top of the head free, so the rooster keeps its comb,
+  // the owl keeps its ear tufts, and the dragonfly keeps its antennae.
   const OPEN_HATS = new Set(["hat-none", "hat-halo"]);
 
   // Main characters swap base body/head/mood faces while sharing all clothes,
@@ -2775,6 +3273,12 @@
       label: "דוקטור ינשוף", back: OWL_BACK, plainBack: owlBack(PLAIN_FEET), head: OWL_HEAD, crest: OWL_TUFTS, faces: OWL_MOOD_FACES,
       hasCatFeatures: false, natural: solid("#9a653e", "#6b4226", "#fff4e2", "#e3c598"),
       roundEyes: OWL_EYES_SVG, monocleEye: draw([OWL_EYES[1]]), beak: draw([OWL_BEAK]),
+    },
+    "character-dragonfly": {
+      label: "דוקטור שפירית", back: DRAGONFLY_BACK, plainBack: DRAGONFLY_BACK, head: DRAGONFLY_HEAD, crest: DRAGONFLY_ANTENNAE,
+      faces: DRAGONFLY_MOOD_FACES, hasCatFeatures: false,
+      natural: solid("#2fb5a5", "#1b7d78", "#d7f7f0", "#7fe0d0"),
+      roundEyes: DRAGONFLY_EYES_SVG, monocleEye: draw([DRAGONFLY_EYES[1]]),
     },
   };
 
@@ -2847,7 +3351,7 @@
   }
 
   const api = {
-    icon, CATALOG, DAILY1_ITEMS, DAILY2_ITEMS, DAILY3_ITEMS, DAILY4_ITEMS, SWAG_ITEMS, FARM_ITEMS, DAILY5_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
+    icon, CATALOG, DAILY1_ITEMS, DAILY2_ITEMS, DAILY3_ITEMS, DAILY4_ITEMS, SWAG_ITEMS, FARM_ITEMS, DAILY5_ITEMS, DAILY6_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
     BASE, BASE_BACK, BASE_HEAD, CHARACTERS, byId, renderCatSvg, renderBackdropSvg, MOOD_FACES,
   };
   if (typeof window !== "undefined") window.CatCosmetics = api;
