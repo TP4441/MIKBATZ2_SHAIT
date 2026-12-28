@@ -24,7 +24,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
   <!-- Pixel font (with Hebrew) for the Dr. Cat RPG World UI. -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handjet:wght@500;700&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=f7b8944817" />
+  <link rel="stylesheet" href="styles.css?v=015511878a" />
 </head>
 <body>
   <header class="topbar">
@@ -898,7 +898,7 @@
       <div class="exam-setup card" id="examSetup">
         <div class="section-head">
           <h2><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/></svg>סימולציית מבחן</h2>
-          <p class="muted">בחן את עצמך בתנאי מבחן אמיתיים: ללא חשיפת תשובות עד להגשה, עם טיימר ומפת שאלות.</p>
+          <p class="muted" id="simSetupDescription">בחן את עצמך בתנאי מבחן אמיתיים: ללא חשיפת תשובות עד להגשה, עם טיימר ומפת שאלות.</p>
         </div>
         <div class="setup-grid">
           <div class="setup-block">
@@ -978,7 +978,25 @@
           </div>
 
           <div class="setup-block">
-            <h3>2. הגדרות זמן ואפשרויות</h3>
+            <h3>2. אופן מענה</h3>
+            <div class="sim-mode-options" role="radiogroup" aria-label="אופן מענה בסימולציה">
+              <label class="radio-card sim-mode-card">
+                <input type="radio" name="simFeedbackMode" id="simModeExam" value="exam" checked />
+                <div>
+                  <strong>סימולציה רגילה</strong>
+                  <span>ללא חשיפת תשובות עד להגשה; אפשר לשנות תשובות.</span>
+                </div>
+              </label>
+              <label class="radio-card sim-mode-card">
+                <input type="radio" name="simFeedbackMode" id="simModePractice" value="practice" />
+                <div>
+                  <strong>תרגול סימולציה</strong>
+                  <span>התשובה וההסבר נחשפים מיד אחרי כל שאלה, והתשובה ננעלת.</span>
+                </div>
+              </label>
+            </div>
+
+            <h3 class="sim-settings-heading">3. הגדרות זמן ואפשרויות</h3>
             <div class="inline-field">
               <label for="simMinutes">זמן מבחן (בדקות, 0 = ללא טיימר):</label>
               <input type="number" id="simMinutes" min="0" max="300" value="90" />
@@ -1018,6 +1036,11 @@
               <span class="hud-label">נענו</span>
               <strong class="tabular-text" id="simAnsweredDisplay">0 / 100</strong>
             </div>
+            <div class="hud-divider hidden" id="simModeHudDivider" aria-hidden="true"></div>
+            <div class="hud-item hidden" id="simModeHud">
+              <span class="hud-label">מצב</span>
+              <strong>🎯 תרגול סימולציה</strong>
+            </div>
           </div>
           <div class="hud-actions">
             <button type="button" class="btn-ghost btn-sm" id="btnPauseSim" title="השהה סימולציה ושמור להמשך">
@@ -1043,6 +1066,7 @@
           <div class="sim-grid" id="simGrid"></div>
           <div class="sim-grid-legend">
             <span class="sim-legend-item"><span class="sim-legend-swatch answered"></span> נענתה</span>
+            <span class="sim-legend-item hidden" id="simPracticeLegend"><span class="sim-legend-swatch review-correct"></span> נחשפה נכונה · <span class="sim-legend-swatch review-wrong"></span> נחשפה שגויה</span>
             <span class="sim-legend-item"><span class="sim-legend-swatch flagged"></span> 🚩 סומנה לבדיקה</span>
             <span class="sim-legend-item"><span class="sim-legend-swatch unsure"></span> 🤔 התלבטתי</span>
           </div>
@@ -2962,7 +2986,7 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script defer src="asset-versions.js?v=e88de17055"></script>
+  <script defer src="asset-versions.js?v=88fa544d57"></script>
   <script defer src="questions_data.js?v=c90e54a05b"></script>
   <script defer src="dialog-controls.js?v=6895f3a724"></script>
   <script defer src="recall-groups.js?v=a8e1b516be"></script>
@@ -2976,6 +3000,6 @@
   <script defer src="celebration.js?v=2be9091ceb"></script>
   <script defer src="flashcards-engine.js?v=fec9a4f1b6"></script>
   <script defer src="home-dashboard.js?v=e03cdfb11c"></script>
-  <script defer src="app.js?v=a6ef4b07b8"></script>
+  <script defer src="app.js?v=3ea0b1e454"></script>
 </body>
 </html>

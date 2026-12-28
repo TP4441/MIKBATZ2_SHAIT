@@ -522,6 +522,9 @@ console.log("PASS custom simulation single and multi-year filtering");
     simSourceFilter: "all",
     renderSimTopicChips() {},
     loadSimContinuousPref: () => false,
+    loadSimPracticeModePref: () => false,
+    updateSimPracticeModeUI() {},
+    updateSimModeHud() {},
     selectSimTypeRadio() {},
   });
 
@@ -736,4 +739,139 @@ console.log("PASS custom simulation single and multi-year filtering");
   );
   assert.match(mdAi, /\*\(תשובות מבחן זה נקבעו על ידי AI\)\*/);
   console.log("PASS 2020 exam data and AI-answer notice in UI feedback + export");
+}
+
+// Simulation practice mode: regular sim stays hidden/changeable; practice
+// reveals answer + explanation after answering, locks it, and keeps scoring.
+{
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /id="simModeExam"[^>]*value="exam"/);
+  assert.match(html, /id="simModePractice"[^>]*value="practice"/);
+  assert.match(html, /תרגול סימולציה/);
+  assert.match(html, /התשובה וההסבר נחשפים מיד אחרי כל שאלה, והתשובה ננעלת/);
+
+  const practiceQs = [
+    { id: "sim_p1", exam: "2026", num: 1, subject: "S", stem: "Q1", options: [{ text: "נכונה" }, { text: "שגויה" }], correct: [0], explanation: "הסבר חשוב", topic: "נושא", images: [] },
+    { id: "sim_p2", exam: "2026", num: 2, subject: "S", stem: "Q2", options: [{ text: "שגויה" }, { text: "נכונה" }], correct: [1], explanation: "", topic: "", images: [] },
+    { id: "sim_p3", exam: "2026", num: 3, subject: "S", stem: "Q3", options: [{ text: "א" }, { text: "ב" }], correct: [0], explanation: "", topic: "", images: [] },
+  ];
+  const practiceCtx = vm.createContext({
+    MAX_SESSION_ARRAY_LEN: 2000,
+    MAX_SIM_HISTORY_LEN: 50,
+    HEBREW_LETTERS: ["א", "ב", "ג", "ד", "ה", "ו"],
+    simState: {
+      active: true,
+      questions: practiceQs,
+      answers: new Map(),
+      flagged: new Set(),
+      struck: new Map(),
+      currentIndex: 0,
+      secondsLeft: 600,
+      initialSeconds: 600,
+      elapsedSeconds: 0,
+      hasTimer: true,
+      timerHidden: false,
+      continuousView: false,
+      label: "2026 (3 שאלות) · תרגול סימולציה",
+      simType: "full",
+      examName: "2026",
+      timerId: null,
+      shuffleOpts: false,
+      practiceMode: true,
+    },
+    progress: { attempts: {}, flags: {}, simHistory: [], activeSim: null },
+    deviceId: "dev-practice",
+    el: () => ({ close() {} }),
+    escapeHtml: (s) => String(s),
+    tickSimClock() {},
+    updateSimClock() {},
+    persistActiveSimulation() {},
+    renderSimQuestion() {},
+    renderSimGrid() {},
+    refreshSimContinuousCard() {},
+    updateSimContinuousFooter() {},
+    updateExamFocusModeUI() {},
+    clearInterval() {},
+    recordDaily() {},
+    generateRandomHex: () => "abcd",
+    clearActiveSimulation() {},
+    renderSimResults(entry) { practiceCtx.renderedEntry = entry; },
+    showExamSetupHome() {},
+  });
+  for (const fn of [
+    "getAiAnswerNoticeHtml",
+    "isSimPracticeRevealed",
+    "buildSimPracticeFeedbackHtml",
+    "selectSimOption",
+    "toggleSimStrike",
+    "sanitizeActiveSim",
+    "sanitizeSimHistoryEntry",
+    "submitSimulation",
+  ]) {
+    vm.runInContext(functionSource(fn), practiceCtx);
+  }
+
+  // Skipping/navigation alone does not reveal; answering wrong reveals + locks.
+  assert.equal(vm.runInContext(`buildSimPracticeFeedbackHtml(simState.questions[0], [0, 1])`, practiceCtx), "");
+  vm.runInContext(`selectSimOption(simState.questions[0], 1)`, practiceCtx);
+  assert.equal(practiceCtx.simState.answers.get("sim_p1"), 1);
+  const wrongFeedback = vm.runInContext(`buildSimPracticeFeedbackHtml(simState.questions[0], [0, 1])`, practiceCtx);
+  assert.match(wrongFeedback, /טעות/);
+  assert.match(wrongFeedback, /א\.<\/strong> נכונה/);
+  assert.match(wrongFeedback, /הסבר חשוב/);
+  assert.match(wrongFeedback, /התשובה ננעלה/);
+  vm.runInContext(`selectSimOption(simState.questions[0], 0); toggleSimStrike(simState.questions[0], 0)`, practiceCtx);
+  assert.equal(practiceCtx.simState.answers.get("sim_p1"), 1, "revealed practice answer cannot change");
+  assert.equal(practiceCtx.simState.struck.has("sim_p1"), false, "revealed practice strikes are locked");
+
+  // Correct answer reveals as correct; unanswered third question stays hidden.
+  vm.runInContext(`selectSimOption(simState.questions[1], 1)`, practiceCtx);
+  assert.match(
+    vm.runInContext(`buildSimPracticeFeedbackHtml(simState.questions[1], [0, 1])`, practiceCtx),
+    /תשובה נכונה/
+  );
+  assert.equal(vm.runInContext(`isSimPracticeRevealed(simState.questions[2])`, practiceCtx), false);
+
+  // Mode survives active-sim/history sanitization (refresh + cloud merge path).
+  assert.equal(
+    vm.runInContext(`sanitizeActiveSim({ questionIds: ["sim_p1"], practiceMode: true }).practiceMode`, practiceCtx),
+    true
+  );
+  assert.equal(
+    vm.runInContext(`sanitizeActiveSim({ questionIds: ["sim_p1"] }).practiceMode`, practiceCtx),
+    false
+  );
+  // Old Worker sync strips practiceMode but keeps the label: mode is recovered from it.
+  assert.equal(
+    vm.runInContext(`sanitizeActiveSim({ questionIds: ["sim_p1"], label: "2026 · תרגול סימולציה" }).practiceMode`, practiceCtx),
+    true
+  );
+  assert.equal(
+    vm.runInContext(`sanitizeSimHistoryEntry({ id: "s1", completedAt: 123, questionIds: ["sim_p1"], answers: {}, label: "2026 · תרגול סימולציה" }).practiceMode`, practiceCtx),
+    true
+  );
+
+  // Same scoring/summary as a regular simulation: 1 correct, 1 wrong, 1 skipped.
+  vm.runInContext(`submitSimulation()`, practiceCtx);
+  assert.equal(practiceCtx.renderedEntry.practiceMode, true);
+  assert.equal(practiceCtx.renderedEntry.correctCount, 1);
+  assert.equal(practiceCtx.renderedEntry.wrongCount, 1);
+  assert.equal(practiceCtx.renderedEntry.skippedCount, 1);
+  assert.equal(practiceCtx.renderedEntry.scorePct, 33);
+  assert.equal(practiceCtx.progress.attempts.sim_p1.isCorrect, false);
+  assert.equal(practiceCtx.progress.attempts.sim_p2.isCorrect, true);
+
+  // Regular simulation: no mid-run feedback and answers remain changeable.
+  practiceCtx.simState = {
+    ...practiceCtx.simState,
+    active: true,
+    answers: new Map(),
+    struck: new Map(),
+    practiceMode: false,
+  };
+  vm.runInContext(`selectSimOption(simState.questions[0], 1)`, practiceCtx);
+  assert.equal(vm.runInContext(`buildSimPracticeFeedbackHtml(simState.questions[0], [0, 1])`, practiceCtx), "");
+  vm.runInContext(`selectSimOption(simState.questions[0], 0)`, practiceCtx);
+  assert.equal(practiceCtx.simState.answers.get("sim_p1"), 0, "regular simulation answer can change");
+  console.log("PASS simulation practice mode reveal, lock, persistence, and scoring");
 }

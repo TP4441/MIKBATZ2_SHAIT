@@ -28,7 +28,7 @@ const VALID_USER_ROLES = new Set(["user", "supervisor"]);
 // Bump on every Worker deploy (YYYY.MM.DD.N).
 import catLedger from "../../cat-ledger.js";
 
-const WORKER_VERSION = "2026.12.25.2";
+const WORKER_VERSION = "2026.12.28.1";
 const WORKER_SCHEMA_VERSION = 14;
 const DELTA_MAX_CHANGES = 200; // above this a full payload is cheaper and safer
 const CHANGE_LOG_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -702,6 +702,7 @@ function sanitizeActiveSim(raw) {
     hasTimer,
     timerHidden: Boolean(raw.timerHidden),
     shuffleOpts: Boolean(raw.shuffleOpts),
+    practiceMode: Boolean(raw.practiceMode),
     deviceId: typeof raw.deviceId === "string" ? raw.deviceId.slice(0, 80) : "",
   };
 }
@@ -768,6 +769,7 @@ function sanitizeSimHistoryEntry(raw) {
     initialSeconds,
     elapsedSeconds,
     shuffleOpts: Boolean(raw.shuffleOpts),
+    practiceMode: Boolean(raw.practiceMode),
     questionIds,
     answers,
     flagged: cleanIdArray(raw.flagged),

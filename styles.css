@@ -3090,6 +3090,57 @@ body.exam-focus-mode .topbar-brand-row {
   cursor: pointer;
 }
 
+/* Simulation practice mode: reveal + lock after each answer */
+.sim-mode-options {
+  display: grid;
+  gap: 10px;
+}
+.sim-mode-card {
+  min-height: 64px;
+}
+.sim-mode-card input {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+.sim-settings-heading {
+  margin-top: 22px;
+}
+.sim-practice-badge,
+.sim-practice-history-badge {
+  border-color: var(--primary-ink);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+}
+.sim-practice-feedback {
+  margin-top: 14px;
+}
+.sim-practice-lock-note {
+  margin-top: 10px;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+.option-btn.sim-locked {
+  cursor: not-allowed;
+}
+.option-btn.sim-locked:hover {
+  border-color: inherit;
+  background: inherit;
+}
+.option-btn.sim-locked.correct:hover {
+  border-color: var(--success);
+  background: var(--success-soft);
+}
+.option-btn.sim-locked.wrong:hover {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.strike-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
 .exam-hud {
   display: flex;
   flex-wrap: wrap;

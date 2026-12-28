@@ -12,6 +12,7 @@
   const TOPBAR_HIDDEN_KEY = "med_exam_topbar_hidden_v1";
   const SIM_HIDE_TIMER_KEY = "med_exam_sim_hide_timer_v1";
   const SIM_CONTINUOUS_VIEW_KEY = "med_exam_sim_continuous_v1";
+  const SIM_PRACTICE_MODE_KEY = "med_exam_sim_practice_mode_v1";
   const PRACTICE_CONTINUOUS_VIEW_KEY = "med_exam_practice_continuous_v1";
   const PRACTICE_CONTINUOUS_PAGE_SIZE = 20;
   const IDENTITY_KEY = "med_exam_cluster2_identity_v1";
@@ -616,6 +617,7 @@
     examName: "",
     timerId: null,
     shuffleOpts: false,
+    practiceMode: false,
   };
 
   let examHistoryFilter = "all"; // all | full | custom
@@ -1174,6 +1176,7 @@
       deadline: Number.isSafeInteger(raw.deadline) ? raw.deadline : 0,
       timerHidden: Boolean(raw.timerHidden),
       shuffleOpts: false,
+      practiceMode: Boolean(raw.practiceMode) || (typeof raw.label === "string" && raw.label.includes("תרגול סימולציה")),
       deviceId: typeof raw.deviceId === "string" ? raw.deviceId.slice(0, 80) : "",
     };
   }
@@ -1240,6 +1243,7 @@
       initialSeconds,
       elapsedSeconds,
       shuffleOpts: Boolean(raw.shuffleOpts),
+      practiceMode: Boolean(raw.practiceMode) || (typeof raw.label === "string" && raw.label.includes("תרגול סימולציה")),
       questionIds,
       answers,
       flagged: cleanIdArray(raw.flagged),
@@ -9868,6 +9872,83 @@
     } catch {}
   }
 
+  function loadSimPracticeModePref() {
+    try {
+      return localStorage.getItem(SIM_PRACTICE_MODE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function saveSimPracticeModePref(enabled) {
+    try {
+      localStorage.setItem(SIM_PRACTICE_MODE_KEY, enabled ? "1" : "0");
+    } catch {}
+  }
+
+  function getSelectedSimPracticeMode() {
+    const practiceRadio = el("simModePractice");
+    if (practiceRadio) return Boolean(practiceRadio.checked);
+    return loadSimPracticeModePref();
+  }
+
+  function updateSimPracticeModeUI(practiceMode = getSelectedSimPracticeMode()) {
+    const enabled = Boolean(practiceMode);
+    const examRadio = el("simModeExam");
+    const practiceRadio = el("simModePractice");
+    if (examRadio) examRadio.checked = !enabled;
+    if (practiceRadio) practiceRadio.checked = enabled;
+    const description = el("simSetupDescription");
+    if (description) {
+      description.textContent = enabled
+        ? "אותה סימולציה עם טיימר ומפת שאלות, אבל התשובה וההסבר נחשפים מיד אחרי כל מענה והתשובה ננעלת."
+        : "בחן את עצמך בתנאי מבחן אמיתיים: ללא חשיפת תשובות עד להגשה, עם טיימר ומפת שאלות.";
+    }
+    const startBtn = el("btnStartSim");
+    if (startBtn) startBtn.textContent = enabled ? "🎯 התחל תרגול סימולציה" : "🚀 התחל סימולציה";
+  }
+
+  function updateSimModeHud() {
+    const enabled = Boolean(simState.practiceMode);
+    el("simModeHud")?.classList.toggle("hidden", !enabled);
+    el("simModeHudDivider")?.classList.toggle("hidden", !enabled);
+    el("simPracticeLegend")?.classList.toggle("hidden", !enabled);
+  }
+
+  function isSimPracticeRevealed(q) {
+    return Boolean(simState.practiceMode && q && simState.answers.has(q.id));
+  }
+
+  function buildSimPracticeFeedbackHtml(q, order) {
+    if (!isSimPracticeRevealed(q)) return "";
+    const selectedOrig = simState.answers.get(q.id);
+    const isCorrect = q.correct.includes(selectedOrig);
+    const correctLabels = q.correct
+      .map((origIdx) => {
+        const dispIdx = order.indexOf(origIdx);
+        return `<strong>${HEBREW_LETTERS[dispIdx >= 0 ? dispIdx : origIdx]}.</strong> ${escapeHtml(q.options[origIdx]?.text || "")}`;
+      })
+      .join("<br/>");
+    const aiNoticeHtml = getAiAnswerNoticeHtml(q);
+    let html = isCorrect
+      ? `✅ <strong>תשובה נכונה!</strong>${aiNoticeHtml}`
+      : `❌ <strong>טעות.</strong> התשובה הנכונה${aiNoticeHtml}:<br/>${correctLabels}`;
+    if (q.allAccepted) {
+      html += `<div class="appeal-note">⚖️ הערת ערעור: כל התשובות התקבלו בשאלה זו.</div>`;
+    } else if (q.appealNote) {
+      html += `<div class="appeal-note">⚖️ הערת ערעור: ${escapeHtml(q.appealNote)}</div>`;
+    }
+    if (q.explanation || q.topic) {
+      const topicHtml = q.topic
+        ? `<span class="q-topic-tag">📌 ${escapeHtml(q.topic)}</span>`
+        : "";
+      const expHtml = q.explanation ? `<div class="q-explanation-text">${escapeHtml(q.explanation)}</div>` : "";
+      html += `<div class="q-explanation">${topicHtml}${expHtml}</div>`;
+    }
+    html += `<div class="sim-practice-lock-note">🔒 התשובה ננעלה בתרגול סימולציה.</div>`;
+    return `<div class="q-feedback sim-practice-feedback ${isCorrect ? "correct" : "wrong"}" role="status" aria-live="polite">${html}</div>`;
+  }
+
   function loadPracticeContinuousPref() {
     try {
       return localStorage.getItem(PRACTICE_CONTINUOUS_VIEW_KEY) === "1";
@@ -10298,6 +10379,7 @@
     if (el("simContinuousView")) {
       el("simContinuousView").checked = loadSimContinuousPref();
     }
+    updateSimPracticeModeUI(loadSimPracticeModePref());
     const simShuffleEl = el("simShuffleOpts");
     if (simShuffleEl && simShuffleEl.dataset.initialized !== "1") {
       simShuffleEl.checked = false;
@@ -10391,6 +10473,7 @@
       hasTimer: Boolean(simState.hasTimer),
       timerHidden: Boolean(simState.timerHidden),
       shuffleOpts: false,
+      practiceMode: Boolean(simState.practiceMode),
       deviceId,
     };
     progress.activeSimUpdatedAt = Date.now();
@@ -10541,6 +10624,7 @@
       examName: saved.examName || "",
       timerId: null,
       shuffleOpts: false,
+      practiceMode: Boolean(saved.practiceMode),
     };
 
     optionPermutations.clear();
@@ -10552,6 +10636,7 @@
     el("examActive").classList.remove("hidden");
 
     updateExamFocusModeUI();
+    updateSimModeHud();
     renderResumeSimBanner();
     startSimTimer();
     if (!simState.active) return;
@@ -10567,6 +10652,7 @@
     customMins = null,
     customShuffleOpts = null,
     customTimerHidden = null,
+    customPracticeMode = null,
   } = {}) {
     hasUserInteractedWithNav = true;
     const selectedRadioType = document.querySelector('input[name="simType"]:checked')?.value || "full";
@@ -10614,6 +10700,12 @@
     const timerHidden = customTimerHidden !== null
       ? Boolean(customTimerHidden)
       : Boolean(el("simHideTimer")?.checked ?? loadSimHideTimerPref());
+    const practiceMode = customPracticeMode !== null
+      ? Boolean(customPracticeMode)
+      : getSelectedSimPracticeMode();
+    if (practiceMode && !label.includes("תרגול סימולציה")) {
+      label = `${label} · תרגול סימולציה`;
+    }
 
     clearInterval(simState.timerId);
     simReviewState.active = false;
@@ -10635,6 +10727,7 @@
       examName,
       timerId: null,
       shuffleOpts,
+      practiceMode,
     };
 
     optionPermutations.clear();
@@ -10645,6 +10738,7 @@
     el("examActive").classList.remove("hidden");
 
     updateExamFocusModeUI();
+    updateSimModeHud();
     startSimTimer();
     persistActiveSimulation({ syncCloud: true });
     renderSimQuestion();
@@ -10703,11 +10797,15 @@
       const isFlagged = simState.flagged.has(q.id);
       const isUnsure = Boolean(progress.flags[q.id]?.unsure);
       if (isAnswered) cell.classList.add("answered");
+      if (isSimPracticeRevealed(q)) {
+        cell.classList.add(q.correct.includes(simState.answers.get(q.id)) ? "review-correct" : "review-wrong");
+      }
       if (isFlagged) cell.classList.add("flagged");
       if (isUnsure) cell.classList.add("unsure");
       if (idx === simState.currentIndex) cell.classList.add("current");
       cell.textContent = idx + 1;
       const tags = [];
+      if (isSimPracticeRevealed(q)) tags.push(q.correct.includes(simState.answers.get(q.id)) ? "נחשפה נכונה" : "נחשפה שגויה");
       if (isFlagged) tags.push("סומנה לבדיקה");
       if (isUnsure) tags.push("התלבטתי");
       if (tags.length > 0) cell.title = `שאלה ${idx + 1} (${tags.join(" · ")})`;
@@ -10732,7 +10830,7 @@
   function selectSimOption(q, origIdx) {
     if (!simState.active || !q) return;
     tickSimClock();
-    if (!simState.active) return;
+    if (!simState.active || isSimPracticeRevealed(q)) return;
     simState.answers.set(q.id, origIdx);
     persistActiveSimulation({ syncCloud: true });
     if (simState.continuousView) {
@@ -10749,7 +10847,7 @@
   }
 
   function toggleSimStrike(q, origIdx) {
-    if (!simState.active || !q) return;
+    if (!simState.active || !q || isSimPracticeRevealed(q)) return;
     if (!simState.struck.has(q.id)) simState.struck.set(q.id, new Set());
     const st = simState.struck.get(q.id);
     if (st.has(origIdx)) st.delete(origIdx);
@@ -10797,9 +10895,10 @@
     const struckSet = simState.struck.get(q.id) || new Set();
     const isFlagged = simState.flagged.has(q.id);
     const isUnsure = Boolean(progress.flags[q.id]?.unsure);
+    const isRevealed = isSimPracticeRevealed(q);
 
     const card = document.createElement("article");
-    card.className = "question-card card sim-continuous-card" + (selectedOrig !== undefined ? " is-answered" : "");
+    card.className = "question-card card sim-continuous-card" + (selectedOrig !== undefined ? " is-answered" : "") + (isRevealed ? " is-revealed" : "");
     card.id = `simQCard_${idx}`;
     card.dataset.simIdx = String(idx);
 
@@ -10809,6 +10908,7 @@
           <span class="q-badge exam-badge">שאלה ${idx + 1} מתוך ${simState.questions.length}</span>
           <span class="q-badge subject-badge${isPracticeQuestion(q) ? " practice-badge" : ""}">${escapeHtml(formatSubject(getSubject(q)))} · ${escapeHtml(q.exam)}</span>
           ${renderDifficultyBadgeHtml(q)}
+          ${simState.practiceMode ? `<span class="q-badge sim-practice-badge">🎯 תרגול סימולציה</span>` : ""}
         </div>
         <div class="q-flags">
           <button type="button" class="flag-btn ${isUnsure ? "active" : ""}" data-act="unsure" title="ניחשתי / התלבטתי — לחזור אחר כך" aria-label="סמן התלבטות" aria-pressed="${isUnsure ? "true" : "false"}">🤔 התלבטתי</button>
@@ -10825,6 +10925,7 @@
         <div class="q-images" data-role="images"></div>
       </div>
       <div class="q-options" data-role="options"></div>
+      ${buildSimPracticeFeedbackHtml(q, order)}
     `;
 
     card.querySelector('[data-act="unsure"]').onclick = () => {
@@ -10866,7 +10967,15 @@
       row.className = "option-row" + (struckSet.has(origIdx) ? " struck" : "");
 
       const btn = document.createElement("button");
+      btn.type = "button";
       btn.className = "option-btn" + (selectedOrig === origIdx ? " selected" : "");
+      if (isRevealed) {
+        if (q.correct.includes(origIdx)) btn.classList.add("correct");
+        else if (selectedOrig === origIdx) btn.classList.add("wrong");
+        btn.classList.add("sim-locked");
+        btn.setAttribute("aria-disabled", "true");
+        btn.title = "התשובה ננעלה בתרגול סימולציה";
+      }
       btn.innerHTML = `<span class="option-letter">${HEBREW_LETTERS[dispIdx]}.</span><span>${escapeHtml(opt.text)}</span>`;
       btn.onclick = () => selectSimOption(q, origIdx);
       btn.oncontextmenu = (e) => {
@@ -10879,6 +10988,10 @@
       strikeBtn.className = "strike-btn";
       strikeBtn.setAttribute("aria-label", "פסול מסיח");
       strikeBtn.textContent = "✂️";
+      if (isRevealed) {
+        strikeBtn.disabled = true;
+        strikeBtn.title = "התשובה ננעלה בתרגול סימולציה";
+      }
       strikeBtn.onclick = () => toggleSimStrike(q, origIdx);
 
       row.append(btn, strikeBtn);
@@ -10938,6 +11051,7 @@
     const struckSet = simState.struck.get(q.id) || new Set();
     const isFlagged = simState.flagged.has(q.id);
     const isUnsure = Boolean(progress.flags[q.id]?.unsure);
+    const isRevealed = isSimPracticeRevealed(q);
 
     mount.innerHTML = `
       <article class="question-card card">
@@ -10946,6 +11060,7 @@
             <span class="q-badge exam-badge">שאלה ${simState.currentIndex + 1} מתוך ${simState.questions.length}</span>
             <span class="q-badge subject-badge${isPracticeQuestion(q) ? " practice-badge" : ""}">${escapeHtml(formatSubject(getSubject(q)))} · ${escapeHtml(q.exam)}</span>
             ${renderDifficultyBadgeHtml(q)}
+            ${simState.practiceMode ? `<span class="q-badge sim-practice-badge">🎯 תרגול סימולציה</span>` : ""}
           </div>
           <div class="q-flags">
             <button type="button" class="flag-btn drawboard-toggle-btn" id="simDrawBoardBtn" title="לוח ציור אישי לצד השאלה (D)" aria-label="פתח או סגור לוח ציור אישי" aria-pressed="false">
@@ -10974,6 +11089,7 @@
           <div class="q-images" id="simImages"></div>
         </div>
         <div class="q-options" id="simOptions"></div>
+        ${buildSimPracticeFeedbackHtml(q, order)}
         <div class="q-nav-footer">
           <button type="button" class="btn-secondary nav-prev-btn" id="simPrevBtn">
             <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
@@ -11031,7 +11147,15 @@
       row.className = "option-row" + (struckSet.has(origIdx) ? " struck" : "");
 
       const btn = document.createElement("button");
+      btn.type = "button";
       btn.className = "option-btn" + (selectedOrig === origIdx ? " selected" : "");
+      if (isRevealed) {
+        if (q.correct.includes(origIdx)) btn.classList.add("correct");
+        else if (selectedOrig === origIdx) btn.classList.add("wrong");
+        btn.classList.add("sim-locked");
+        btn.setAttribute("aria-disabled", "true");
+        btn.title = "התשובה ננעלה בתרגול סימולציה";
+      }
       btn.innerHTML = `<span class="option-letter">${HEBREW_LETTERS[dispIdx]}.</span><span>${escapeHtml(opt.text)}</span>`;
       btn.onclick = () => selectSimOption(q, origIdx);
       btn.oncontextmenu = (e) => {
@@ -11044,6 +11168,10 @@
       strikeBtn.className = "strike-btn";
       strikeBtn.setAttribute("aria-label", "פסול מסיח");
       strikeBtn.textContent = "✂️";
+      if (isRevealed) {
+        strikeBtn.disabled = true;
+        strikeBtn.title = "התשובה ננעלה בתרגול סימולציה";
+      }
       strikeBtn.onclick = () => toggleSimStrike(q, origIdx);
 
       row.append(btn, strikeBtn);
@@ -11126,6 +11254,7 @@
       initialSeconds: simState.hasTimer ? Math.max(0, simState.initialSeconds || 0) : 0,
       elapsedSeconds,
       shuffleOpts: Boolean(simState.shuffleOpts),
+      practiceMode: Boolean(simState.practiceMode),
       questionIds: simState.questions.map((q) => q.id),
       answers: answersObj,
       flagged: Array.from(simState.flagged),
@@ -11402,6 +11531,7 @@
             <div class="exam-history-title-row">
               <strong class="exam-history-title">${escapeHtml(entry.label || "סימולציה")}</strong>
               <span class="exam-history-type-badge">${typeLabel}</span>
+              ${entry.practiceMode ? `<span class="exam-history-type-badge sim-practice-history-badge">🎯 תרגול סימולציה</span>` : ""}
             </div>
             <div class="exam-history-meta tabular-text">
               <span>📅 ${escapeHtml(formatSimDate(entry.completedAt))}</span>
@@ -11498,6 +11628,7 @@
       customExamName: entry.examName || "",
       customMins: mins,
       customShuffleOpts: Boolean(entry.shuffleOpts),
+      customPracticeMode: Boolean(entry.practiceMode),
     });
   }
 
@@ -11576,6 +11707,7 @@
         <div class="sim-results-meta muted tabular-text">
           <span>${escapeHtml(formatSimDate(entry.completedAt))}</span>
           <span>${escapeHtml(timeText)}</span>
+          ${entry.practiceMode ? `<span>🎯 תרגול סימולציה</span>` : ""}
         </div>
       </div>
 
@@ -15662,6 +15794,16 @@
     });
     el("simContinuousView")?.addEventListener("change", (e) => {
       saveSimContinuousPref(e.target.checked);
+    });
+    el("simModeExam")?.addEventListener("change", (e) => {
+      if (!e.target.checked) return;
+      saveSimPracticeModePref(false);
+      updateSimPracticeModeUI(false);
+    });
+    el("simModePractice")?.addEventListener("change", (e) => {
+      if (!e.target.checked) return;
+      saveSimPracticeModePref(true);
+      updateSimPracticeModeUI(true);
     });
     el("btnToggleSimContinuous")?.addEventListener("click", () => {
       if (!simState.active) return;

@@ -208,6 +208,7 @@ console.log("✓ Offline QR SVG unit checks OK");
     secondsLeft: 3852,
     hasTimer: true,
     shuffleOpts: false,
+    practiceMode: true,
     deviceId: "dev_desktop",
   };
   const simMerged = mergeProgressPayloads(
@@ -217,6 +218,7 @@ console.log("✓ Offline QR SVG unit checks OK");
   assert.equal(simMerged.activeSim.currentIndex, 1);
   assert.equal(simMerged.activeSim.secondsLeft, 3852);
   assert.deepEqual(simMerged.activeSim.struck["2026_q01"], [0, 3]);
+  assert.equal(simMerged.activeSim.practiceMode, true, "active practice simulation mode survives sync");
   assert.equal(simMerged.activeSimUpdatedAt, 2000);
 
   // Tombstone from another device deletes activeSim and prevents stale device from resurrecting it
@@ -260,6 +262,7 @@ console.log("✓ Offline QR SVG unit checks OK");
     initialSeconds: 5400,
     elapsedSeconds: 3200,
     shuffleOpts: false,
+    practiceMode: true,
     questionIds: ["2026_q01", "2026_q02", "2026_q03"],
     answers: { "2026_q01": 1, "2026_q02": 2 },
     flagged: ["2026_q02"],
@@ -297,6 +300,7 @@ console.log("✓ Offline QR SVG unit checks OK");
   assert.equal(histMerged.simHistory.length, 2);
   assert.equal(histMerged.simHistory[0].id, "sim_2000_b", "Newest simulation must come first");
   assert.equal(histMerged.simHistory[1].id, "sim_1000_a");
+  assert.equal(histMerged.simHistory[1].practiceMode, true, "history practice mode survives sync");
 
   // Deleting sim_1000_a at ts=2500 removes it and prevents stale peer from resurrecting it
   const histAfterDel = mergeProgressPayloads(
