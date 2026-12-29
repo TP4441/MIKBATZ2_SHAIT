@@ -3,7 +3,7 @@
 כל השדות כאן מוכנים להעתקה ישירה ל-[Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) ול-[Edge Add-ons Partner Center](https://partner.microsoft.com/dashboard/microsoftedge/).
 
 ## קובץ להעלאה
-- `dist/dr-hatul-extension-v1.0.1.zip` (נבנה באמצעות `python tools/package_extension.py` — כולל רק קובצי ריצה ללא קובצי תיעוד/טסטים).
+- `dist/dr-hatul-extension-v1.1.0.zip` (נבנה באמצעות `python tools/package_extension.py` — כולל רק קובצי ריצה ללא קובצי תיעוד/טסטים).
 
 ## פרטי החנות (Listing)
 - **Name:** `ד״ר חתול — גשר ל-NotebookLM ו-Ollama`
@@ -33,6 +33,10 @@
 ```text
 Relays user-initiated study tutor requests between the Mikbatz 2 study web app (tp4441.github.io) and the user's own authenticated NotebookLM session or optional local Ollama server on 127.0.0.1:11434.
 ```
+
+### Justification for `permissions` (`storage`)
+- `storage`:
+  `Used exclusively for in-memory chrome.storage.session caching (RAM only, never written to disk, cleared automatically on browser close or sign-out) so short-lived NotebookLM tokens and source ID lists survive MV3 service worker sleep cycles without extra round trips.`
 
 ### Justification for `host_permissions`
 - `https://notebook.google.com/*` and `https://notebooklm.google.com/*`:

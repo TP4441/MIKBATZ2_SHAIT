@@ -672,12 +672,12 @@ test("extension/content.js origin allowlist rejects unauthorized origins", () =>
 
 test("free ZIP distribution, extension URL detection, and semver update check", () => {
   const mod = require("../medgemma-chat.js");
-  assert.equal(mod.DR_HATUL_EXPECTED_EXT_VERSION, "1.0.1");
-  assert.equal(mod.DR_HATUL_EXTENSION_URL, "downloads/dr-hatul-extension-v1.0.1.zip");
+  assert.equal(mod.DR_HATUL_EXPECTED_EXT_VERSION, "1.1.0");
+  assert.equal(mod.DR_HATUL_EXTENSION_URL, "downloads/dr-hatul-extension-v1.1.0.zip");
   assert.equal(mod.DR_HATUL_INSTALL_GUIDE_URL, "install-extension.html");
 
   const rootDir = path.resolve(__dirname, "..");
-  const distZip = path.join(rootDir, "dist", "dr-hatul-extension-v1.0.1.zip");
+  const distZip = path.join(rootDir, "dist", "dr-hatul-extension-v1.1.0.zip");
   const siteZip = path.join(rootDir, mod.DR_HATUL_EXTENSION_URL);
   const guideHtml = path.join(rootDir, mod.DR_HATUL_INSTALL_GUIDE_URL);
   assert.ok(fs.existsSync(siteZip), "Missing public download ZIP in downloads/");
@@ -902,6 +902,206 @@ test("every subtopic in Cluster-2-Topics.json routes to its own subject", () => 
       assert.equal(skills.detectSubjectSkill({ subject }, topic).id, id, `${subject} + ${topic}`);
     });
   });
+});
+
+test("createExtensionTransport().streamNotebookLm handles streaming, background conv, abort, and errors", async () => {
+  const { createExtensionTransport } = require("../medgemma-chat.js");
+  const listeners = new Set();
+  const sent = [];
+  let mode = "ok";
+  const emitFromExt = (data) => {
+    for (const fn of [...listeners]) {
+      fn({
+        source: mockWin,
+        origin: "https://tp4441.github.io",
+        data: { source: "dr-hatul-extension", ...data },
+      });
+    }
+  };
+  const mockWin = {
+    location: { origin: "https://tp4441.github.io" },
+    addEventListener(type, fn) {
+      if (type === "message") listeners.add(fn);
+    },
+    removeEventListener(type, fn) {
+      if (type === "message") listeners.delete(fn);
+    },
+    postMessage(msg) {
+      sent.push(msg);
+      if (msg?.action !== "NLM_ASK_STREAM") return;
+      const reqId = msg.requestId;
+      if (mode === "ok") {
+        queueMicrotask(() => {
+          emitFromExt({ type: "NLM_STREAM_STATUS", requestId: reqId, statusText: "מנסה שוב..." });
+          emitFromExt({ type: "NLM_STREAM_THINKING", requestId: reqId });
+          emitFromExt({ type: "NLM_STREAM_CHUNK", requestId: reqId, text: "חלק 1", citations: [] });
+          emitFromExt({
+            type: "NLM_STREAM_CHUNK",
+            requestId: reqId,
+            text: "תשובה מלאה [1]",
+            citations: [{ citationNumber: 1, sourceId: "src-1", citedText: "ציטוט" }],
+          });
+          emitFromExt({
+            type: "NLM_STREAM_DONE",
+            requestId: reqId,
+            answer: "תשובה מלאה [1]",
+            citations: [{ citationNumber: 1, sourceId: "src-1", citedText: "ציטוט" }],
+            conversationId: "",
+            notebookId: "nb-1",
+          });
+        });
+      } else if (mode === "error") {
+        queueMicrotask(() => {
+          emitFromExt({
+            type: "NLM_STREAM_ERROR",
+            requestId: reqId,
+            error: "נדרשת התחברות",
+            errorCode: "NLM_AUTH",
+          });
+        });
+      }
+    },
+  };
+  const transport = createExtensionTransport({
+    win: mockWin,
+    doc: { documentElement: { dataset: { drHatulBridge: "1" } } },
+  });
+
+  // 1) Streaming + background conv after resolve
+  const trace = [];
+  let bgConv = "";
+  const res = await transport.streamNotebookLm(
+    { notebookId: "nb-1", prompt: "שאלה" },
+    {
+      onStatus: (s) => trace.push(`status:${s}`),
+      onThinking: () => trace.push("thinking"),
+      onAnswer: (t) => trace.push(`answer:${t}`),
+      onConversationId: (cid) => {
+        bgConv = cid;
+        trace.push(`conv:${cid}`);
+      },
+    }
+  );
+  assert.equal(res.answer, "תשובה מלאה [1]");
+  assert.equal(res.conversationId, "");
+  const streamReqId = sent.find((m) => m.action === "NLM_ASK_STREAM").requestId;
+  // Simulate late background conv & end after Promise already resolved
+  emitFromExt({ type: "NLM_STREAM_CONV", requestId: streamReqId, conversationId: "conv-late-7", notebookId: "nb-1" });
+  emitFromExt({ type: "NLM_STREAM_ERROR", requestId: streamReqId, error: "drain glitch" });
+  emitFromExt({ type: "NLM_STREAM_END", requestId: streamReqId });
+  assert.equal(bgConv, "conv-late-7");
+  assert.deepEqual(trace, [
+    "status:מנסה שוב...",
+    "thinking",
+    "answer:חלק 1",
+    "answer:תשובה מלאה [1]",
+    "conv:conv-late-7",
+  ]);
+  assert.equal(listeners.size, 0, "passive listener should clean up after NLM_STREAM_END");
+
+  // 2) Abort mid-stream -> sends NLM_ABORT and rejects AbortError
+  mode = "hang";
+  const ac = new AbortController();
+  const abortPromise = transport.streamNotebookLm({ notebookId: "nb-1", prompt: "שאלה" }, {}, ac.signal);
+  ac.abort();
+  await assert.rejects(() => abortPromise, (err) => err.name === "AbortError");
+  assert.equal(sent.some((m) => m.action === "NLM_ABORT"), true);
+
+  // 3) Mid-stream NLM_AUTH error
+  mode = "error";
+  await assert.rejects(
+    () => transport.streamNotebookLm({ notebookId: "nb-1", prompt: "שאלה" }, {}),
+    (err) => err.errorCode === "NLM_AUTH"
+  );
+});
+
+test("extension/content.js allows NLM_ASK_STREAM/NLM_ABORT only from authorized origins and suppresses post-done errors", () => {
+  const vm = require("node:vm");
+  const contentCode = fs.readFileSync(path.join(__dirname, "..", "extension", "content.js"), "utf8");
+  const posted = [];
+  const portSent = [];
+  let messageHandler = null;
+  let portOnMsg = null;
+  let portOnDisconnect = null;
+  let disconnected = false;
+  const mockChrome = {
+    runtime: {
+      lastError: null,
+      sendMessage: (_msg, cb) => cb({ ok: true }),
+      connect: ({ name }) => {
+        assert.equal(name, "dr-hatul-nlm-stream");
+        return {
+          onMessage: { addListener: (fn) => { portOnMsg = fn; } },
+          onDisconnect: { addListener: (fn) => { portOnDisconnect = fn; } },
+          postMessage: (m) => portSent.push(m),
+          disconnect: () => {
+            disconnected = true;
+            if (portOnDisconnect) portOnDisconnect();
+          },
+        };
+      },
+    },
+  };
+  const sandbox = {
+    URL,
+    Set,
+    Map,
+    chrome: mockChrome,
+    document: { documentElement: { dataset: {} } },
+    window: {
+      addEventListener: (type, fn) => {
+        if (type === "message") messageHandler = fn;
+      },
+      postMessage: (data, origin) => posted.push({ data, origin }),
+    },
+    module: { exports: {} },
+  };
+  vm.runInNewContext(contentCode, sandbox);
+  assert.equal(sandbox.module.exports.ALLOWED_ACTIONS.has("NLM_ASK_STREAM"), true);
+  assert.equal(sandbox.module.exports.ALLOWED_ACTIONS.has("NLM_ABORT"), true);
+
+  // Unauthorized origin blocked
+  messageHandler({
+    source: sandbox.window,
+    origin: "https://evil.example.com",
+    data: { source: "dr-hatul-site", requestId: "s-bad", action: "NLM_ASK_STREAM", payload: {} },
+  });
+  assert.equal(portSent.length, 0);
+
+  // Authorized stream relays events and ignores post-done error
+  messageHandler({
+    source: sandbox.window,
+    origin: "https://tp4441.github.io",
+    data: { source: "dr-hatul-site", requestId: "s-ok", action: "NLM_ASK_STREAM", payload: { notebookId: "nb1" } },
+  });
+  assert.equal(portSent[0].action, "NLM_ASK_STREAM");
+  portOnMsg({ type: "status", statusText: "retrying" });
+  portOnMsg({ type: "thinking" });
+  portOnMsg({ type: "chunk", text: "שלום", citations: [] });
+  portOnMsg({ type: "done", answer: "שלום עולם", citations: [], conversationId: "", notebookId: "nb1" });
+  portOnMsg({ type: "error", error: "late drain failure", errorCode: "NLM_RATE_LIMIT" });
+  portOnMsg({ type: "conv", conversationId: "conv-42", notebookId: "nb1" });
+  portOnMsg({ type: "stream_end" });
+  assert.equal(disconnected, true);
+  assert.deepEqual(
+    posted.map((p) => p.data.type),
+    ["NLM_STREAM_STATUS", "NLM_STREAM_THINKING", "NLM_STREAM_CHUNK", "NLM_STREAM_DONE", "NLM_STREAM_CONV", "NLM_STREAM_END"]
+  );
+
+  // Authorized abort closes active port
+  disconnected = false;
+  messageHandler({
+    source: sandbox.window,
+    origin: "https://tp4441.github.io",
+    data: { source: "dr-hatul-site", requestId: "s-abort", action: "NLM_ASK_STREAM", payload: { notebookId: "nb1" } },
+  });
+  messageHandler({
+    source: sandbox.window,
+    origin: "https://tp4441.github.io",
+    data: { source: "dr-hatul-site", requestId: "s-abort", action: "NLM_ABORT" },
+  });
+  assert.equal(portSent.some((m) => m.action === "NLM_ABORT" && m.requestId === "s-abort"), true);
+  assert.equal(disconnected, true);
 });
 
 test("resolveEffectiveNotebookId prefers a manual choice and can ignore the free-chat one", () => {

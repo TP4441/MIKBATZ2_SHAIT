@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const EXT_VERSION = "1.0.1";
+  const EXT_VERSION = "1.1.0";
   const NLM_BASE_URL = "https://notebook.google.com";
   const NLM_BATCH_URL = `${NLM_BASE_URL}/_/LabsTailwindUi/data/batchexecute`;
   const NLM_QUERY_URL = `${NLM_BASE_URL}/_/LabsTailwindUi/data/google.internal.labs.tailwind.orchestration.v1.LabsTailwindOrchestrationService/GenerateFreeFormStreamed`;
@@ -18,10 +18,99 @@
   const TEMPLATE_BLOCK = [2, null, null, [1, null, null, null, null, null, null, null, null, null, [1]]];
   const TOKEN_TTL_MS = 10 * 60 * 1000;
   const SOURCE_CACHE_TTL_MS = 10 * 60 * 1000;
+  const MAX_SOURCE_CACHE_ENTRIES = 30;
+  const DRAIN_TIMEOUT_MS = 12 * 1000;
+  const SESSION_TOKENS_KEY = "nlm_tokens_v1";
+  const SESSION_SOURCES_KEY = "nlm_sources_v1";
 
   let reqIdCounter = 100000;
   let cachedTokens = null; // { csrf, sessionId, bl, fetchedAt }
   const sourceCache = new Map(); // notebookId -> { ids, expiresAt }
+  let sourceCacheLoaded = false;
+
+  function getSessionStorage() {
+    if (typeof chrome !== "undefined" && chrome?.storage?.session) {
+      return chrome.storage.session;
+    }
+    return null;
+  }
+
+  async function sessionGet(key) {
+    const store = getSessionStorage();
+    if (!store) return undefined;
+    try {
+      const res = await store.get(key);
+      return res ? res[key] : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function sessionSet(key, value) {
+    const store = getSessionStorage();
+    if (!store) return;
+    try {
+      await store.set({ [key]: value });
+    } catch {}
+  }
+
+  async function sessionRemove(key) {
+    const store = getSessionStorage();
+    if (!store) return;
+    try {
+      await store.remove(key);
+    } catch {}
+  }
+
+  async function clearTokensCache() {
+    cachedTokens = null;
+    await sessionRemove(SESSION_TOKENS_KEY);
+  }
+
+  async function ensureSourceCacheLoaded() {
+    if (sourceCacheLoaded) return;
+    sourceCacheLoaded = true;
+    const raw = await sessionGet(SESSION_SOURCES_KEY);
+    if (!raw || typeof raw !== "object") return;
+    const now = Date.now();
+    const entries = Object.entries(raw)
+      .filter(([, val]) => val && Array.isArray(val.ids) && Number(val.expiresAt) > now)
+      .sort((a, b) => Number(b[1].expiresAt) - Number(a[1].expiresAt))
+      .slice(0, MAX_SOURCE_CACHE_ENTRIES);
+    for (const [nbId, val] of entries) {
+      sourceCache.set(nbId, { ids: val.ids.map(String), expiresAt: Number(val.expiresAt) });
+    }
+  }
+
+  async function persistSourceCache() {
+    const now = Date.now();
+    for (const [nbId, entry] of sourceCache.entries()) {
+      if (!entry || entry.expiresAt <= now) sourceCache.delete(nbId);
+    }
+    while (sourceCache.size > MAX_SOURCE_CACHE_ENTRIES) {
+      let oldestKey = "";
+      let oldestExp = Infinity;
+      for (const [nbId, entry] of sourceCache.entries()) {
+        if (entry.expiresAt < oldestExp) {
+          oldestExp = entry.expiresAt;
+          oldestKey = nbId;
+        }
+      }
+      if (!oldestKey) break;
+      sourceCache.delete(oldestKey);
+    }
+    const serialized = {};
+    for (const [nbId, entry] of sourceCache.entries()) {
+      serialized[nbId] = { ids: entry.ids, expiresAt: entry.expiresAt };
+    }
+    await sessionSet(SESSION_SOURCES_KEY, serialized);
+  }
+
+  function resetMemoryCachesForTest() {
+    cachedTokens = null;
+    sourceCache.clear();
+    sourceCacheLoaded = false;
+  }
 
   function nextReqId() {
     reqIdCounter += 100000;
@@ -64,8 +153,21 @@
   }
 
   async function fetchNlmTokens(forceRefresh = false) {
-    if (!forceRefresh && cachedTokens && Date.now() - cachedTokens.fetchedAt < TOKEN_TTL_MS) {
-      return cachedTokens;
+    const now = Date.now();
+    if (!forceRefresh) {
+      if (cachedTokens && now - cachedTokens.fetchedAt < TOKEN_TTL_MS) {
+        return cachedTokens;
+      }
+      const stored = await sessionGet(SESSION_TOKENS_KEY);
+      if (stored && stored.csrf && now - Number(stored.fetchedAt || 0) < TOKEN_TTL_MS) {
+        cachedTokens = {
+          csrf: String(stored.csrf),
+          sessionId: String(stored.sessionId || ""),
+          bl: String(stored.bl || DEFAULT_BL),
+          fetchedAt: Number(stored.fetchedAt),
+        };
+        return cachedTokens;
+      }
     }
 
     const res = await fetch(`${NLM_BASE_URL}/`, {
@@ -73,8 +175,8 @@
       credentials: "include",
       redirect: "follow",
       cache: "no-store",
-    }).catch((err) => {
-      cachedTokens = null;
+    }).catch(async (err) => {
+      await clearTokensCache();
       const wrapped = new Error(
         "נכשל החיבור ל-notebook.google.com (חסימת CORS/הפניה או הרשאת אתר בתוסף). ודא שהתוסף מעודכן, ש-Site access מאופשר ל-notebook.google.com ושאתה מחובר באותו פרופיל דפדפן."
       );
@@ -84,7 +186,7 @@
     });
 
     if (res.url && res.url.includes("accounts.google.com")) {
-      cachedTokens = null;
+      await clearTokensCache();
       throw makeAuthError();
     }
 
@@ -98,11 +200,12 @@
     const bl = extractBlFromHtml(html) || cachedTokens?.bl || DEFAULT_BL;
 
     if (!csrf) {
-      cachedTokens = null;
+      await clearTokensCache();
       throw makeAuthError();
     }
 
     cachedTokens = { csrf, sessionId, bl, fetchedAt: Date.now() };
+    await sessionSet(SESSION_TOKENS_KEY, cachedTokens);
     return cachedTokens;
   }
 
@@ -164,10 +267,11 @@
     });
 
     if (res.url && res.url.includes("accounts.google.com")) {
-      cachedTokens = null;
+      await clearTokensCache();
       throw makeAuthError();
     }
     if (res.status === 401 || res.status === 403) {
+      await clearTokensCache();
       if (retryAuth) {
         await fetchNlmTokens(true);
         return callBatchRpc(rpcId, params, sourcePath, false);
@@ -182,9 +286,12 @@
     try {
       return parseBatchExecutePayload(text, rpcId);
     } catch (err) {
-      if (err?.errorCode === "NLM_AUTH" && retryAuth) {
-        await fetchNlmTokens(true);
-        return callBatchRpc(rpcId, params, sourcePath, false);
+      if (err?.errorCode === "NLM_AUTH") {
+        await clearTokensCache();
+        if (retryAuth) {
+          await fetchNlmTokens(true);
+          return callBatchRpc(rpcId, params, sourcePath, false);
+        }
       }
       throw err;
     }
@@ -212,6 +319,7 @@
   }
 
   async function nlmGetSourceIds(notebookId, forceRefresh = false) {
+    await ensureSourceCacheLoaded();
     const now = Date.now();
     const cached = sourceCache.get(notebookId);
     if (!forceRefresh && cached && cached.expiresAt > now) {
@@ -232,6 +340,7 @@
       if (sid) ids.push(sid);
     }
     sourceCache.set(notebookId, { ids, expiresAt: now + SOURCE_CACHE_TTL_MS });
+    await persistSourceCache();
     return ids;
   }
 
@@ -307,29 +416,35 @@
     return parts.join(" ").trim().slice(0, 260);
   }
 
-  function parseStreamingChatResponse(responseText) {
-    const cleaned = stripAntiXssi(responseText);
-    const lines = cleaned.trim().split("\n");
-
+  function createStreamingChatParser() {
+    let strippedPrefix = false;
+    let prefixBuffer = "";
+    let lineBuffer = "";
     let parseableCount = 0;
     let sawTerminalFrame = false;
     let finalMarkedAnswer = "";
     let finalMarkedRefs = [];
+    let completeMarkedAnswer = "";
+    let completeMarkedRefs = [];
     let bestMarkedAnswer = "";
     let bestMarkedRefs = [];
     let bestUnmarkedAnswer = "";
     let bestUnmarkedRefs = [];
+    let lastEmittedAnswer = "";
+    let lastEmittedRefsCount = -1;
+    let emittedCompleteForSix = false;
+    let emittedCompleteForFinal = false;
 
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line.startsWith("[")) continue;
+    const processLine = (rawLine, events) => {
+      const line = String(rawLine || "").trim();
+      if (!line.startsWith("[")) return;
       let outer;
       try {
         outer = JSON.parse(line);
       } catch {
-        continue;
+        return;
       }
-      if (!Array.isArray(outer)) continue;
+      if (!Array.isArray(outer)) return;
 
       for (const item of outer) {
         if (!Array.isArray(item) || item.length < 2) continue;
@@ -355,7 +470,8 @@
         if (!Array.isArray(inner)) continue;
         parseableCount += 1;
 
-        const isFinal = inner[4] === true;
+        const isFinalFlag = inner[4] === true;
+        const isCompleteFlag = inner[6] === true;
         const answerRec = inner[0];
         if (!Array.isArray(answerRec)) continue;
         const text = typeof answerRec[0] === "string" ? answerRec[0] : "";
@@ -366,54 +482,165 @@
         const refs = extractCitationsFromTypeInfo(typeInfo);
 
         if (isAnswer) {
-          if (isFinal) {
+          if (isFinalFlag) {
             finalMarkedAnswer = text;
             finalMarkedRefs = refs;
+          }
+          if (isCompleteFlag) {
+            completeMarkedAnswer = text;
+            completeMarkedRefs = refs;
           }
           if (text.length >= bestMarkedAnswer.length) {
             bestMarkedAnswer = text;
             bestMarkedRefs = refs;
           }
-        } else if (text.length >= bestUnmarkedAnswer.length) {
-          bestUnmarkedAnswer = text;
-          bestUnmarkedRefs = refs;
+          if (text !== lastEmittedAnswer || refs.length !== lastEmittedRefsCount) {
+            lastEmittedAnswer = text;
+            lastEmittedRefsCount = refs.length;
+            events.push({ type: "answer", text, citations: refs });
+          }
+          if (isFinalFlag && text.trim() && !emittedCompleteForFinal) {
+            emittedCompleteForFinal = true;
+            events.push({
+              type: "answer_complete",
+              answer: text,
+              citations: refs,
+              isFinalFlag: true,
+            });
+          } else if (isCompleteFlag && text.trim() && !emittedCompleteForSix) {
+            emittedCompleteForSix = true;
+            events.push({
+              type: "answer_complete",
+              answer: text,
+              citations: refs,
+              isFinalFlag: false,
+            });
+          }
+        } else {
+          if (text.length >= bestUnmarkedAnswer.length) {
+            bestUnmarkedAnswer = text;
+            bestUnmarkedRefs = refs;
+          }
+          events.push({ type: "thinking" });
         }
       }
-    }
+    };
 
-    if (parseableCount === 0 && sawTerminalFrame) {
-      const err = new Error("NotebookLM לא החזיר תשובה כרגע (עומס רגעי או מגבלת קצב).");
-      err.errorCode = "NLM_RATE_LIMIT";
-      throw err;
-    }
-    if (parseableCount === 0) {
-      const err = new Error("לא ניתן לפענח את תגובת NotebookLM — ייתכן שנדרש עדכון לתוסף.");
-      err.errorCode = "NLM_PARSE_ERROR";
-      throw err;
-    }
+    const pushLine = (rawLine) => {
+      const events = [];
+      let line = String(rawLine || "");
+      if (!strippedPrefix) {
+        strippedPrefix = true;
+        line = stripAntiXssi(line);
+      }
+      processLine(line, events);
+      return events;
+    };
 
-    if (finalMarkedAnswer) return { answer: finalMarkedAnswer, citations: finalMarkedRefs };
-    if (bestMarkedAnswer) return { answer: bestMarkedAnswer, citations: bestMarkedRefs };
-    return { answer: bestUnmarkedAnswer, citations: bestUnmarkedRefs };
+    const pushChunk = (chunk, isFinalChunk = false) => {
+      const events = [];
+      let data = String(chunk || "");
+      if (!strippedPrefix) {
+        prefixBuffer += data;
+        if (prefixBuffer.length < 6 && !isFinalChunk && !prefixBuffer.includes("\n")) {
+          return events;
+        }
+        strippedPrefix = true;
+        data = stripAntiXssi(prefixBuffer);
+        prefixBuffer = "";
+      }
+      lineBuffer += data;
+      const lines = lineBuffer.split("\n");
+      lineBuffer = lines.pop() || "";
+      for (const line of lines) processLine(line, events);
+      if (isFinalChunk && lineBuffer.trim()) {
+        processLine(lineBuffer, events);
+        lineBuffer = "";
+      }
+      return events;
+    };
+
+    const finish = () => {
+      if (!strippedPrefix && prefixBuffer) {
+        strippedPrefix = true;
+        lineBuffer += stripAntiXssi(prefixBuffer);
+        prefixBuffer = "";
+      }
+      if (lineBuffer.trim()) {
+        processLine(lineBuffer, []);
+        lineBuffer = "";
+      }
+
+      if (parseableCount === 0 && sawTerminalFrame) {
+        const err = new Error("NotebookLM לא החזיר תשובה כרגע (עומס רגעי או מגבלת קצב).");
+        err.errorCode = "NLM_RATE_LIMIT";
+        throw err;
+      }
+      if (parseableCount === 0) {
+        const err = new Error("לא ניתן לפענח את תגובת NotebookLM — ייתכן שנדרש עדכון לתוסף.");
+        err.errorCode = "NLM_PARSE_ERROR";
+        throw err;
+      }
+
+      if (finalMarkedAnswer) return { answer: finalMarkedAnswer, citations: finalMarkedRefs };
+      if (completeMarkedAnswer) return { answer: completeMarkedAnswer, citations: completeMarkedRefs };
+      if (bestMarkedAnswer) return { answer: bestMarkedAnswer, citations: bestMarkedRefs };
+      return { answer: bestUnmarkedAnswer, citations: bestUnmarkedRefs };
+    };
+
+    return { pushLine, pushChunk, finish };
   }
 
-  function sleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+  function parseStreamingChatResponse(responseText) {
+    const parser = createStreamingChatParser();
+    parser.pushChunk(responseText, true);
+    return parser.finish();
   }
 
-  async function nlmAsk({ notebookId, prompt, conversationId = "" }) {
+  function sleep(ms, signal = null) {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        const err = new Error("Aborted");
+        err.name = "AbortError";
+        reject(err);
+        return;
+      }
+      const timer = setTimeout(() => {
+        if (signal) signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        const err = new Error("Aborted");
+        err.name = "AbortError";
+        reject(err);
+      };
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
+  async function nlmAskStream(
+    { notebookId, prompt, conversationId = "" },
+    { onEvent = () => {}, signal = null, markDone = () => {} } = {}
+  ) {
     if (!notebookId) {
       const err = new Error("לא נבחרה מחברת NotebookLM.");
       err.errorCode = "NLM_NO_NOTEBOOK";
       throw err;
     }
 
-    const tokens = await fetchNlmTokens(false);
+    const tokens = { ...(await fetchNlmTokens(false)) };
     let sourceIds = await nlmGetSourceIds(notebookId, false);
     const retryDelays = [1500, 2500];
     let lastErr = null;
 
     for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+      let hasEmittedAnswer = false;
+      let emittedThinking = false;
+      let didSendDone = false;
+      let completedResult = null;
+      let drainTimer = null;
+
       try {
         const nestedSources = sourceIds.map((id) => [[id]]);
         const params = [
@@ -445,14 +672,15 @@
           credentials: "include",
           headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
           body,
+          signal: signal || undefined,
         });
 
         if (res.url && res.url.includes("accounts.google.com")) {
-          cachedTokens = null;
+          await clearTokensCache();
           throw makeAuthError();
         }
         if (res.status === 401 || res.status === 403) {
-          cachedTokens = null;
+          await clearTokensCache();
           if (attempt === 0) {
             const refreshed = await fetchNlmTokens(true);
             tokens.csrf = refreshed.csrf;
@@ -468,15 +696,106 @@
           throw err;
         }
 
-        const rawText = await res.text();
-        const parsed = parseStreamingChatResponse(rawText);
+        const parser = createStreamingChatParser();
+        const handleEvents = (events, reader = null) => {
+          for (const ev of events) {
+            if (ev.type === "thinking") {
+              if (!hasEmittedAnswer && !didSendDone && !emittedThinking) {
+                emittedThinking = true;
+                onEvent({ type: "thinking" });
+              }
+            } else if (ev.type === "answer") {
+              if (!didSendDone) {
+                hasEmittedAnswer = true;
+                onEvent({ type: "chunk", text: ev.text, citations: ev.citations || [] });
+              }
+            } else if (ev.type === "answer_complete") {
+              if (!didSendDone && ev.answer && ev.answer.trim()) {
+                didSendDone = true;
+                hasEmittedAnswer = true;
+                completedResult = {
+                  answer: ev.answer,
+                  citations: ev.citations || [],
+                };
+                markDone();
+                onEvent({
+                  type: "done",
+                  answer: completedResult.answer,
+                  citations: completedResult.citations,
+                  conversationId: conversationId || "",
+                  notebookId,
+                });
+                if (reader && !ev.isFinalFlag && !drainTimer) {
+                  drainTimer = setTimeout(() => {
+                    reader.cancel().catch(() => {});
+                  }, DRAIN_TIMEOUT_MS);
+                }
+              }
+            }
+          }
+        };
 
-        if (parsed.answer && parsed.answer.trim()) {
+        if (res.body && typeof res.body.getReader === "function") {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder("utf-8");
+          try {
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              const chunkText = decoder.decode(value, { stream: true });
+              handleEvents(parser.pushChunk(chunkText, false), reader);
+            }
+            const tailText = decoder.decode();
+            handleEvents(parser.pushChunk(tailText, true), reader);
+          } catch (readErr) {
+            if (!didSendDone) throw readErr;
+          }
+        } else {
+          const rawText = await res.text();
+          handleEvents(parser.pushChunk(rawText, true), null);
+        }
+
+        if (drainTimer) {
+          clearTimeout(drainTimer);
+          drainTimer = null;
+        }
+
+        if (didSendDone && completedResult) {
           const realConvId = conversationId || (await nlmGetLastConversationId(notebookId));
+          if (!conversationId && realConvId) {
+            onEvent({ type: "conv", conversationId: realConvId, notebookId });
+          }
+          onEvent({ type: "stream_end" });
           return {
             ok: true,
-            answer: parsed.answer,
-            citations: parsed.citations || [],
+            answer: completedResult.answer,
+            citations: completedResult.citations,
+            conversationId: realConvId || "",
+            notebookId,
+          };
+        }
+
+        const parsed = parser.finish();
+        if (parsed.answer && parsed.answer.trim()) {
+          didSendDone = true;
+          completedResult = { answer: parsed.answer, citations: parsed.citations || [] };
+          markDone();
+          onEvent({
+            type: "done",
+            answer: completedResult.answer,
+            citations: completedResult.citations,
+            conversationId: conversationId || "",
+            notebookId,
+          });
+          const realConvId = conversationId || (await nlmGetLastConversationId(notebookId));
+          if (!conversationId && realConvId) {
+            onEvent({ type: "conv", conversationId: realConvId, notebookId });
+          }
+          onEvent({ type: "stream_end" });
+          return {
+            ok: true,
+            answer: completedResult.answer,
+            citations: completedResult.citations,
             conversationId: realConvId || "",
             notebookId,
           };
@@ -486,18 +805,45 @@
         emptyErr.errorCode = "NLM_EMPTY_RESPONSE";
         throw emptyErr;
       } catch (err) {
+        if (drainTimer) {
+          clearTimeout(drainTimer);
+          drainTimer = null;
+        }
+        if (didSendDone && completedResult) {
+          const realConvId = conversationId || (await nlmGetLastConversationId(notebookId));
+          if (!conversationId && realConvId) {
+            onEvent({ type: "conv", conversationId: realConvId, notebookId });
+          }
+          onEvent({ type: "stream_end" });
+          return {
+            ok: true,
+            answer: completedResult.answer,
+            citations: completedResult.citations,
+            conversationId: realConvId || "",
+            notebookId,
+          };
+        }
+        if (err?.name === "AbortError" || signal?.aborted) {
+          throw err;
+        }
         lastErr = err;
         const code = err?.errorCode || "";
-        if (code === "NLM_AUTH") throw err;
+        if (code === "NLM_AUTH") {
+          await clearTokensCache();
+          throw err;
+        }
         const retryable = code === "NLM_RATE_LIMIT" || code === "NLM_EMPTY_RESPONSE";
         if (String(err?.message || "").toLowerCase().includes("source")) {
+          await ensureSourceCacheLoaded();
           sourceCache.delete(notebookId);
+          await persistSourceCache();
           try {
             sourceIds = await nlmGetSourceIds(notebookId, true);
           } catch {}
         }
-        if (retryable && attempt < retryDelays.length) {
-          await sleep(retryDelays[attempt]);
+        if (!hasEmittedAnswer && retryable && attempt < retryDelays.length) {
+          onEvent({ type: "status", statusText: "⏳ עומס רגעי ב-NotebookLM, מנסה שוב..." });
+          await sleep(retryDelays[attempt], signal);
           continue;
         }
         throw err;
@@ -506,13 +852,19 @@
     throw lastErr || new Error("NotebookLM failed");
   }
 
+  async function nlmAsk(payload) {
+    return nlmAskStream(payload);
+  }
+
   async function nlmReset({ notebookId, conversationId = "" }) {
     if (!notebookId) return { ok: true };
     const targetId = conversationId || (await nlmGetLastConversationId(notebookId));
     if (targetId) {
       await callBatchRpc(RPC.DELETE_CONVERSATION, [[], targetId, null, 1], `/notebook/${notebookId}`);
     }
+    await ensureSourceCacheLoaded();
     sourceCache.delete(notebookId);
+    await persistSourceCache();
     return { ok: true, deletedConversationId: targetId || "" };
   }
 
@@ -551,7 +903,7 @@
           ok: true,
           data: {
             version: EXT_VERSION,
-            capabilities: ["notebooklm", "ollama"],
+            capabilities: ["notebooklm", "notebooklm-stream", "ollama"],
           },
         };
 
@@ -659,6 +1011,59 @@
       } catch {}
       return;
     }
+    if (port.name === "dr-hatul-nlm-stream") {
+      let activeController = null;
+      let disconnected = false;
+      let sentDone = false;
+      const safePost = (msg) => {
+        if (disconnected) return;
+        try {
+          port.postMessage(msg);
+        } catch {
+          disconnected = true;
+        }
+      };
+
+      port.onDisconnect.addListener(() => {
+        disconnected = true;
+        if (activeController && !sentDone) {
+          activeController.abort();
+          activeController = null;
+        }
+      });
+
+      port.onMessage.addListener(async (msg) => {
+        if (msg?.action === "NLM_ABORT") {
+          if (activeController) activeController.abort();
+          return;
+        }
+        if (msg?.action !== "NLM_ASK_STREAM") return;
+
+        activeController = new AbortController();
+        sentDone = false;
+        try {
+          await nlmAskStream(msg.payload || {}, {
+            onEvent: safePost,
+            signal: activeController.signal,
+            markDone: () => {
+              sentDone = true;
+            },
+          });
+        } catch (err) {
+          if (!sentDone && err?.name !== "AbortError") {
+            safePost({
+              type: "error",
+              error: err?.message || "שגיאה בתקשורת עם NotebookLM",
+              errorCode: err?.errorCode || "",
+            });
+          }
+        } finally {
+          activeController = null;
+        }
+      });
+      return;
+    }
+
     if (port.name !== "dr-hatul-ollama-stream") return;
     let activeController = null;
 
@@ -733,8 +1138,11 @@
       parseBatchExecutePayload,
       unwrapLastConversationId,
       extractCitationsFromTypeInfo,
+      createStreamingChatParser,
       parseStreamingChatResponse,
+      nlmAskStream,
       handleAction,
+      resetMemoryCachesForTest,
     };
   }
 })();

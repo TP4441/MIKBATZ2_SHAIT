@@ -3,7 +3,7 @@
   "minimum_chrome_version": "110",
   "name": "ד״ר חתול — גשר ל-NotebookLM ו-Ollama",
   "short_name": "ד״ר חתול",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "מחבר את ד״ר חתול באתר התרגול (מקבץ 2) לחשבון NotebookLM האישי שלך או ל-Ollama מקומי — ללא סקריפטים וללא שרתים חיצוניים.",
   "icons": {
     "16": "icons/icon16.png",
@@ -41,5 +41,7 @@
       "run_at": "document_start"
     }
   ],
-  "permissions": []
+  "permissions": [
+    "storage"
+  ]
 }

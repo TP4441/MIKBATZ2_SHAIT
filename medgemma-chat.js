@@ -10,7 +10,7 @@
   const STORAGE_HISTORY_KEY = "mikbatz2_medgemma_history_v1";
   const STORAGE_SETTINGS_KEY = "mikbatz2_medgemma_settings_v1";
   const STORAGE_NLM_MAP_KEY = "mikbatz2_nlm_map_v1";
-  const DR_HATUL_EXPECTED_EXT_VERSION = "1.0.1";
+  const DR_HATUL_EXPECTED_EXT_VERSION = "1.1.0";
   const DR_HATUL_EXTENSION_URL = `downloads/dr-hatul-extension-v${DR_HATUL_EXPECTED_EXT_VERSION}.zip`;
   const DR_HATUL_INSTALL_GUIDE_URL = "install-extension.html";
   const NOTEBOOKLM_HOME_URL = "https://notebook.google.com/";
@@ -691,7 +691,147 @@
       });
     }
 
-    return { isFlagPresent, ping, request, streamOllama };
+    function streamNotebookLm(payload, handlers = {}, signal = null) {
+      if (!win || typeof win.postMessage !== "function" || typeof win.addEventListener !== "function") {
+        return Promise.reject(new Error("Extension bridge unavailable"));
+      }
+      if (signal?.aborted) {
+        const abortErr = new Error("Aborted");
+        abortErr.name = "AbortError";
+        return Promise.reject(abortErr);
+      }
+
+      const onStatus = typeof handlers === "object" && handlers?.onStatus ? handlers.onStatus : () => {};
+      const onThinking = typeof handlers === "object" && handlers?.onThinking ? handlers.onThinking : () => {};
+      const onAnswer = typeof handlers === "object" && handlers?.onAnswer ? handlers.onAnswer : () => {};
+      const onConversationId =
+        typeof handlers === "object" && handlers?.onConversationId ? handlers.onConversationId : () => {};
+
+      const requestId = `dh_nlm_${Date.now()}_${++reqSeq}`;
+      const targetOrigin =
+        win.location?.origin && win.location.origin !== "null" ? win.location.origin : "*";
+
+      return new Promise((resolve, reject) => {
+        let done = false;
+        let convTimer = null;
+        let idleTimer = null;
+        const resetIdleTimer = () => {
+          if (idleTimer) clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => {
+            if (done) return;
+            done = true;
+            cleanupAll();
+            win.postMessage(
+              { source: EXT_SITE_SOURCE, requestId, action: "NLM_ABORT", payload: {} },
+              targetOrigin
+            );
+            const err = new Error("NotebookLM לא הגיב בזמן");
+            err.errorCode = "EXT_TIMEOUT";
+            reject(err);
+          }, 95000);
+        };
+        const cleanupPassive = () => {
+          if (convTimer) {
+            clearTimeout(convTimer);
+            convTimer = null;
+          }
+          win.removeEventListener("message", onMessage);
+        };
+        const cleanupAll = () => {
+          if (idleTimer) {
+            clearTimeout(idleTimer);
+            idleTimer = null;
+          }
+          cleanupPassive();
+          if (signal) signal.removeEventListener("abort", onAbort);
+        };
+        const onAbort = () => {
+          if (done) return;
+          done = true;
+          cleanupAll();
+          win.postMessage(
+            { source: EXT_SITE_SOURCE, requestId, action: "NLM_ABORT", payload: {} },
+            targetOrigin
+          );
+          const abortErr = new Error("Aborted");
+          abortErr.name = "AbortError";
+          reject(abortErr);
+        };
+        const onMessage = (event) => {
+          if (event?.source !== win) return;
+          if (targetOrigin !== "*" && event?.origin && event.origin !== targetOrigin) return;
+          const msg = event?.data;
+          if (!msg || msg.source !== EXT_REPLY_SOURCE || msg.requestId !== requestId) return;
+
+          if (msg.type === "NLM_STREAM_STATUS") {
+            if (done) return;
+            resetIdleTimer();
+            onStatus(msg.statusText || "");
+            return;
+          }
+          if (msg.type === "NLM_STREAM_THINKING") {
+            if (done) return;
+            resetIdleTimer();
+            onThinking();
+            return;
+          }
+          if (msg.type === "NLM_STREAM_CHUNK") {
+            if (done) return;
+            resetIdleTimer();
+            onAnswer(msg.text || "", Array.isArray(msg.citations) ? msg.citations : []);
+            return;
+          }
+          if (msg.type === "NLM_STREAM_DONE") {
+            if (done) return;
+            done = true;
+            if (idleTimer) {
+              clearTimeout(idleTimer);
+              idleTimer = null;
+            }
+            if (signal) signal.removeEventListener("abort", onAbort);
+            const result = {
+              ok: true,
+              answer: msg.answer || "",
+              citations: Array.isArray(msg.citations) ? msg.citations : [],
+              conversationId: msg.conversationId || "",
+              notebookId: msg.notebookId || "",
+            };
+            if (!result.conversationId) {
+              convTimer = setTimeout(cleanupPassive, 20000);
+            } else {
+              cleanupPassive();
+            }
+            resolve(result);
+            return;
+          }
+          if (msg.type === "NLM_STREAM_CONV") {
+            if (msg.conversationId) {
+              onConversationId(msg.conversationId, msg.notebookId || "");
+            }
+            return;
+          }
+          if (msg.type === "NLM_STREAM_END") {
+            cleanupPassive();
+            return;
+          }
+          if (msg.type === "NLM_STREAM_ERROR") {
+            if (done) return;
+            done = true;
+            cleanupAll();
+            const err = new Error(msg.error || "שגיאת NotebookLM בתוסף");
+            err.errorCode = msg.errorCode || "";
+            reject(err);
+          }
+        };
+
+        win.addEventListener("message", onMessage);
+        if (signal) signal.addEventListener("abort", onAbort, { once: true });
+        resetIdleTimer();
+        win.postMessage({ source: EXT_SITE_SOURCE, requestId, action: "NLM_ASK_STREAM", payload }, targetOrigin);
+      });
+    }
+
+    return { isFlagPresent, ping, request, streamOllama, streamNotebookLm };
   }
 
   // ---------------- Runtime State (Browser Only) ----------------
@@ -709,6 +849,7 @@
     checked: false,
     installed: false,
     version: "",
+    capabilities: [],
   };
   let drawerOpen = false;
   let activeTab = "question"; // "question" | "general"
@@ -1157,6 +1298,7 @@
     extensionState.checked = true;
     extensionState.installed = Boolean(pingRes?.ok);
     extensionState.version = pingRes?.version || "";
+    extensionState.capabilities = Array.isArray(pingRes?.capabilities) ? pingRes.capabilities : [];
     return extensionState.installed;
   }
 
@@ -2438,13 +2580,25 @@
     });
   }
 
-  async function askNotebookLm({ notebookId, subjectId, prompt, conversationId }, signal) {
+  async function askNotebookLm({ notebookId, subjectId, prompt, conversationId }, signal, handlers = null) {
     if (!notebookId) {
       const err = new Error("לא נבחרה מחברת לנושא זה — פתח מיפוי מחברות בהגדרות.");
       err.errorCode = "NLM_NO_NOTEBOOK";
       throw err;
     }
     if (nlmState.transport === "extension" || extensionState.installed) {
+      const canStream =
+        Array.isArray(extensionState.capabilities) &&
+        extensionState.capabilities.includes("notebooklm-stream") &&
+        handlers &&
+        typeof handlers === "object";
+      if (canStream && typeof extTransport.streamNotebookLm === "function") {
+        return extTransport.streamNotebookLm(
+          { notebookId, subjectId, prompt, conversationId },
+          handlers,
+          signal
+        );
+      }
       const data = await extTransport.request(
         "NLM_ASK",
         { notebookId, subjectId, prompt, conversationId },
@@ -3754,6 +3908,19 @@
       list.scrollTop = list.scrollHeight;
     };
 
+    let liveRafId = 0;
+    const scheduleLiveBubbleUpdate = () => {
+      if (typeof requestAnimationFrame !== "function") {
+        updateLiveBubble();
+        return;
+      }
+      if (liveRafId) return;
+      liveRafId = requestAnimationFrame(() => {
+        liveRafId = 0;
+        updateLiveBubble();
+      });
+    };
+
     const runOllamaPipeline = async () => {
       if (modeCfg.twoStage && skills) {
         // Stage 1: Highest-accuracy English clinical solution
@@ -3912,7 +4079,43 @@
             prompt: nlmPrompt,
             conversationId: existingConvId,
           },
-          activeAbortController.signal
+          activeAbortController.signal,
+          {
+            onStatus: (statusText) => {
+              if (!statusText || firstVisibleAt) return;
+              assistantMsg.statusText = statusText;
+              scheduleLiveBubbleUpdate();
+            },
+            onThinking: () => {
+              if (firstVisibleAt) return;
+              assistantMsg.statusText = `🧠 NotebookLM מאתר מקורות ומנסח (${subjectSkill.label})...`;
+              if (!streamIsThinking) {
+                streamIsThinking = true;
+                renderMascotUI();
+              }
+              scheduleLiveBubbleUpdate();
+            },
+            onAnswer: (fullText, citations) => {
+              if (!fullText) return;
+              if (!firstVisibleAt) {
+                firstVisibleAt = Date.now();
+                streamIsThinking = false;
+                renderMascotUI();
+              }
+              assistantMsg.content = fullText;
+              if (Array.isArray(citations)) {
+                assistantMsg.citations = citations;
+              }
+              scheduleLiveBubbleUpdate();
+            },
+            onConversationId: (convId) => {
+              if (!convId) return;
+              if (existingConvId || nlmState.conversationIdsByThread[threadKey]) return;
+              if (!historyMap[threadKey]?.messages?.includes(assistantMsg)) return;
+              nlmState.conversationIdsByThread[threadKey] = convId;
+              nlmState.conversationNotebookByThread[threadKey] = selectedNbId;
+            },
+          }
         );
         if (!String(nlmRes.answer || "").trim()) {
           const emptyErr = new Error("NotebookLM החזיר תשובה ריקה גם לאחר ניסיונות חוזרים.");
@@ -3923,7 +4126,7 @@
           nlmState.conversationIdsByThread[threadKey] = nlmRes.conversationId;
           nlmState.conversationNotebookByThread[threadKey] = selectedNbId;
         }
-        firstVisibleAt = Date.now();
+        if (!firstVisibleAt) firstVisibleAt = Date.now();
         assistantMsg.content = nlmRes.answer || "";
         assistantMsg.citations = Array.isArray(nlmRes.citations) ? nlmRes.citations : [];
         providerLabel = "📓 NotebookLM";
@@ -4079,6 +4282,10 @@
         }
       }
     } finally {
+      if (liveRafId && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(liveRafId);
+        liveRafId = 0;
+      }
       if (assistantMsg.content) {
         assistantMsg.content = stripAssistantPreamble(assistantMsg.content) || assistantMsg.content;
       }
