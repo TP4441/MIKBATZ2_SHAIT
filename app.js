@@ -13,6 +13,7 @@
   const SIM_HIDE_TIMER_KEY = "med_exam_sim_hide_timer_v1";
   const SIM_CONTINUOUS_VIEW_KEY = "med_exam_sim_continuous_v1";
   const SIM_PRACTICE_MODE_KEY = "med_exam_sim_practice_mode_v1";
+  const FILTER_FOLDS_KEY = "med_exam_filter_folds_v1";
   const PRACTICE_CONTINUOUS_VIEW_KEY = "med_exam_practice_continuous_v1";
   const PRACTICE_CONTINUOUS_PAGE_SIZE = 20;
   const IDENTITY_KEY = "med_exam_cluster2_identity_v1";
@@ -370,6 +371,195 @@
     : { topicById: new Map(), subjectByTopic: new Map(), topicsBySubject: new Map(), allTopics: [], questionIdsByTopic: new Map(), coverage: { classifiedCount: 0, totalCount: QUESTIONS.length, ratio: 0, exams: [] } };
   let topicsFoldPreference = null; // null = auto (expanded when subject selected), true = folded, false = expanded
   let topicSearchTerm = "";
+  const FILTER_FOLD_KEYS = ["exams", "subjects", "statuses", "wisdomExams", "wisdomSubjects", "simSource", "simExams", "simSubjects"];
+  function loadFilterFolds() {
+    const out = {};
+    FILTER_FOLD_KEYS.forEach((k) => { out[k] = false; });
+    try {
+      const raw = JSON.parse(localStorage.getItem(FILTER_FOLDS_KEY) || "{}");
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        FILTER_FOLD_KEYS.forEach((k) => { out[k] = raw[k] === true; });
+      }
+    } catch { /* ignore */ }
+    return out;
+  }
+  function saveFilterFolds() {
+    try {
+      localStorage.setItem(FILTER_FOLDS_KEY, JSON.stringify(filterFolds));
+    } catch { /* ignore */ }
+  }
+  const filterFolds = loadFilterFolds();
+  function formatFoldCountText(selectedCount, totalCount) {
+    if (selectedCount > 0) {
+      return `${selectedCount === 1 ? "1 נבחר" : `${selectedCount} נבחרו`} · ${totalCount}`;
+    }
+    return `${totalCount}`;
+  }
+  function applyCollapsibleFilterRowUI({
+    key,
+    rowId,
+    bodyId,
+    btnId,
+    countId,
+    label,
+    selectedCount = 0,
+    totalCount = 0,
+    customCountText = null,
+    hasSelection = null,
+    expandOnlyLinkIds = [],
+    clearLinkId = null,
+  }) {
+    const isExpanded = !filterFolds[key];
+    const row = el(rowId);
+    const bodyEl = el(bodyId);
+    const btn = el(btnId);
+    const countBadge = el(countId);
+    if (row) row.classList.toggle("is-collapsed", !isExpanded);
+    if (btn) {
+      btn.setAttribute("aria-expanded", String(isExpanded));
+      btn.title = `${isExpanded ? "צמצם" : "הרחב"} ${label}`;
+    }
+    if (bodyEl) bodyEl.classList.toggle("hidden", !isExpanded);
+    if (countBadge) {
+      countBadge.textContent = customCountText !== null ? customCountText : formatFoldCountText(selectedCount, totalCount);
+      countBadge.classList.toggle("has-selection", hasSelection !== null ? Boolean(hasSelection) : selectedCount > 0);
+      countBadge.classList.toggle("hidden", isExpanded);
+    }
+    expandOnlyLinkIds.forEach((id) => {
+      el(id)?.classList.toggle("hidden", !isExpanded);
+    });
+    if (clearLinkId) {
+      el(clearLinkId)?.classList.toggle("hidden", selectedCount === 0 && !isExpanded);
+    }
+    const linksWrap = row?.querySelector(".filter-mini-links");
+    if (linksWrap) {
+      const hasVisibleLink = Array.from(linksWrap.querySelectorAll(".link-btn")).some((b) => !b.classList.contains("hidden"));
+      linksWrap.classList.toggle("hidden", !hasVisibleLink);
+    }
+  }
+  function countChipSelection(wrapId, selector = ".chip") {
+    const wrap = el(wrapId);
+    if (!wrap) return { selected: 0, total: 0 };
+    const chips = wrap.querySelectorAll(selector);
+    let selected = 0;
+    chips.forEach((c) => { if (c.classList.contains("active")) selected++; });
+    return { selected, total: chips.length };
+  }
+  function updatePracticeFilterFoldsUI() {
+    const examStats = countChipSelection("examChips");
+    const subjStats = countChipSelection("subjectChips");
+    const statusStats = countChipSelection("statusChips", ".chip[data-status]");
+    applyCollapsibleFilterRowUI({
+      key: "exams",
+      rowId: "examFilterRow",
+      bodyId: "examFilterBody",
+      btnId: "btnToggleExamsFold",
+      countId: "examFoldCount",
+      label: "שנה / מועד",
+      selectedCount: examStats.selected,
+      totalCount: examStats.total,
+      expandOnlyLinkIds: ["btnRecentYears", "btnAllYears"],
+      clearLinkId: "btnClearYears",
+    });
+    applyCollapsibleFilterRowUI({
+      key: "subjects",
+      rowId: "subjectFilterRow",
+      bodyId: "subjectFilterBody",
+      btnId: "btnToggleSubjectsFold",
+      countId: "subjectFoldCount",
+      label: "מקצוע",
+      selectedCount: subjStats.selected,
+      totalCount: subjStats.total,
+      expandOnlyLinkIds: ["btnAllSubjects"],
+      clearLinkId: "btnClearSubjects",
+    });
+    applyCollapsibleFilterRowUI({
+      key: "statuses",
+      rowId: "statusFilterRow",
+      bodyId: "statusFilterBody",
+      btnId: "btnToggleStatusesFold",
+      countId: "statusFoldCount",
+      label: "סטטוס",
+      selectedCount: statusStats.selected,
+      totalCount: statusStats.total,
+      expandOnlyLinkIds: ["btnAllStatuses"],
+      clearLinkId: "btnClearStatuses",
+    });
+  }
+  function updateWisdomFilterFoldsUI() {
+    const examStats = countChipSelection("wisdomExamChips");
+    const subjStats = countChipSelection("wisdomSubjectChips");
+    applyCollapsibleFilterRowUI({
+      key: "wisdomExams",
+      rowId: "wisdomExamFilterRow",
+      bodyId: "wisdomExamFilterBody",
+      btnId: "btnToggleWisdomExamsFold",
+      countId: "wisdomExamFoldCount",
+      label: "שנה / מועד",
+      selectedCount: examStats.selected,
+      totalCount: examStats.total,
+      expandOnlyLinkIds: ["btnWisdomAllYears"],
+      clearLinkId: "btnWisdomClearYears",
+    });
+    applyCollapsibleFilterRowUI({
+      key: "wisdomSubjects",
+      rowId: "wisdomSubjectFilterRow",
+      bodyId: "wisdomSubjectFilterBody",
+      btnId: "btnToggleWisdomSubjectsFold",
+      countId: "wisdomSubjectFoldCount",
+      label: "מקצוע",
+      selectedCount: subjStats.selected,
+      totalCount: subjStats.total,
+      expandOnlyLinkIds: ["btnWisdomAllSubjects"],
+      clearLinkId: "btnWisdomClearSubjects",
+    });
+  }
+  function updateSimFilterFoldsUI() {
+    const sourceLabel = simSourceFilter === "practice" ? "תרגוליישן" : simSourceFilter === "exams" ? "מבחני עבר" : "הכל";
+    applyCollapsibleFilterRowUI({
+      key: "simSource",
+      rowId: "simSourceFilterField",
+      bodyId: "simSourceFilterBody",
+      btnId: "btnToggleSimSourceFold",
+      countId: "simSourceFoldCount",
+      label: "מקור שאלות",
+      customCountText: sourceLabel,
+      hasSelection: simSourceFilter !== "all",
+    });
+    const examStats = countChipSelection("simExamChips", ".chip[data-exam]");
+    applyCollapsibleFilterRowUI({
+      key: "simExams",
+      rowId: "simExamFilterField",
+      bodyId: "simExamFilterBody",
+      btnId: "btnToggleSimExamsFold",
+      countId: "simExamFoldCount",
+      label: "שנים / מועדים",
+      selectedCount: examStats.selected,
+      totalCount: examStats.total,
+      expandOnlyLinkIds: ["btnSimRecentYears", "btnSimAllYears"],
+      clearLinkId: "btnSimClearYears",
+    });
+    const subjStats = countChipSelection("simSubjectChips", ".chip[data-subj]");
+    applyCollapsibleFilterRowUI({
+      key: "simSubjects",
+      rowId: "simSubjectFilterField",
+      bodyId: "simSubjectFilterBody",
+      btnId: "btnToggleSimSubjectsFold",
+      countId: "simSubjectFoldCount",
+      label: "מקצועות",
+      selectedCount: subjStats.selected,
+      totalCount: subjStats.total,
+      expandOnlyLinkIds: ["btnSimAllSubjects"],
+      clearLinkId: "btnSimClearSubjects",
+    });
+  }
+  function bindFilterFoldToggle(btnId, key, updater) {
+    el(btnId)?.addEventListener("click", () => {
+      filterFolds[key] = !filterFolds[key];
+      saveFilterFolds();
+      updater();
+    });
+  }
   let recallView = null;
 
   // State
@@ -6454,6 +6644,8 @@
       });
       el("btnClearDifficulties")?.classList.toggle("hidden", selectedDiffs.size === 0);
     }
+
+    updatePracticeFilterFoldsUI();
   }
 
   function pruneIrrelevantTopics(activeFilters) {
@@ -10148,6 +10340,7 @@
       btn.classList.toggle("active", Boolean(predicate(btn.dataset.exam)));
     });
     selectSimTypeRadio("custom");
+    updateSimFilterFoldsUI();
     updateCustomSimRatioHint();
   }
 
@@ -10158,6 +10351,7 @@
       btn.classList.toggle("active", Boolean(active));
     });
     selectSimTypeRadio("custom");
+    updateSimFilterFoldsUI();
     renderSimTopicChips();
     updateCustomSimRatioHint();
   }
@@ -10380,6 +10574,7 @@
           });
           if (simExamField) simExamField.classList.toggle("hidden", simSourceFilter === "practice");
           selectSimTypeRadio("custom");
+          updateSimFilterFoldsUI();
           updateCustomSimRatioHint();
         };
       });
@@ -10404,6 +10599,7 @@
         btn.onclick = () => {
           btn.classList.toggle("active");
           selectSimTypeRadio("custom");
+          updateSimFilterFoldsUI();
           updateCustomSimRatioHint();
         };
         simExamWrap.appendChild(btn);
@@ -10425,12 +10621,14 @@
       btn.onclick = () => {
         btn.classList.toggle("active");
         selectSimTypeRadio("custom");
+        updateSimFilterFoldsUI();
         renderSimTopicChips();
         updateCustomSimRatioHint();
       };
       simSubjWrap.appendChild(btn);
     });
     simSubjWrap.dataset.initialized = "1";
+    updateSimFilterFoldsUI();
     renderSimTopicChips();
 
     if (el("simHideTimer")) {
@@ -13806,6 +14004,7 @@
     const wisdomResetBtn = el("btnWisdomResetFilters");
     wisdomResetBtn?.classList.toggle("hidden", !hasAnyFilter);
     wisdomResetBtn?.closest(".filter-controls-strip")?.classList.toggle("hidden", !hasAnyFilter);
+    updateWisdomFilterFoldsUI();
   }
 
   function refreshWisdomNotesUI(qId = null, preserveFocus = true) {
@@ -14930,6 +15129,9 @@
       wisdomState.renderLimit = WISDOM_RENDER_CHUNK;
       renderWisdomView();
     });
+    bindFilterFoldToggle("btnToggleWisdomExamsFold", "wisdomExams", updateWisdomFilterFoldsUI);
+    bindFilterFoldToggle("btnToggleWisdomSubjectsFold", "wisdomSubjects", updateWisdomFilterFoldsUI);
+    updateWisdomFilterFoldsUI();
     el("btnWisdomResetFilters")?.addEventListener("click", () => {
       wisdomState.exams.clear();
       wisdomState.subjects.clear();
@@ -15209,6 +15411,9 @@
       applyFilters();
       persistStudySession();
     };
+    bindFilterFoldToggle("btnToggleExamsFold", "exams", updatePracticeFilterFoldsUI);
+    bindFilterFoldToggle("btnToggleSubjectsFold", "subjects", updatePracticeFilterFoldsUI);
+    bindFilterFoldToggle("btnToggleStatusesFold", "statuses", updatePracticeFilterFoldsUI);
     el("btnToggleTopicsFold")?.addEventListener("click", () => {
       const activeFilters = getActiveFilters();
       const query = topicSearchTerm.trim();
@@ -15849,6 +16054,9 @@
     el("btnSimClearYears")?.addEventListener("click", () => setSimExamChipsFilter(() => false));
     el("btnSimAllSubjects")?.addEventListener("click", () => setSimSubjectChipsActive(true));
     el("btnSimClearSubjects")?.addEventListener("click", () => setSimSubjectChipsActive(false));
+    bindFilterFoldToggle("btnToggleSimSourceFold", "simSource", updateSimFilterFoldsUI);
+    bindFilterFoldToggle("btnToggleSimExamsFold", "simExams", updateSimFilterFoldsUI);
+    bindFilterFoldToggle("btnToggleSimSubjectsFold", "simSubjects", updateSimFilterFoldsUI);
     el("btnToggleSimTopicsFold")?.addEventListener("click", () => {
       simTopicsFolded = !simTopicsFolded;
       updateSimTopicFoldUI();
