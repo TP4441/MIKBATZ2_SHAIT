@@ -24,7 +24,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
   <!-- Pixel font (with Hebrew) for the Dr. Cat RPG World UI. -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handjet:wght@500;700&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=015511878a" />
+  <link rel="stylesheet" href="styles.css?v=b69a28030b" />
 </head>
 <body>
   <header class="topbar">
@@ -528,15 +528,15 @@
             <span class="difficulty-filter-label">דרגת קושי:</span>
             <div class="difficulty-filter-chips" id="difficultyFilterChips">
               <button type="button" class="chip diff-chip diff-easy" data-difficulty="קל" aria-pressed="false">
-                <svg class="diff-bars-ico" viewBox="0 0 16 14" aria-hidden="true" focusable="false"><rect x="1" y="9" width="2.4" height="4" rx="0.9" fill="currentColor"/><rect x="5" y="6.5" width="2.4" height="6.5" rx="0.9" fill="currentColor" opacity="0.22"/><rect x="9" y="4" width="2.4" height="9" rx="0.9" fill="currentColor" opacity="0.22"/><rect x="13" y="1.5" width="2.4" height="11.5" rx="0.9" fill="currentColor" opacity="0.22"/></svg>
+                <svg class="diff-bars-ico" viewBox="0 0 16 14" aria-hidden="true" focusable="false"><rect x="1" y="9" width="2.4" height="4" rx="0.9" fill="currentColor"/><rect x="5" y="6.5" width="2.4" height="6.5" rx="0.9" fill="currentColor" opacity="0.32"/><rect x="9" y="4" width="2.4" height="9" rx="0.9" fill="currentColor" opacity="0.32"/><rect x="13" y="1.5" width="2.4" height="11.5" rx="0.9" fill="currentColor" opacity="0.32"/></svg>
                 <span>קל</span>
               </button>
               <button type="button" class="chip diff-chip diff-medium" data-difficulty="בינוני" aria-pressed="false">
-                <svg class="diff-bars-ico" viewBox="0 0 16 14" aria-hidden="true" focusable="false"><rect x="1" y="9" width="2.4" height="4" rx="0.9" fill="currentColor"/><rect x="5" y="6.5" width="2.4" height="6.5" rx="0.9" fill="currentColor"/><rect x="9" y="4" width="2.4" height="9" rx="0.9" fill="currentColor" opacity="0.22"/><rect x="13" y="1.5" width="2.4" height="11.5" rx="0.9" fill="currentColor" opacity="0.22"/></svg>
+                <svg class="diff-bars-ico" viewBox="0 0 16 14" aria-hidden="true" focusable="false"><rect x="1" y="9" width="2.4" height="4" rx="0.9" fill="currentColor"/><rect x="5" y="6.5" width="2.4" height="6.5" rx="0.9" fill="currentColor"/><rect x="9" y="4" width="2.4" height="9" rx="0.9" fill="currentColor" opacity="0.32"/><rect x="13" y="1.5" width="2.4" height="11.5" rx="0.9" fill="currentColor" opacity="0.32"/></svg>
                 <span>בינוני</span>
               </button>
               <button type="button" class="chip diff-chip diff-hard" data-difficulty="קשה" aria-pressed="false">
-                <svg class="diff-bars-ico" viewBox="0 0 16 14" aria-hidden="true" focusable="false"><rect x="1" y="9" width="2.4" height="4" rx="0.9" fill="currentColor"/><rect x="5" y="6.5" width="2.4" height="6.5" rx="0.9" fill="currentColor"/><rect x="9" y="4" width="2.4" height="9" rx="0.9" fill="currentColor"/><rect x="13" y="1.5" width="2.4" height="11.5" rx="0.9" fill="currentColor" opacity="0.22"/></svg>
+                <svg class="diff-bars-ico" viewBox="0 0 16 14" aria-hidden="true" focusable="false"><rect x="1" y="9" width="2.4" height="4" rx="0.9" fill="currentColor"/><rect x="5" y="6.5" width="2.4" height="6.5" rx="0.9" fill="currentColor"/><rect x="9" y="4" width="2.4" height="9" rx="0.9" fill="currentColor"/><rect x="13" y="1.5" width="2.4" height="11.5" rx="0.9" fill="currentColor" opacity="0.32"/></svg>
                 <span>קשה</span>
               </button>
               <button type="button" class="chip diff-chip diff-challenging" data-difficulty="מאתגר" aria-pressed="false">
@@ -586,8 +586,14 @@
           <span id="qDrillStreakText" class="drill-streak hidden"></span>
           <div class="q-flags-wrap">
             <div class="q-admin-actions hidden" id="adminQuestionActions">
-              <button type="button" class="flag-btn admin-action-btn" id="btnAdminEditQ" title="ערוך שאלה ומסיחים" aria-label="ערוך שאלה">✏️ ערוך</button>
-              <button type="button" class="flag-btn admin-action-btn danger" id="btnAdminHideQ" title="הסר שאלה מהבנק" aria-label="הסר שאלה">🗑️ הסר</button>
+              <button type="button" class="flag-btn admin-action-btn" id="btnAdminEditQ" title="ערוך שאלה ומסיחים" aria-label="ערוך שאלה">
+                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+                <span>ערוך</span>
+              </button>
+              <button type="button" class="flag-btn admin-action-btn danger" id="btnAdminHideQ" title="הסר שאלה מהבנק" aria-label="הסר שאלה">
+                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+                <span>הסר</span>
+              </button>
             </div>
             <div class="q-flags">
               <button type="button" class="flag-btn drawboard-toggle-btn" id="btnFlagDrawBoard" title="לוח ציור אישי לצד השאלה (D)" aria-label="פתח או סגור לוח ציור אישי" aria-pressed="false">
@@ -750,7 +756,7 @@
       <div class="card fc-hud" id="fcHud">
         <div class="fc-hud-top">
           <div class="fc-title-wrap">
-            <h2 class="fc-title">🃏 כרטיסיות וחזרה מרווחת</h2>
+            <h2 class="fc-title"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 6V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2"/></svg><span>כרטיסיות וחזרה מרווחת</span></h2>
             <p class="fc-sub muted">שליפה אקטיבית אמיתית (SM-2) · המסיחים מוסתרים כברירת מחדל · עובד גם עם סינון נושאים ומקצועות מעל</p>
           </div>
           <div class="fc-hud-kpis" aria-label="סטטיסטיקת כרטיסיות">
@@ -781,7 +787,10 @@
             </div>
           </div>
           <div class="fc-hud-actions">
-            <button type="button" class="btn-secondary btn-sm" id="btnFcShuffle">🔀 ערבב תור</button>
+            <button type="button" class="btn-secondary btn-sm" id="btnFcShuffle">
+              <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg>
+              <span>ערבב תור</span>
+            </button>
             <button type="button" class="btn-primary btn-sm" id="btnFcNewCustom">+ כרטיסייה חדשה</button>
           </div>
         </div>
@@ -814,8 +823,12 @@
               <button type="button" class="flag-btn" id="btnFcStar" title="מועדפים (S)" aria-label="סמן כמועדף">
                 <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2.5 15.09 8.76 22 9.77 17 14.64 18.18 21.5 12 18.26 5.82 21.5 7 14.64 2 9.77 8.91 8.76 12 2.5"/></svg>
               </button>
-              <button type="button" class="flag-btn hidden" id="btnFcEditCustom" title="ערוך כרטיסייה אישית" aria-label="ערוך כרטיסייה אישית">✏️</button>
-              <button type="button" class="flag-btn hidden" id="btnFcDeleteCustom" title="מחק כרטיסייה אישית" aria-label="מחק כרטיסייה אישית">🗑️</button>
+              <button type="button" class="flag-btn hidden" id="btnFcEditCustom" title="ערוך כרטיסייה אישית" aria-label="ערוך כרטיסייה אישית">
+                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+              </button>
+              <button type="button" class="flag-btn hidden" id="btnFcDeleteCustom" title="מחק כרטיסייה אישית" aria-label="מחק כרטיסייה אישית">
+                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+              </button>
             </div>
           </div>
 
@@ -886,9 +899,15 @@
         </article>
 
         <div class="fc-nav-row">
-          <button type="button" class="btn-secondary btn-sm" id="btnFcPrev">→ הקודמת</button>
+          <button type="button" class="btn-secondary btn-sm" id="btnFcPrev">
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            <span>הקודמת</span>
+          </button>
           <span class="fc-requeue-note muted" id="fcRequeueNote"></span>
-          <button type="button" class="btn-secondary btn-sm" id="btnFcNext">דלג לבאה ←</button>
+          <button type="button" class="btn-secondary btn-sm" id="btnFcNext">
+            <span>דלג לבאה</span>
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
         </div>
       </div>
     </section>
@@ -930,8 +949,8 @@
                 </div>
                 <div class="chips-wrap" id="simSourceFilterChips">
                   <button type="button" class="chip active" data-sim-source="all">הכל</button>
-                  <button type="button" class="chip" data-sim-source="exams">📝 מבחני עבר</button>
-                  <button type="button" class="chip chip-practice" data-sim-source="practice">🎯 תרגוליישן</button>
+                  <button type="button" class="chip" data-sim-source="exams"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/></svg><span>מבחני עבר</span></button>
+                  <button type="button" class="chip chip-practice" data-sim-source="practice"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg><span>תרגוליישן</span></button>
                 </div>
               </div>
               <div class="inline-field" id="simExamFilterField">
@@ -961,7 +980,7 @@
                     <svg class="ui-ico topic-fold-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <polyline points="6 9 12 15 18 9" />
                     </svg>
-                    <span>📌 תתי-נושא (אופציונלי)</span>
+                    <span><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/></svg>תתי-נושא (אופציונלי)</span>
                     <span class="topic-fold-count" id="simTopicFoldCount"></span>
                   </button>
                   <div class="filter-mini-links">
@@ -1095,7 +1114,7 @@
       <section class="exam-history-section" id="examHistorySection" aria-label="היסטוריית סימולציות ומעקב">
         <div class="exam-history-head">
           <div>
-            <h2>📊 מעקב מבחנים וסימולציות</h2>
+            <h2><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>מעקב מבחנים וסימולציות</h2>
             <p class="muted">היסטוריית המבחנים שעשית, פילוח הטעויות לפי מקצוע ואפשרות לעבור מחדש על כל שאלה וטעות.</p>
           </div>
           <div class="chips-wrap" id="examHistoryFilterChips">
@@ -1116,17 +1135,17 @@
 
       <div class="analytics-two-col">
         <div class="card">
-          <h2>📊 התקדמות ודיוק לפי מקצוע</h2>
+          <h2><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>התקדמות ודיוק לפי מקצוע</h2>
           <div id="subjectProgressList" class="subject-progress-list"></div>
         </div>
         <div class="card">
-          <h2>🎯 פילוח מהיר והמלצות</h2>
+          <h2><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>פילוח מהיר והמלצות</h2>
           <div id="analyticsSummaryBox"></div>
         </div>
       </div>
 
       <div class="card">
-        <h2>🗓️ מטריצת מוכנות (שנה × מקצוע)</h2>
+        <h2><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>מטריצת מוכנות (שנה × מקצוע)</h2>
         <p class="muted" style="margin-top: 4px; margin-bottom: 12px;">לחץ על כל תא במטריצה כדי לתרגל ישירות את השאלות של אותו מבחן ומקצוע.</p>
         <div class="matrix-scroll">
           <table class="readiness-matrix" id="readinessMatrix"></table>
@@ -1230,13 +1249,13 @@
       </div>
 
       <div class="card wisdom-filters-card" aria-label="סינון שאלות עם הערות">
-        <div class="filter-controls-strip">
+        <div class="filter-controls-strip hidden">
           <button type="button" class="link-btn hidden" id="btnWisdomResetFilters">אפס סינונים</button>
         </div>
 
-        <div class="filter-row" id="examFilterRow">
+        <div class="filter-row" id="wisdomExamFilterRow">
           <div class="filter-label">
-            <span>📅 שנה / מועד</span>
+            <span><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>שנה / מועד</span>
             <div class="filter-mini-links">
               <button type="button" class="link-btn" id="btnWisdomAllYears">הכל</button>
               <button type="button" class="link-btn" id="btnWisdomClearYears">נקה</button>
@@ -1247,7 +1266,7 @@
 
         <div class="filter-row">
           <div class="filter-label">
-            <span>🏥 מקצוע</span>
+            <span><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6 6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6 6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/></svg>מקצוע</span>
             <div class="filter-mini-links">
               <button type="button" class="link-btn" id="btnWisdomAllSubjects">הכל</button>
               <button type="button" class="link-btn" id="btnWisdomClearSubjects">נקה</button>
@@ -2986,7 +3005,7 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script defer src="asset-versions.js?v=88fa544d57"></script>
+  <script defer src="asset-versions.js?v=847af66adc"></script>
   <script defer src="questions_data.js?v=c90e54a05b"></script>
   <script defer src="dialog-controls.js?v=6895f3a724"></script>
   <script defer src="recall-groups.js?v=a8e1b516be"></script>
@@ -2999,7 +3018,7 @@
   <script defer src="cat-progression.js?v=0873f1f1e6"></script>
   <script defer src="celebration.js?v=2be9091ceb"></script>
   <script defer src="flashcards-engine.js?v=fec9a4f1b6"></script>
-  <script defer src="home-dashboard.js?v=e03cdfb11c"></script>
-  <script defer src="app.js?v=3ea0b1e454"></script>
+  <script defer src="home-dashboard.js?v=8f4733298f"></script>
+  <script defer src="app.js?v=dbcbc78c71"></script>
 </body>
 </html>

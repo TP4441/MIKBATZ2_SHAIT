@@ -2059,7 +2059,7 @@
       { x: 13, y: 1.5, h: 11.5 },
     ];
     const rects = bars
-      .map((b, i) => `<rect x="${b.x}" y="${b.y}" width="2.4" height="${b.h}" rx="0.9" fill="currentColor"${i < level ? "" : ' opacity="0.22"'}/>`)
+      .map((b, i) => `<rect x="${b.x}" y="${b.y}" width="2.4" height="${b.h}" rx="0.9" fill="currentColor"${i < level ? "" : ' opacity="0.32"'}/>`)
       .join("");
     return `<svg class="diff-bars-ico" viewBox="0 0 16 14" aria-hidden="true" focusable="false">${rects}</svg>`;
   }
@@ -6291,8 +6291,38 @@
     "המטולוגיה": "🩸",
     "זיהומיות": "🦠",
     "כבד": "🧪",
-    "עיכול": "🍽️",
+    "עיכול": "🍲",
   };
+
+  function uiIconSvg(inner) {
+    return `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  }
+
+  const UI_ICONS = {
+    target: uiIconSvg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>'),
+    book: uiIconSvg('<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>'),
+    scale: uiIconSvg('<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>'),
+    star: uiIconSvg('<polygon points="12 2.5 15.09 8.76 22 9.77 17 14.64 18.18 21.5 12 18.26 5.82 21.5 7 14.64 2 9.77 8.91 8.76 12 2.5"/>'),
+    unsure: uiIconSvg('<circle cx="12" cy="12" r="9"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>'),
+    problem: uiIconSvg('<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>'),
+    flag: uiIconSvg('<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>'),
+    marker: uiIconSvg('<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>'),
+    eraser: uiIconSvg('<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/>'),
+    scissors: uiIconSvg('<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/>'),
+    retry: uiIconSvg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
+    message: uiIconSvg('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
+    fileText: uiIconSvg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/>'),
+    bookmark: uiIconSvg('<path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/>'),
+    zoom: uiIconSvg('<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>'),
+    check: uiIconSvg('<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>'),
+    x: uiIconSvg('<circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>'),
+    skip: uiIconSvg('<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>'),
+    flame: uiIconSvg('<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>'),
+  };
+
+  function formatHebrewCount(n, singular, plural) {
+    return n === 1 ? `${singular} 1` : `${n} ${plural}`;
+  }
 
   function formatSubject(subj) {
     const emo = SUBJECT_EMOJIS[subj];
@@ -6344,9 +6374,14 @@
       sourceGroup.querySelectorAll("[data-source-filter]").forEach((btn) => {
         const val = btn.dataset.sourceFilter;
         btn.classList.toggle("active", (activeFilters.source || "all") === val);
-        if (val === "all") btn.textContent = `הכל (${QUESTIONS.length})`;
-        else if (val === "exams") btn.textContent = `📝 מבחני עבר (${totalExamsQ})`;
-        else if (val === "practice") btn.textContent = `🎯 תרגוליישן (${totalPracticeInBank})`;
+        const labelEl = btn.querySelector("span");
+        const nextText = val === "all"
+          ? `הכל (${QUESTIONS.length})`
+          : val === "exams"
+            ? `מבחני עבר (${totalExamsQ})`
+            : `תרגוליישן (${totalPracticeInBank})`;
+        if (labelEl) labelEl.textContent = nextText;
+        else btn.textContent = nextText;
       });
     }
 
@@ -6498,7 +6533,7 @@
       const selectedCount = availableTopics.filter((t) => activeFilters.topics.has(t)).length;
       countBadge.textContent =
         selectedCount > 0
-          ? `${selectedCount} נבחרו · ${availableTopics.length}`
+          ? `${selectedCount === 1 ? "1 נבחר" : `${selectedCount} נבחרו`} · ${availableTopics.length}`
           : `${availableTopics.length}`;
       countBadge.classList.toggle("has-selection", selectedCount > 0);
     }
@@ -6783,24 +6818,26 @@
 
     const totalExams = EXAMS.length;
     const totalSubjs = getUniqueSubjects().length;
+    const hasSourceFilter = Boolean(activeFilters.source && activeFilters.source !== "all");
     const hasExamFilter = activeFilters.source !== "practice" && activeFilters.exams.size > 0 && activeFilters.exams.size < totalExams;
     const hasSubjectFilter = activeFilters.subjects.size > 0 && activeFilters.subjects.size < totalSubjs;
     const hasTopicFilter = activeFilters.topics && activeFilters.topics.size > 0;
     const hasDifficultyFilter = activeFilters.difficulties && activeFilters.difficulties.size > 0;
     const hasStatusFilter = !isDrill && filters.statuses.size > 0;
     const recalledOnly = isRecallFilterActive(activeFilters);
-    const hasCustomFilter = hasExamFilter || hasSubjectFilter || hasTopicFilter || hasDifficultyFilter || hasStatusFilter || recalledOnly || !!activeFilters.search.trim();
+    const hasCustomFilter = hasSourceFilter || hasExamFilter || hasSubjectFilter || hasTopicFilter || hasDifficultyFilter || hasStatusFilter || recalledOnly || !!activeFilters.search.trim();
 
     const summaryParts = [];
-    if (hasExamFilter) summaryParts.push(`${activeFilters.exams.size} מועדים`);
-    if (hasSubjectFilter) summaryParts.push(`${activeFilters.subjects.size} מקצועות`);
-    if (hasTopicFilter) summaryParts.push(`${activeFilters.topics.size} תתי-נושא`);
+    if (hasSourceFilter) summaryParts.push(activeFilters.source === "practice" ? "תרגוליישן" : "מבחני עבר");
+    if (hasExamFilter) summaryParts.push(formatHebrewCount(activeFilters.exams.size, "מועד", "מועדים"));
+    if (hasSubjectFilter) summaryParts.push(formatHebrewCount(activeFilters.subjects.size, "מקצוע", "מקצועות"));
+    if (hasTopicFilter) summaryParts.push(formatHebrewCount(activeFilters.topics.size, "תת-נושא", "תתי-נושא"));
     if (hasDifficultyFilter) {
       if (activeFilters.difficulties.size === 1) {
         const onlyDiff = Array.from(activeFilters.difficulties)[0];
         summaryParts.push(onlyDiff === "none" ? "ללא דרגת קושי" : `קושי: ${onlyDiff}`);
       } else {
-        summaryParts.push(`${activeFilters.difficulties.size} דרגות קושי`);
+        summaryParts.push(formatHebrewCount(activeFilters.difficulties.size, "דרגת קושי", "דרגות קושי"));
       }
     }
     if (hasStatusFilter) summaryParts.push(filters.statuses.size === 1 ? "מסונן" : `${filters.statuses.size} סטטוסים`);
@@ -7686,27 +7723,34 @@
     card.id = `practiceQCard_${idx}`;
     card.dataset.practiceIdx = String(idx);
 
+    const isPracQ = isPracticeQuestion(q);
+    const contribHtml = (q.isCustom && q.submittedBy && q.submittedBy.name)
+      ? `<span class="q-badge contributor-badge">מאת: ${escapeHtml(q.submittedBy.emoji ? q.submittedBy.emoji + " " : "")}${escapeHtml(q.submittedBy.name)}</span>`
+      : "";
     const pdfHref = q.pdf ? (q.pdfPage ? `${encodeURI(q.pdf)}#page=${q.pdfPage}` : encodeURI(q.pdf)) : "";
-    const pdfLabel = q.pdfPage ? `📖 עמ׳ ${q.pdfPage} במבחן` : "📖 קובץ המבחן";
+    const pdfLabel = q.pdfPage
+      ? `${UI_ICONS.book}<span>עמ׳ ${q.pdfPage} במבחן</span>`
+      : `${UI_ICONS.book}<span>קובץ המבחן</span>`;
     const drillBadgeHtml = currentMode === "drill"
-      ? `<span class="drill-streak">🔥 רצף תיקון: ${progress.drillStreak[q.id] || 0}/2</span>`
+      ? `<span class="drill-streak">${UI_ICONS.flame}<span>רצף תיקון: ${progress.drillStreak[q.id] || 0}/2</span></span>`
       : "";
 
     card.innerHTML = `
       <div class="q-header">
         <div class="q-meta">
-          <span class="q-badge exam-badge">${idx + 1}. ${escapeHtml(q.exam)} · שאלה ${q.num}</span>
-          <span class="q-badge subject-badge${isPracticeQuestion(q) ? " practice-badge" : ""}">${escapeHtml(formatSubject(getSubject(q)))}</span>
+          <span class="q-badge exam-badge${isPracQ ? " practice-badge" : ""}">${isPracQ ? UI_ICONS.target : ""}<span>${idx + 1}. ${escapeHtml(q.exam)} · שאלה ${q.num}</span></span>
+          <span class="q-badge subject-badge">${escapeHtml(formatSubject(getSubject(q)))}</span>
           ${renderDifficultyBadgeHtml(q)}
-          ${hasAppeal ? `<span class="q-badge appeal-badge">⚖️ שאלת ערעור</span>` : ""}
+          ${contribHtml}
+          ${hasAppeal ? `<span class="q-badge appeal-badge">${UI_ICONS.scale}<span>שאלת ערעור</span></span>` : ""}
           ${pdfHref ? `<a class="pdf-link" href="${pdfHref}" target="_blank" rel="noopener">${pdfLabel}</a>` : ""}
         </div>
         ${drillBadgeHtml}
         <div class="q-flags">
-          <button type="button" class="flag-btn ${fl.star ? "active" : ""}" data-act="star" title="מועדפים / לחזרה" aria-label="סמן כמועדף">⭐</button>
-          <button type="button" class="flag-btn ${fl.unsure ? "active" : ""}" data-act="unsure" title="ניחשתי / לא בטוח" aria-label="סמן התלבטות">🤔</button>
+          <button type="button" class="flag-btn ${fl.star ? "active" : ""}" data-act="star" title="מועדפים / לחזרה" aria-label="סמן כמועדף">${UI_ICONS.star}</button>
+          <button type="button" class="flag-btn ${fl.unsure ? "active" : ""}" data-act="unsure" title="ניחשתי / לא בטוח" aria-label="סמן התלבטות">${UI_ICONS.unsure}</button>
           <button type="button" class="flag-btn" data-act="problem" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
-            <span aria-hidden="true">⚠️</span>
+            ${UI_ICONS.problem}
             <span class="flag-count hidden" data-role="problemCount"></span>
           </button>
         </div>
@@ -7719,8 +7763,8 @@
       <div class="q-options" data-role="options"></div>
       <div class="q-feedback hidden" data-role="feedback"></div>
       <div class="practice-continuous-actions">
-        ${att ? `<button type="button" class="btn-ghost btn-sm" data-act="retry">🔄 פתור שוב</button>` : ""}
-        <button type="button" class="btn-ghost btn-sm" data-act="openSingle">💬 פתח בתצוגה מלאה (הערות / לוח)</button>
+        ${att ? `<button type="button" class="btn-ghost btn-sm" data-act="retry">${UI_ICONS.retry}<span>פתור שוב</span></button>` : ""}
+        <button type="button" class="btn-ghost btn-sm" data-act="openSingle">${UI_ICONS.message}<span>פתח בתצוגה מלאה (הערות / לוח)</span></button>
       </div>
     `;
 
@@ -7752,7 +7796,7 @@
       const hint = document.createElement("button");
       hint.type = "button";
       hint.className = "q-image-hint";
-      hint.textContent = "🔍 לחץ לזום";
+      hint.innerHTML = `${UI_ICONS.zoom}<span>לחץ לזום</span>`;
       const label = `${q.exam} · שאלה ${q.num}`;
       const toBoardBtn = createImageToBoardButton(src, label);
       box.append(img, toBoardBtn, hint);
@@ -7788,7 +7832,7 @@
       strikeBtn.type = "button";
       strikeBtn.className = "strike-btn";
       strikeBtn.setAttribute("aria-label", "פסול מסיח");
-      strikeBtn.textContent = "✂️";
+      strikeBtn.innerHTML = UI_ICONS.scissors;
       strikeBtn.onclick = () => toggleStrike(q.id, origIdx);
 
       row.append(btn, strikeBtn);
@@ -7800,19 +7844,35 @@
       fb.classList.remove("hidden");
       const isOk = att.isCorrect;
       fb.className = "q-feedback " + (isOk ? "correct" : "wrong");
-      const correctLetters = q.correct
+      const correctLabels = q.correct
         .map((cIdx) => {
           const dispPos = order.indexOf(cIdx);
-          return dispPos >= 0 ? HEBREW_LETTERS[dispPos] : HEBREW_LETTERS[cIdx];
+          return `<strong>${HEBREW_LETTERS[dispPos >= 0 ? dispPos : cIdx]}.</strong> ${escapeHtml(q.options[cIdx]?.text || "")}`;
         })
-        .join(" / ");
+        .join("<br/>");
+      const aiNoticeHtml = getAiAnswerNoticeHtml(q);
       let html = isOk
-        ? `<strong>✅ תשובה נכונה!</strong>`
-        : `<strong>❌ לא מדויק.</strong> התשובה הנכונה: <strong>${correctLetters}</strong>`;
+        ? `<strong>${UI_ICONS.check}<span>תשובה נכונה!</span></strong>${aiNoticeHtml}`
+        : `<strong>${UI_ICONS.x}<span>טעות.</span></strong> התשובה הנכונה${aiNoticeHtml}:<br/>${correctLabels}`;
       if (q.allAccepted) {
-        html += `<div class="muted" style="margin-top:4px;">⚖️ כל התשובות התקבלו בערעור.</div>`;
+        html += `<div class="appeal-note">${UI_ICONS.scale}<span>הערת ערעור: כל התשובות התקבלו בשאלה זו.</span></div>`;
+      } else if (q.appealNote) {
+        html += `<div class="appeal-note">${UI_ICONS.scale}<span>הערת ערעור: ${escapeHtml(q.appealNote)}</span></div>`;
       } else if (q.correct.length > 1) {
-        html += `<div class="muted" style="margin-top:4px;">⚖️ שאלת ערעור – מספר תשובות התקבלו (${correctLetters}).</div>`;
+        const correctLetters = q.correct
+          .map((cIdx) => {
+            const dispPos = order.indexOf(cIdx);
+            return dispPos >= 0 ? HEBREW_LETTERS[dispPos] : HEBREW_LETTERS[cIdx];
+          })
+          .join(" / ");
+        html += `<div class="appeal-note">${UI_ICONS.scale}<span>שאלת ערעור – מספר תשובות התקבלו (${correctLetters}).</span></div>`;
+      }
+      if (q.explanation || q.topic) {
+        const topicHtml = q.topic
+          ? `<button type="button" class="q-topic-tag" data-topic-jump="${escapeHtml(q.topic)}" title="לחץ לתרגול שאלות נוספות מתת-נושא זה">${UI_ICONS.bookmark}<span>${escapeHtml(q.topic)}</span></button>`
+          : "";
+        const expHtml = q.explanation ? `<div class="q-explanation-text">${escapeHtml(q.explanation)}</div>` : "";
+        html += `<div class="q-explanation">${topicHtml}${expHtml}</div>`;
       }
       fb.innerHTML = html;
     }
@@ -10143,7 +10203,7 @@
     if (countBadge) {
       countBadge.textContent =
         selectedCount > 0
-          ? `${selectedCount} נבחרו · ${totalCount}`
+          ? `${selectedCount === 1 ? "1 נבחר" : `${selectedCount} נבחרו`} · ${totalCount}`
           : `${totalCount}`;
       countBadge.classList.toggle("has-selection", selectedCount > 0);
     }
@@ -10902,19 +10962,20 @@
     card.id = `simQCard_${idx}`;
     card.dataset.simIdx = String(idx);
 
+    const isPracQ = isPracticeQuestion(q);
     card.innerHTML = `
       <div class="q-header">
         <div class="q-meta">
-          <span class="q-badge exam-badge">שאלה ${idx + 1} מתוך ${simState.questions.length}</span>
-          <span class="q-badge subject-badge${isPracticeQuestion(q) ? " practice-badge" : ""}">${escapeHtml(formatSubject(getSubject(q)))} · ${escapeHtml(q.exam)}</span>
+          <span class="q-badge exam-badge${isPracQ ? " practice-badge" : ""}">${isPracQ ? UI_ICONS.target : ""}<span>שאלה ${idx + 1} מתוך ${simState.questions.length}</span></span>
+          <span class="q-badge subject-badge">${escapeHtml(formatSubject(getSubject(q)))} · ${escapeHtml(q.exam)}</span>
           ${renderDifficultyBadgeHtml(q)}
           ${simState.practiceMode ? `<span class="q-badge sim-practice-badge">🎯 תרגול סימולציה</span>` : ""}
         </div>
         <div class="q-flags">
-          <button type="button" class="flag-btn ${isUnsure ? "active" : ""}" data-act="unsure" title="ניחשתי / התלבטתי — לחזור אחר כך" aria-label="סמן התלבטות" aria-pressed="${isUnsure ? "true" : "false"}">🤔 התלבטתי</button>
-          <button type="button" class="flag-btn ${isFlagged ? "active" : ""}" data-act="flag" title="סמן לבדיקה" aria-pressed="${isFlagged ? "true" : "false"}">🚩 סמן לבדיקה</button>
+          <button type="button" class="flag-btn ${isUnsure ? "active" : ""}" data-act="unsure" title="ניחשתי / התלבטתי — לחזור אחר כך" aria-label="סמן התלבטות" aria-pressed="${isUnsure ? "true" : "false"}">${UI_ICONS.unsure}<span>התלבטתי</span></button>
+          <button type="button" class="flag-btn ${isFlagged ? "active" : ""}" data-act="flag" title="סמן לבדיקה" aria-pressed="${isFlagged ? "true" : "false"}">${UI_ICONS.flag}<span>סמן לבדיקה</span></button>
           <button type="button" class="flag-btn" data-act="problem" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
-            <span aria-hidden="true">⚠️</span>
+            ${UI_ICONS.problem}
             <span class="flag-count hidden" data-role="problemCount"></span>
           </button>
         </div>
@@ -10952,7 +11013,7 @@
       const hint = document.createElement("button");
       hint.type = "button";
       hint.className = "q-image-hint";
-      hint.textContent = "🔍 לחץ לזום";
+      hint.innerHTML = `${UI_ICONS.zoom}<span>לחץ לזום</span>`;
       const simLabel = `סימולציה · שאלה ${idx + 1}`;
       const toBoardBtn = createImageToBoardButton(src, simLabel);
       box.append(img, toBoardBtn, hint);
@@ -10987,7 +11048,7 @@
       strikeBtn.type = "button";
       strikeBtn.className = "strike-btn";
       strikeBtn.setAttribute("aria-label", "פסול מסיח");
-      strikeBtn.textContent = "✂️";
+      strikeBtn.innerHTML = UI_ICONS.scissors;
       if (isRevealed) {
         strikeBtn.disabled = true;
         strikeBtn.title = "התשובה ננעלה בתרגול סימולציה";
@@ -11053,12 +11114,13 @@
     const isUnsure = Boolean(progress.flags[q.id]?.unsure);
     const isRevealed = isSimPracticeRevealed(q);
 
+    const isPracQ = isPracticeQuestion(q);
     mount.innerHTML = `
       <article class="question-card card">
         <div class="q-header">
           <div class="q-meta">
-            <span class="q-badge exam-badge">שאלה ${simState.currentIndex + 1} מתוך ${simState.questions.length}</span>
-            <span class="q-badge subject-badge${isPracticeQuestion(q) ? " practice-badge" : ""}">${escapeHtml(formatSubject(getSubject(q)))} · ${escapeHtml(q.exam)}</span>
+            <span class="q-badge exam-badge${isPracQ ? " practice-badge" : ""}">${isPracQ ? UI_ICONS.target : ""}<span>שאלה ${simState.currentIndex + 1} מתוך ${simState.questions.length}</span></span>
+            <span class="q-badge subject-badge">${escapeHtml(formatSubject(getSubject(q)))} · ${escapeHtml(q.exam)}</span>
             ${renderDifficultyBadgeHtml(q)}
             ${simState.practiceMode ? `<span class="q-badge sim-practice-badge">🎯 תרגול סימולציה</span>` : ""}
           </div>
@@ -11073,12 +11135,12 @@
               <span class="drawboard-btn-label">לוח</span>
               <span class="drawboard-saved-dot hidden" id="simDrawBoardDot" aria-hidden="true"></span>
             </button>
-            <button type="button" class="flag-btn marker-toggle-btn" id="simMarkerBtn" title="מרקר צהוב — סמן מילות מפתח בשאלה (M)" aria-label="מצב מרקר צהוב" aria-pressed="false">🖍️</button>
-            <button type="button" class="flag-btn marker-clear-btn hidden" id="simClearMarkersBtn" title="נקה את כל המרקור בשאלה זו" aria-label="נקה מרקור בשאלה">🧹</button>
-            <button type="button" class="flag-btn ${isUnsure ? "active" : ""}" id="simUnsureBtn" title="ניחשתי / התלבטתי — לחזור אחר כך" aria-label="סמן התלבטות" aria-pressed="${isUnsure ? "true" : "false"}">🤔 התלבטתי</button>
-            <button type="button" class="flag-btn ${isFlagged ? "active" : ""}" id="simFlagBtn" title="סמן לבדיקה" aria-pressed="${isFlagged ? "true" : "false"}">🚩 סמן לבדיקה</button>
+            <button type="button" class="flag-btn marker-toggle-btn" id="simMarkerBtn" title="מרקר צהוב — סמן מילות מפתח בשאלה (M)" aria-label="מצב מרקר צהוב" aria-pressed="false">${UI_ICONS.marker}</button>
+            <button type="button" class="flag-btn marker-clear-btn hidden" id="simClearMarkersBtn" title="נקה את כל המרקור בשאלה זו" aria-label="נקה מרקור בשאלה">${UI_ICONS.eraser}</button>
+            <button type="button" class="flag-btn ${isUnsure ? "active" : ""}" id="simUnsureBtn" title="ניחשתי / התלבטתי — לחזור אחר כך" aria-label="סמן התלבטות" aria-pressed="${isUnsure ? "true" : "false"}">${UI_ICONS.unsure}<span>התלבטתי</span></button>
+            <button type="button" class="flag-btn ${isFlagged ? "active" : ""}" id="simFlagBtn" title="סמן לבדיקה" aria-pressed="${isFlagged ? "true" : "false"}">${UI_ICONS.flag}<span>סמן לבדיקה</span></button>
             <button type="button" class="flag-btn" id="simProblemBtn" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
-              <span aria-hidden="true">⚠️</span>
+              ${UI_ICONS.problem}
               <span class="flag-count hidden" id="simProblemCount"></span>
             </button>
           </div>
@@ -11095,6 +11157,7 @@
             <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
             <span>הקודמת</span>
           </button>
+          <div class="q-nav-center"></div>
           <button type="button" class="btn-primary nav-next-btn" id="simNextBtn">
             <span>הבאה</span>
             <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
@@ -11128,7 +11191,7 @@
       const hint = document.createElement("button");
       hint.type = "button";
       hint.className = "q-image-hint";
-      hint.textContent = "🔍 לחץ לזום";
+      hint.innerHTML = `${UI_ICONS.zoom}<span>לחץ לזום</span>`;
       const simLabel = `סימולציה · שאלה ${simState.currentIndex + 1}`;
       const toBoardBtn = createImageToBoardButton(src, simLabel);
       box.append(img, toBoardBtn, hint);
@@ -11167,7 +11230,7 @@
       strikeBtn.type = "button";
       strikeBtn.className = "strike-btn";
       strikeBtn.setAttribute("aria-label", "פסול מסיח");
-      strikeBtn.textContent = "✂️";
+      strikeBtn.innerHTML = UI_ICONS.scissors;
       if (isRevealed) {
         strikeBtn.disabled = true;
         strikeBtn.title = "התשובה ננעלה בתרגול סימולציה";
@@ -12089,17 +12152,17 @@
     const totalInExam = simReviewState.entry?.questionIds?.length || simReviewState.items.length;
 
     const outcomeBadge = item.isCorrect
-      ? `<span class="sim-outcome-badge correct">✅ ענית נכון</span>`
+      ? `<span class="sim-outcome-badge correct">${UI_ICONS.check}<span>ענית נכון</span></span>`
       : item.isWrong
-      ? `<span class="sim-outcome-badge wrong">❌ טעית</span>`
-      : `<span class="sim-outcome-badge skipped">⏭️ דילגת</span>`;
+      ? `<span class="sim-outcome-badge wrong">${UI_ICONS.x}<span>טעית</span></span>`
+      : `<span class="sim-outcome-badge skipped">${UI_ICONS.skip}<span>דילגת</span></span>`;
 
     const pdfHtml = q.pdf
-      ? `<a class="pdf-link" href="${encodeURI(q.pdf)}${q.pdfPage ? `#page=${q.pdfPage}` : ""}" target="_blank" rel="noopener">${q.pdfPage ? `📖 עמ׳ ${q.pdfPage} במבחן` : "📖 קובץ המבחן"}</a>`
+      ? `<a class="pdf-link" href="${encodeURI(q.pdf)}${q.pdfPage ? `#page=${q.pdfPage}` : ""}" target="_blank" rel="noopener">${UI_ICONS.book}<span>${q.pdfPage ? `עמ׳ ${q.pdfPage} במבחן` : "קובץ המבחן"}</span></a>`
       : "";
 
     const appealBadgeHtml = (q.correct.length > 1 || q.allAccepted)
-      ? `<span class="q-badge appeal-badge">⚖️ שאלת ערעור</span>`
+      ? `<span class="q-badge appeal-badge">${UI_ICONS.scale}<span>שאלת ערעור</span></span>`
       : "";
 
     const correctLabels = q.correct
@@ -12108,38 +12171,39 @@
 
     const aiNoticeHtml = getAiAnswerNoticeHtml(q);
     let feedbackCls = "correct";
-    let feedbackLead = `✅ <strong>ענית נכון בסימולציה!</strong>${aiNoticeHtml}`;
+    let feedbackLead = `<strong>${UI_ICONS.check}<span>ענית נכון בסימולציה!</span></strong>${aiNoticeHtml}`;
     if (item.isWrong) {
       feedbackCls = "wrong";
       const chosenLetter = HEBREW_LETTERS[item.chosen] || item.chosen + 1;
-      feedbackLead = `❌ <strong>טעית בסימולציה</strong> (בחרת <strong>${chosenLetter}.</strong>) — התשובה הנכונה${aiNoticeHtml}:<br/>${correctLabels}`;
+      feedbackLead = `<strong>${UI_ICONS.x}<span>טעית בסימולציה</span></strong> (בחרת <strong>${chosenLetter}.</strong>) — התשובה הנכונה${aiNoticeHtml}:<br/>${correctLabels}`;
     } else if (item.isSkipped) {
       feedbackCls = "info";
-      feedbackLead = `⏭️ <strong>דילגת על שאלה זו בסימולציה</strong> — התשובה הנכונה${aiNoticeHtml}:<br/>${correctLabels}`;
+      feedbackLead = `<strong>${UI_ICONS.skip}<span>דילגת על שאלה זו בסימולציה</span></strong> — התשובה הנכונה${aiNoticeHtml}:<br/>${correctLabels}`;
     }
 
     let appealHtml = "";
     if (q.allAccepted) {
-      appealHtml = `<div class="appeal-note">⚖️ הערת ערעור: כל התשובות התקבלו בשאלה זו.</div>`;
+      appealHtml = `<div class="appeal-note">${UI_ICONS.scale}<span>הערת ערעור: כל התשובות התקבלו בשאלה זו.</span></div>`;
     } else if (q.appealNote) {
-      appealHtml = `<div class="appeal-note">⚖️ הערת ערעור: ${escapeHtml(q.appealNote)}</div>`;
+      appealHtml = `<div class="appeal-note">${UI_ICONS.scale}<span>הערת ערעור: ${escapeHtml(q.appealNote)}</span></div>`;
     }
 
     let explanationHtml = "";
     if (q.explanation || q.topic) {
       const topicHtml = q.topic
-        ? `<button type="button" class="q-topic-tag" data-topic-jump="${escapeHtml(q.topic)}" title="לחץ לתרגול שאלות נוספות מתת-נושא זה">📌 ${escapeHtml(q.topic)}</button>`
+        ? `<button type="button" class="q-topic-tag" data-topic-jump="${escapeHtml(q.topic)}" title="לחץ לתרגול שאלות נוספות מתת-נושא זה">${UI_ICONS.bookmark}<span>${escapeHtml(q.topic)}</span></button>`
         : "";
       const expHtml = q.explanation ? `<div class="q-explanation-text">${escapeHtml(q.explanation)}</div>` : "";
       explanationHtml = `<div class="q-explanation">${topicHtml}${expHtml}</div>`;
     }
 
+    const isPracQ = isPracticeQuestion(q);
     mount.innerHTML = `
       <article class="question-card card">
         <div class="q-header">
           <div class="q-meta">
-            <span class="q-badge exam-badge">שאלה ${item.simNum} מתוך ${totalInExam} במבחן</span>
-            <span class="q-badge subject-badge${isPracticeQuestion(q) ? " practice-badge" : ""}">${escapeHtml(formatSubject(item.subject))} · ${escapeHtml(q.exam)} · #${q.num}</span>
+            <span class="q-badge exam-badge${isPracQ ? " practice-badge" : ""}">${isPracQ ? UI_ICONS.target : ""}<span>שאלה ${item.simNum} מתוך ${totalInExam} במבחן</span></span>
+            <span class="q-badge subject-badge">${escapeHtml(formatSubject(item.subject))} · ${escapeHtml(q.exam)} · #${q.num}</span>
             ${renderDifficultyBadgeHtml(q)}
             ${outcomeBadge}
             ${appealBadgeHtml}
@@ -12156,12 +12220,12 @@
               <span class="drawboard-btn-label">לוח</span>
               <span class="drawboard-saved-dot hidden" id="simReviewDrawBoardDot" aria-hidden="true"></span>
             </button>
-            <button type="button" class="flag-btn marker-toggle-btn" id="simReviewMarkerBtn" title="מרקר צהוב — סמן מילות מפתח בשאלה (M)" aria-label="מצב מרקר צהוב" aria-pressed="false">🖍️</button>
-            <button type="button" class="flag-btn marker-clear-btn hidden" id="simReviewClearMarkersBtn" title="נקה את כל המרקור בשאלה זו" aria-label="נקה מרקור בשאלה">🧹</button>
-            <button type="button" class="flag-btn ${fl.star ? "active" : ""}" id="simReviewStarBtn" title="מועדפים / לחזרה" aria-label="סמן כמועדף">⭐</button>
-            <button type="button" class="flag-btn ${fl.unsure ? "active" : ""}" id="simReviewUnsureBtn" title="התלבטתי" aria-label="סמן התלבטות">🤔</button>
+            <button type="button" class="flag-btn marker-toggle-btn" id="simReviewMarkerBtn" title="מרקר צהוב — סמן מילות מפתח בשאלה (M)" aria-label="מצב מרקר צהוב" aria-pressed="false">${UI_ICONS.marker}</button>
+            <button type="button" class="flag-btn marker-clear-btn hidden" id="simReviewClearMarkersBtn" title="נקה את כל המרקור בשאלה זו" aria-label="נקה מרקור בשאלה">${UI_ICONS.eraser}</button>
+            <button type="button" class="flag-btn ${fl.star ? "active" : ""}" id="simReviewStarBtn" title="מועדפים / לחזרה" aria-label="סמן כמועדף">${UI_ICONS.star}</button>
+            <button type="button" class="flag-btn ${fl.unsure ? "active" : ""}" id="simReviewUnsureBtn" title="התלבטתי" aria-label="סמן התלבטות">${UI_ICONS.unsure}</button>
             <button type="button" class="flag-btn" id="simReviewProblemBtn" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
-              <span aria-hidden="true">⚠️</span>
+              ${UI_ICONS.problem}
               <span class="flag-count hidden" id="simReviewProblemCount"></span>
             </button>
           </div>
@@ -12169,7 +12233,7 @@
 
         <div class="q-progress-strip">
           <span class="tabular-text">מציג ${simReviewState.currentIndex + 1} מתוך ${simReviewState.items.length} בסינון הנוכחי</span>
-          ${item.isFlagged ? `<span class="sim-review-flagged-note">🚩 סומנה לבדיקה בזמן המבחן</span>` : ""}
+          ${item.isFlagged ? `<span class="sim-review-flagged-note">${UI_ICONS.flag}<span>סומנה לבדיקה בזמן המבחן</span></span>` : ""}
         </div>
 
         <div class="q-problem-banner hidden" id="simReviewProblemBanner" role="alert"></div>
@@ -12191,7 +12255,7 @@
             <span>הקודמת</span>
           </button>
           <div class="q-nav-center">
-            <button type="button" class="btn-ghost btn-sm" id="btnSimReviewOpenInPractice">📝 פתח בתרגול חופשי</button>
+            <button type="button" class="btn-ghost btn-sm" id="btnSimReviewOpenInPractice">${UI_ICONS.fileText}<span>פתח בתרגול חופשי</span></button>
           </div>
           <button type="button" class="btn-primary nav-next-btn" id="simReviewNextBtn" ${simReviewState.currentIndex >= simReviewState.items.length - 1 ? "disabled" : ""}>
             <span>הבאה</span>
@@ -12229,7 +12293,7 @@
       const hint = document.createElement("button");
       hint.type = "button";
       hint.className = "q-image-hint";
-      hint.textContent = "🔍 לחץ לזום";
+      hint.innerHTML = `${UI_ICONS.zoom}<span>לחץ לזום</span>`;
       const label = `סקירת סימולציה · שאלה ${item.simNum}`;
       const toBoardBtn = createImageToBoardButton(src, label);
       box.append(img, toBoardBtn, hint);
@@ -13739,7 +13803,9 @@
       wisdomState.exams.size > 0 ||
       wisdomState.subjects.size > 0 ||
       Boolean(wisdomState.search.trim());
-    el("btnWisdomResetFilters")?.classList.toggle("hidden", !hasAnyFilter);
+    const wisdomResetBtn = el("btnWisdomResetFilters");
+    wisdomResetBtn?.classList.toggle("hidden", !hasAnyFilter);
+    wisdomResetBtn?.closest(".filter-controls-strip")?.classList.toggle("hidden", !hasAnyFilter);
   }
 
   function refreshWisdomNotesUI(qId = null, preserveFocus = true) {

@@ -135,16 +135,16 @@
     }
     const due = Number(model.flashcards?.dueCount) || 0;
     if (due > 0 && g && g.remaining > 0) {
-      return `עוד ${g.remaining} שאלות ליעד היומי, ו־${due} כרטיסיות ממתינות לחזרה היום.`;
+      return `עוד ${g.remaining === 1 ? "שאלה אחת" : `${g.remaining} שאלות`} ליעד היומי, ו־${due === 1 ? "כרטיסייה אחת ממתינה" : `${due} כרטיסיות ממתינות`} לחזרה היום.`;
     }
     if (due > 0) {
-      return `${due} כרטיסיות מחכות לחזרה היום — שליפה קצרה עכשיו חוסכת שכחה לפני המבחן!`;
+      return `${due === 1 ? "כרטיסייה אחת מחכה" : `${due} כרטיסיות מחכות`} לחזרה היום — שליפה קצרה עכשיו חוסכת שכחה לפני המבחן!`;
     }
     if (g && g.todayAnswered > 0 && g.remaining > 0) {
-      return `קצב מעולה! עוד ${g.remaining} שאלות להשלמת היעד היומי.`;
+      return `קצב מעולה! עוד ${g.remaining === 1 ? "שאלה אחת" : `${g.remaining} שאלות`} להשלמת היעד היומי.`;
     }
     if ((Number(model.streak) || 0) >= 3) {
-      return `רצף של ${model.streak} ימים ברציפות! שאלה אחת עכשיו ושומרים על הלהבה.`;
+      return `רצף של ${model.streak === 1 ? "יום אחד" : `${model.streak} ימים`} ברציפות! שאלה אחת עכשיו ושומרים על הלהבה.`;
     }
     if (kind === "new") {
       return "ברוכים הבאים למרפאה! בואו נתחיל בשאלה ראשונה או בכרטיסיית שליפה אקטיבית.";
@@ -291,7 +291,7 @@
     const g = model.dailyGoal;
     const headBadge = g
       ? `<span class="home-head-badge tabular-text">${g.weekCompletedDays}/7 ימי יעד</span>`
-      : `<small class="tabular-text">${total} שאלות</small>`;
+      : `<small class="tabular-text">${total === 1 ? "שאלה אחת" : `${total} שאלות`}</small>`;
     if (!total && !model.streak) {
       return `<section class="card home-card">
         <div class="home-card-head"><h2>השבוע שלי</h2>${headBadge}</div>
@@ -306,7 +306,7 @@
       })
       .join("");
     return `<section class="card home-card">
-      <div class="home-card-head"><h2>השבוע שלי<small class="tabular-text">${total} שאלות ב־7 ימים</small></h2>${headBadge}</div>
+      <div class="home-card-head"><h2>השבוע שלי<small class="tabular-text">${total === 1 ? "שאלה אחת" : `${total} שאלות`} ב־7 ימים</small></h2>${headBadge}</div>
       <div class="home-week">${bars}</div>
       <div class="home-week-meta">
         <div class="home-streak">רצף נוכחי: <b class="tabular-text">${model.streak === 1 ? "יום אחד" : `${model.streak} ימים`}</b></div>
