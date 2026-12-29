@@ -373,7 +373,8 @@ console.log("✓ mergeProgressPayloads unit checks OK");
     );
     CREATE TABLE user_progress (
       user_id TEXT PRIMARY KEY,
-      progress_json TEXT NOT NULL
+      progress_json TEXT NOT NULL,
+      solved_count INTEGER NOT NULL DEFAULT -1
     );
     CREATE TABLE community_notes (
       q_id TEXT NOT NULL,

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { gzipSync } from "node:zlib";
-import worker, { wrapTrackedDb } from "./src/index.js";
+import worker, { wrapTrackedDb, invalidateLeaderboardCache } from "./src/index.js";
 
 const require = createRequire(import.meta.url);
 const delta = require("../community-delta.js");
@@ -60,12 +60,12 @@ const env = { DB: db, ADMIN_PASSWORD: "test-admin-pass-123" };
 const waiting = [];
 const ctx = { waitUntil: (p) => waiting.push(p) };
 
-async function call(method, path, { body, headers = {} } = {}) {
+async function call(method, path, { body, headers = {}, contentType = "application/json" } = {}) {
   const res = await worker.fetch(
     new Request(`https://api.test${path}`, {
       method,
-      headers: body ? { "Content-Type": "application/json", ...headers } : headers,
-      body: body ? JSON.stringify(body) : undefined,
+      headers: body !== undefined ? { "Content-Type": contentType, ...headers } : headers,
+      body: body !== undefined ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
     }),
     env,
     ctx
@@ -411,8 +411,308 @@ console.log("✓ partial community updates");
   });
   assert.equal(refused.status, 403);
   assert.equal(refused.data.blocked, true);
+  // Unblock Bob so subsequent cat/simple-post tests can use both Alice and Bob.
+  await ok("POST", `/api/admin/users/${bob.userId}/unblock`, { headers: adminHeaders });
 }
 console.log("✓ combined progress sync");
+
+// --- stage 5: custom-questions cache, two-phase delta & cache isolation -----
+{
+  const boot0 = await slimBootstrap();
+  assert.equal(boot0.simplePost, true, "bootstrap advertises simplePost");
+
+  // 1) Two consecutive calls to /api/custom-questions/public?v=N: second hits isolate cache (0 custom_questions reads).
+  const cqVer = boot0.customQuestionsVersion;
+  const firstFull = await ok("GET", `/api/custom-questions/public?v=${cqVer}`);
+  assert.equal(firstFull.version, cqVer);
+  queries = [];
+  const secondFull = await ok("GET", `/api/custom-questions/public?v=${cqVer}`);
+  assert.deepEqual(secondFull, firstFull);
+  assert.equal(
+    queries.filter((sql) => /FROM custom_questions/i.test(sql)).length,
+    0,
+    "second /api/custom-questions/public serves from memory cache"
+  );
+
+  // 2) Up-to-date delta (?since=cqVer) reads 0 rows from custom_questions.
+  queries = [];
+  const emptyDelta = await ok("GET", `/api/custom-questions/public?v=${cqVer}&since=${cqVer}`);
+  assert.deepEqual(emptyDelta.items, []);
+  assert.deepEqual(emptyDelta.removed, []);
+  assert.equal(queries.filter((sql) => /FROM custom_questions/i.test(sql)).length, 0);
+
+  // 3) A new note does NOT invalidate customQuestionsCache.
+  await ok("PUT", "/api/notes/q_iso_1", { body: { ...credentials(alice), text: "הערת בידוד קאש" } });
+  queries = [];
+  const afterNote = await ok("GET", `/api/custom-questions/public?v=${cqVer}`);
+  assert.equal(afterNote.items.length, firstFull.items.length);
+  assert.equal(
+    queries.filter((sql) => /FROM custom_questions/i.test(sql)).length,
+    0,
+    "note write does not invalidate customQuestionsCache"
+  );
+
+  // 4) Warm communityCache, then approve a custom question: communityCache stays warm!
+  const beforeBulk = await slimBootstrap();
+  const singleApproved = await submit({ question: question("שאלה בודדת לבידוד קאש") }, adminHeaders);
+  const afterSingleVer = singleApproved ? (await slimBootstrap()).customQuestionsVersion : 0;
+  assert.ok(afterSingleVer > cqVer);
+  // Warm communityCache at current communityVersion, add another custom question, verify poll/bootstrap doesn't re-read notes?
+  // Note: bootstrap reads communityCache keyed by communityVersion (which increments on custom question),
+  // whereas customQuestionsCache is keyed by customQuestionsVersion and is NOT invalidated by notes.
+  // Verify the reverse: adding >200 custom questions in batches + a note in parallel:
+  // (a) /api/custom-questions/public?since=old skips `q_id IN (...)` and serves full cached snapshot;
+  // (b) /api/poll?delta=1 STILL returns communityDelta for the note (not full fetch!).
+  const snapBeforeBulk = await slimBootstrap();
+  const oldCommVer = snapBeforeBulk.communityVersion;
+  const oldCqVer = snapBeforeBulk.customQuestionsVersion;
+  const createdIds = [];
+  // 5 batches of 45 = 225 questions (triggers > DELTA_MAX_CHANGES rows in community_changes)
+  for (let b = 0; b < 5; b++) {
+    const batch = Array.from({ length: 45 }, (_, i) => question(`באץ׳ ${b} שאלה ${i}`));
+    const res = await ok("POST", "/api/custom-questions/submit", { headers: adminHeaders, body: { questions: batch } });
+    createdIds.push(...res.items.map((x) => x.id));
+  }
+  // Plus a single large batch of 60 (>50 -> writes single custom_full row)
+  const bigBatch = Array.from({ length: 60 }, (_, i) => question(`באץ׳ גדול ${i}`));
+  const bigRes = await ok("POST", "/api/custom-questions/submit", { headers: adminHeaders, body: { questions: bigBatch } });
+  createdIds.push(...bigRes.items.map((x) => x.id));
+  const bigBatchLogRows = db.sqlite
+    .prepare("SELECT kind FROM community_changes WHERE custom_version = ?")
+    .all(bigRes.customQuestionsVersion);
+  assert.deepEqual(
+    bigBatchLogRows.map((r) => r.kind),
+    ["custom_full"],
+    "batches > 50 custom questions write a single custom_full row"
+  );
+
+  // Add a note in parallel with the bulk upload
+  await ok("PUT", "/api/notes/q_parallel_note", { body: { ...credentials(alice), text: "הערה במקביל להעלאת שאלות" } });
+
+  const afterBulk = await slimBootstrap();
+  const newCqVer = afterBulk.customQuestionsVersion;
+  // Warm customQuestionsCache once, then ask with ?since=oldCqVer
+  await ok("GET", `/api/custom-questions/public?v=${newCqVer}`);
+  queries = [];
+  const bulkFallback = await ok("GET", `/api/custom-questions/public?v=${newCqVer}&since=${oldCqVer}`);
+  assert.equal(bulkFallback.since, undefined, "falls back to full list after >200 custom changes");
+  assert.ok(bulkFallback.items.length >= 285);
+  assert.equal(
+    queries.filter((sql) => /FROM custom_questions/i.test(sql)).length,
+    0,
+    "skipped wasted q_id IN (...) query and served full list from customQuestionsCache"
+  );
+
+  // Poll with delta=1 STILL builds a communityDelta containing the parallel note (no full fetch!)
+  const parallelPoll = await ok("GET", `/api/poll?communityVersion=${oldCommVer}&cq=1&delta=1`);
+  assert.ok(parallelPoll.communityDelta, "bulk custom upload does not break communityDelta");
+  assert.equal(parallelPoll.notes, undefined, "does not fall back to full notes payload");
+  assert.equal(parallelPoll.communityDelta.notes.q_parallel_note[alice.userId].text, "הערה במקביל להעלאת שאלות");
+
+  // Clean up bulk questions so the rest of the test suite stays small
+  await ok("POST", "/api/admin/custom-questions/bulk-action", {
+    headers: adminHeaders,
+    body: { action: "delete", qIds: [singleApproved.id, ...createdIds] },
+  });
+}
+console.log("✓ custom-questions cache, two-phase delta, and community delta isolation");
+
+// --- stage 6: Simple POST (text/plain) eliminates CORS preflights -----------
+{
+  const textPlain = "text/plain;charset=UTF-8";
+
+  // 1) POST /api/progress (text/plain) is equivalent to PUT /api/progress
+  const cur = await slimBootstrap();
+  const postProg = await ok("POST", "/api/progress", {
+    contentType: textPlain,
+    body: {
+      userId: alice.userId,
+      clientSecret: alice.clientSecret,
+      identity: identityOf(alice),
+      progress: attempt("q_simple_post_1"),
+      sync: { communityVersion: cur.communityVersion, announcementId: "", cq: 1, delta: 1 },
+    },
+  });
+  assert.equal(postProg.ok, true);
+  assert.ok(postProg.progress.attempts.q_simple_post_1);
+  assert.equal(postProg.sync.communityChanged, false);
+
+  // 2) POST /api/poll (text/plain) is equivalent to GET /api/poll
+  await ok("PUT", "/api/notes/q_poll_cmp", { body: { ...credentials(bob), text: "השוואת poll" } });
+  const pollGet = await ok("GET", `/api/poll?communityVersion=${cur.communityVersion}&progressVersion=1&announcementId=&cq=1&delta=1`, {
+    headers: authHeaders(alice),
+  });
+  const pollPost = await ok("POST", "/api/poll", {
+    contentType: textPlain,
+    body: {
+      userId: alice.userId,
+      clientSecret: alice.clientSecret,
+      communityVersion: cur.communityVersion,
+      progressVersion: 1,
+      announcementId: "",
+      touchPresence: 1,
+      cq: 1,
+      delta: 1,
+    },
+  });
+  delete pollGet.serverTime;
+  delete pollPost.serverTime;
+  assert.deepEqual(pollPost, pollGet, "POST /api/poll matches GET /api/poll");
+  assert.equal(pollPost.communityDelta.notes.q_poll_cmp[bob.userId].text, "השוואת poll");
+
+  // Bad secret via POST /api/poll returns progressStatus 403
+  const badPoll = await ok("POST", "/api/poll", {
+    contentType: textPlain,
+    body: { userId: alice.userId, clientSecret: "wrong-secret-xyz", communityVersion: cur.communityVersion, cq: 1, delta: 1 },
+  });
+  assert.equal(badPoll.progressStatus, 403);
+
+  // Blocked user via POST /api/poll returns blocked: true
+  await ok("POST", `/api/admin/users/${bob.userId}/block`, { headers: adminHeaders, body: { reason: "חסימת simple post" } });
+  const blockedPoll = await ok("POST", "/api/poll", {
+    contentType: textPlain,
+    body: { userId: bob.userId, clientSecret: bob.clientSecret, communityVersion: cur.communityVersion, cq: 1, delta: 1 },
+  });
+  assert.equal(blockedPoll.progressStatus, 403);
+  assert.equal(blockedPoll.blocked, true);
+  await ok("POST", `/api/admin/users/${bob.userId}/unblock`, { headers: adminHeaders });
+
+  // 3) Cat endpoints via Simple POST (text/plain, zero X-* headers)
+  const makeCatState = (equipped, at) => ({
+    v: 1,
+    base: { lifetime: 500, balance: 500 },
+    prepaid: {},
+    bought: {},
+    paid: {},
+    equipped,
+    public: { on: true, at },
+    rewarded: { day: "", answers: {}, notes: 0, uploads: 0 },
+    log: [],
+  });
+
+  const savedCat = await ok("POST", "/api/cats/state", {
+    contentType: textPlain,
+    body: {
+      userId: alice.userId,
+      clientSecret: alice.clientSecret,
+      state: makeCatState({ shirt: ["shirt-tee", 1000] }, 1000),
+    },
+  });
+  assert.equal(savedCat.ok, true);
+  assert.equal(savedCat.state.public.on, true);
+
+  // List via POST /api/cats/list vs GET /api/cats
+  const listGet = await ok("GET", "/api/cats?sort=recent&limit=20", { headers: authHeaders(bob) });
+  const listPost = await ok("POST", "/api/cats/list", {
+    contentType: textPlain,
+    body: { userId: bob.userId, clientSecret: bob.clientSecret, sort: "recent", limit: 20 },
+  });
+  assert.deepEqual(listPost, listGet, "POST /api/cats/list matches GET /api/cats");
+  const aliceCat = listPost.cats.find((c) => c.emoji === alice.emoji);
+  assert.ok(aliceCat, "Alice cat is listed");
+
+  // Like via POST /api/cats/:id/like with credentials in text/plain body
+  const liked = await ok("POST", `/api/cats/${encodeURIComponent(aliceCat.catId)}/like`, {
+    contentType: textPlain,
+    body: { userId: bob.userId, clientSecret: bob.clientSecret },
+  });
+  assert.equal(liked.ok, true);
+  assert.equal(liked.likedToday, true);
+  assert.equal(liked.likes, 1);
+}
+console.log("✓ Simple POST endpoints (poll, progress, cats)");
+
+// --- stage 7: solved_count column & in-place leaderboard cat cache ----------
+{
+  // 1) persistProgress writes solved_count accurately in D1
+  const aliceRow = db.sqlite.prepare("SELECT progress_json, solved_count FROM user_progress WHERE user_id = ?").get(alice.userId);
+  const expectedAliceSolved = Object.keys(JSON.parse(aliceRow.progress_json).attempts).length;
+  assert.equal(aliceRow.solved_count, expectedAliceSolved, "solved_count matches attempts length");
+
+  // 2) /api/leaderboard uses solved_count without reading progress_json when >= 0
+  invalidateLeaderboardCache();
+  queries = [];
+  const lb1 = await ok("GET", "/api/leaderboard?sort=answers");
+  const aliceEntry1 = lb1.entries.find((e) => e.userId === alice.userId);
+  assert.equal(aliceEntry1.solvedCount, expectedAliceSolved);
+  assert.ok(aliceEntry1.cat, "Alice cat appears on leaderboard");
+  const lbSql = queries.find((sql) => /FROM identities i/i.test(sql));
+  assert.ok(lbSql && /CASE WHEN up\.solved_count >= 0 THEN NULL ELSE up\.progress_json END/i.test(lbSql));
+
+  // 3) Updating Alice's cat via POST /api/cats/state updates leaderboardCache in-place (0 DB scans on next /api/leaderboard)
+  await ok("POST", "/api/cats/state", {
+    contentType: "text/plain;charset=UTF-8",
+    body: {
+      userId: alice.userId,
+      clientSecret: alice.clientSecret,
+      state: {
+        v: 1,
+        base: { lifetime: 1000, balance: 1000 },
+        prepaid: {},
+        bought: {},
+        paid: {},
+        equipped: { shirt: ["shirt-tee", 1000], coat: ["coat-white", 2000] },
+        public: { on: true, at: 2000 },
+        rewarded: { day: "", answers: {}, notes: 0, uploads: 0 },
+        log: [],
+      },
+    },
+  });
+  queries = [];
+  const lb2 = await ok("GET", "/api/leaderboard?sort=answers");
+  assert.equal(
+    queries.filter((sql) => /FROM identities/i.test(sql)).length,
+    0,
+    "publishCat updated leaderboardCache in-place without invalidating it"
+  );
+  const aliceEntry2 = lb2.entries.find((e) => e.userId === alice.userId);
+  assert.equal(aliceEntry2.cat.equipped.coat, "coat-white");
+
+  // 4) Legacy row fallback: solved_count = -1 still returns accurate solvedCount from progress_json
+  db.sqlite.prepare("UPDATE user_progress SET solved_count = -1 WHERE user_id = ?").run(alice.userId);
+  invalidateLeaderboardCache();
+  const lbLegacyRow = await ok("GET", "/api/leaderboard?sort=answers");
+  assert.equal(
+    lbLegacyRow.entries.find((e) => e.userId === alice.userId).solvedCount,
+    expectedAliceSolved,
+    "solved_count = -1 falls back transparently to progress_json"
+  );
+
+  // 5) Pre-migration DB (no solved_count column at all) falls back safely on both persistProgress & leaderboard
+  const preMigDb = makeDb();
+  preMigDb.sqlite.exec(`
+    DROP TABLE user_progress;
+    CREATE TABLE user_progress (
+      user_id TEXT PRIMARY KEY,
+      progress_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1
+    );
+  `);
+  const preEnv = { DB: preMigDb, ADMIN_PASSWORD: env.ADMIN_PASSWORD };
+  const preSaveRes = await worker.fetch(
+    new Request("https://api.test/api/progress", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
+      body: JSON.stringify({
+        userId: "u_premig",
+        clientSecret: "premig-secret-123456",
+        identity: { name: "קדם", emoji: "🦉", category: "חיות" },
+        progress: { attempts: { q1: { isCorrect: true, selected: 0, answeredAt: 1 }, q2: { isCorrect: false, selected: 1, answeredAt: 2 } } },
+      }),
+    }),
+    preEnv,
+    ctx
+  );
+  assert.equal(preSaveRes.status, 200);
+  invalidateLeaderboardCache();
+  const preLbRes = await worker.fetch(new Request("https://api.test/api/leaderboard"), preEnv, ctx);
+  assert.equal(preLbRes.status, 200);
+  const preLb = await preLbRes.json();
+  assert.equal(preLb.entries.find((e) => e.userId === "u_premig")?.solvedCount, 2);
+  invalidateLeaderboardCache();
+}
+console.log("✓ solved_count column and in-place leaderboard cache");
 
 // --- before migration 0018 the versions still move ---------------------------
 {

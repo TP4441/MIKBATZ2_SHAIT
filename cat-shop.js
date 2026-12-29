@@ -723,21 +723,28 @@
       refreshState();
     }
     if (state.owner !== ctx.userId) return false;
-    const body = JSON.stringify(toShared(state, ctx.userId));
+    const sharedState = toShared(state, ctx.userId);
+    const body = JSON.stringify(sharedState);
     sentState = body;
+    const useSimplePost = Boolean(ctx.simplePost);
+    const payloadBody = useSimplePost
+      ? JSON.stringify({ userId: ctx.userId, clientSecret: ctx.clientSecret, state: sharedState })
+      : `{"state":${body}}`;
     let data = null;
     try {
       const res = await fetch(`${ctx.apiBase}/api/cats/state`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          "X-User-Id": ctx.userId,
-          "X-Client-Secret": ctx.clientSecret,
-        },
-        body: `{"state":${body}}`,
+        method: useSimplePost ? "POST" : "PUT",
+        headers: useSimplePost
+          ? { "Content-Type": "text/plain;charset=UTF-8" }
+          : {
+              "Content-Type": "application/json",
+              "X-User-Id": ctx.userId,
+              "X-Client-Secret": ctx.clientSecret,
+            },
+        body: payloadBody,
         cache: "no-store",
         // Browsers refuse large keepalive bodies.
-        keepalive: keepalive && body.length < 30000,
+        keepalive: keepalive && payloadBody.length < 30000,
       });
       if (res.ok) data = await res.json();
     } catch {

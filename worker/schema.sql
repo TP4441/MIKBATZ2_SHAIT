@@ -89,7 +89,8 @@ CREATE TABLE IF NOT EXISTS user_progress (
   user_id TEXT PRIMARY KEY,
   progress_json TEXT NOT NULL,
   updated_at INTEGER NOT NULL,
-  version INTEGER NOT NULL DEFAULT 1
+  version INTEGER NOT NULL DEFAULT 1,
+  solved_count INTEGER NOT NULL DEFAULT -1
 );
 
 CREATE TABLE IF NOT EXISTS sync_rate_limit (
@@ -268,7 +269,6 @@ CREATE TABLE IF NOT EXISTS custom_questions (
 
 CREATE INDEX IF NOT EXISTS idx_custom_questions_status ON custom_questions(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_custom_questions_submitter ON custom_questions(submitted_by_user_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_custom_questions_kind_subject ON custom_questions(kind, subject, topic);
 
 CREATE TABLE IF NOT EXISTS cat_profiles (
   user_id TEXT PRIMARY KEY,

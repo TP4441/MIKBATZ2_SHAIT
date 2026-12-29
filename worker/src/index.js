@@ -14,7 +14,7 @@ const ADMIN_SESSION_TOUCH_INTERVAL_MS = 60 * 1000; // Throttle admin session las
 const UNUSED_PHANTOM_MAX_SPAN_MS = 15 * 1000; // Short-lived empty visits (< 15s) eligible for manual cleanup
 const UNUSED_PHANTOM_GRACE_MS = 5 * 60 * 1000;
 const UNUSED_STALE_INACTIVE_MS = 24 * 60 * 60 * 1000; // Empty profiles inactive >= 24h eligible for manual cleanup
-const LEADERBOARD_CACHE_TTL_MS = 60 * 1000; // 60s in-memory leaderboard cache (was 45s)
+const LEADERBOARD_CACHE_TTL_MS = 180 * 1000; // 180s in-memory leaderboard cache (updated in-place on writes)
 const ONLINE_USERS_CACHE_TTL_MS = 20 * 1000; // 20s in-memory cache for online users list
 const SYNC_META_CACHE_TTL_MS = 10 * 1000; // 10s in-memory cache for sync_meta (community_version + announcement)
 const BOOTSTRAP_IDENTITY_CACHE_TTL_MS = 60 * 1000; // 60s in-memory cache for takenNames & customIdentities
@@ -28,7 +28,7 @@ const VALID_USER_ROLES = new Set(["user", "supervisor"]);
 // Bump on every Worker deploy (YYYY.MM.DD.N).
 import catLedger from "../../cat-ledger.js";
 
-const WORKER_VERSION = "2026.12.28.1";
+const WORKER_VERSION = "2026.12.30.1";
 const WORKER_SCHEMA_VERSION = 14;
 const DELTA_MAX_CHANGES = 200; // above this a full payload is cheaper and safer
 const CHANGE_LOG_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -86,7 +86,8 @@ let cfAnalyticsCache = { fetchedAt: 0, data: null };
 // Never share pending Promises across requests (Cloudflare handle_cross_request_promise_resolution).
 let communityCache = { version: 0, data: null };
 let communityInvalidationEpoch = 0;
-let customQuestionsCache = { version: 0, items: null };
+let customQuestionsCache = { version: 0, items: null, responseJson: null };
+let customQuestionsInvalidationEpoch = 0;
 let lastChangeLogPruneAt = 0;
 
 let leaderboardCache = { entries: null, fetchedAt: 0 };
@@ -121,6 +122,11 @@ let r2PendingClassBState = {
 function invalidateCommunityCache() {
   communityInvalidationEpoch += 1;
   communityCache = { version: 0, data: null };
+}
+
+function invalidateCustomQuestionsCache() {
+  customQuestionsInvalidationEpoch += 1;
+  customQuestionsCache = { version: 0, items: null, responseJson: null };
 }
 
 function invalidateLeaderboardCache() {
@@ -1491,11 +1497,21 @@ async function getCommunityVersion(db) {
 
 // `changes` lists what was touched: [{ kind: "note"|"problem"|"override"|"custom", qId, owner }].
 // Omit it for wide edits (rename, block, import); clients then get everything.
+const CUSTOM_DELTA_BATCH_LIMIT = 50;
+
 async function writeVersionBump(db, now, changes, custom) {
-  const list =
-    Array.isArray(changes) && changes.length > 0 && changes.length <= DELTA_MAX_CHANGES
-      ? changes
-      : [{ kind: "full" }];
+  let list;
+  if (custom) {
+    list =
+      Array.isArray(changes) && changes.length > 0 && changes.length <= CUSTOM_DELTA_BATCH_LIMIT
+        ? changes
+        : [{ kind: "custom_full" }];
+  } else {
+    list =
+      Array.isArray(changes) && changes.length > 0 && changes.length <= DELTA_MAX_CHANGES
+        ? changes
+        : [{ kind: "full" }];
+  }
   const upsert = db
     .prepare(
       custom
@@ -1569,7 +1585,7 @@ async function bumpCustomQuestionsVersion(db, qIds, now = Date.now()) {
     qIds.map((qId) => ({ kind: "custom", qId })),
     true
   );
-  invalidateCommunityCache();
+  invalidateCustomQuestionsCache();
   invalidateSyncMetaCache();
   const meta = await getSyncMetaState(db, now).catch(() => null);
   return meta?.customQuestionsVersion || null;
@@ -2014,33 +2030,72 @@ async function getCachedCustomQuestions(db, version) {
   if (safeVersion > 0 && customQuestionsCache.version === safeVersion && customQuestionsCache.items) {
     return customQuestionsCache.items;
   }
-  const epochBefore = communityInvalidationEpoch;
+  const epochBefore = customQuestionsInvalidationEpoch;
   const res = await db.prepare(APPROVED_CUSTOM_SQL).all().catch(() => null);
   if (!res) return [];
   const items = (res.results || []).map(customFromRow);
-  if (safeVersion > 0 && epochBefore === communityInvalidationEpoch) {
-    customQuestionsCache = { version: safeVersion, items };
+  if (safeVersion > 0 && epochBefore === customQuestionsInvalidationEpoch && safeVersion >= customQuestionsCache.version) {
+    customQuestionsCache = {
+      version: safeVersion,
+      items,
+      responseJson: JSON.stringify({ ok: true, version: safeVersion, items }),
+    };
   }
   return items;
+}
+
+async function getAtomicCustomQuestionsSnapshot(db, expectedVersion = 0) {
+  if (
+    expectedVersion > 0 &&
+    customQuestionsCache.version === expectedVersion &&
+    customQuestionsCache.responseJson
+  ) {
+    return customQuestionsCache;
+  }
+  const epochBefore = customQuestionsInvalidationEpoch;
+  const [meta, all] = await db.batch([
+    db.prepare("SELECT custom_questions_version FROM sync_meta WHERE id = 1"),
+    db.prepare(APPROVED_CUSTOM_SQL),
+  ]);
+  const version = Number(meta.results?.[0]?.custom_questions_version) || 0;
+  const items = (all.results || []).map(customFromRow);
+  const responseJson = JSON.stringify({ ok: true, version, items });
+  const snapshot = { version, items, responseJson };
+  if (version > 0 && epochBefore === customQuestionsInvalidationEpoch && version >= customQuestionsCache.version) {
+    customQuestionsCache = snapshot;
+  }
+  return snapshot;
 }
 
 // Only what changed between `since` and `current`; null means "send everything".
 // An entry that is null was deleted.
 async function buildCommunityDelta(db, since, current) {
   if (!(since > 0) || current <= since || current - since > DELTA_MAX_CHANGES) return null;
-  const log = await db
-    .prepare(
-      `SELECT version, kind, q_id, owner_user_id FROM community_changes
-       WHERE version > ? AND version <= ? LIMIT ${DELTA_MAX_CHANGES + 1}`
-    )
-    .bind(since, current)
-    .all()
-    .catch(() => null);
-  const rows = log?.results || [];
-  if (rows.length === 0 || rows.length > DELTA_MAX_CHANGES) return null;
+  const [nonCustomLog, customVersionsRes] = await db
+    .batch([
+      db
+        .prepare(
+          `SELECT version, kind, q_id, owner_user_id FROM community_changes
+           WHERE version > ? AND version <= ? AND kind NOT IN ('custom', 'custom_full')
+           LIMIT ${DELTA_MAX_CHANGES + 1}`
+        )
+        .bind(since, current),
+      db
+        .prepare(
+          `SELECT COUNT(DISTINCT version) AS cnt FROM community_changes
+           WHERE version > ? AND version <= ? AND kind IN ('custom', 'custom_full')`
+        )
+        .bind(since, current),
+    ])
+    .catch(() => [null, null]);
+  if (!nonCustomLog || !customVersionsRes) return null;
+  const rows = nonCustomLog.results || [];
+  if (rows.length > DELTA_MAX_CHANGES) return null;
   if (rows.some((r) => r.kind === "full")) return null;
   // Every version in the range must be logged (old Worker, pruning, failed write).
-  if (new Set(rows.map((r) => Number(r.version))).size !== current - since) return null;
+  const nonCustomVersions = new Set(rows.map((r) => Number(r.version))).size;
+  const customVersions = Number(customVersionsRes.results?.[0]?.cnt) || 0;
+  if (nonCustomVersions + customVersions !== current - since) return null;
 
   const pairs = (kind) => [
     ...new Map(
@@ -2137,6 +2192,7 @@ async function handleBootstrap(env, request = null) {
 
   return jsonResponse({
     ok: true,
+    simplePost: true,
     communityVersion,
     ...communityData,
     ...(slim ? { customQuestionsVersion } : { customQuestions }),
@@ -2208,9 +2264,17 @@ function parseClientVersion(raw) {
 
 async function handlePoll(request, env) {
   const url = new URL(request.url);
-  // New clients send these as headers so the URL, and with it the browser's
-  // CORS preflight cache entry, stays the same. Older clients use the query.
-  const param = (header, query) => {
+  let body = null;
+  if (request.method.toUpperCase() === "POST") {
+    body = await readJsonBody(request);
+    if (!body) return errorResponse("Invalid JSON", 400);
+  }
+  // Simple POST clients send JSON body (no CORS preflight); older clients use
+  // headers or query string.
+  const param = (header, query, bodyKey = query) => {
+    if (body && Object.prototype.hasOwnProperty.call(body, bodyKey) && body[bodyKey] !== undefined && body[bodyKey] !== null) {
+      return String(body[bodyKey]);
+    }
     const value = request.headers.get(header);
     return value !== null ? value : url.searchParams.get(query);
   };
@@ -2222,10 +2286,11 @@ async function handlePoll(request, env) {
     slimCustom: param("X-Custom-Questions", "cq") === "1",
     delta: param("X-Delta", "delta") === "1",
   };
-  const touchPresence = param("X-Touch-Presence", "touchPresence") !== "0";
+  const rawTouchPresence = param("X-Touch-Presence", "touchPresence");
+  const touchPresence = rawTouchPresence !== "0" && body?.touchPresence !== false;
 
-  const userId = String(request.headers.get("X-User-Id") || "").trim();
-  const clientSecret = String(request.headers.get("X-Client-Secret") || "");
+  const userId = String(body?.userId || request.headers.get("X-User-Id") || "").trim();
+  const clientSecret = String(body?.clientSecret || request.headers.get("X-Client-Secret") || "");
   const hasAuthHeaders = Boolean(userId && clientSecret);
   const hasAdminAuthHeader = Boolean((request.headers.get("Authorization") || "").trim());
 
@@ -2313,52 +2378,86 @@ async function handlePublicCustomQuestions(request, env) {
   const url = new URL(request.url);
   const wanted = parseClientVersion(url.searchParams.get("v"));
   const since = parseClientVersion(url.searchParams.get("since"));
+  const now = Date.now();
   const readVersion = env.DB.prepare("SELECT custom_questions_version FROM sync_meta WHERE id = 1");
-  const reply = (version, body) => {
-    const res = jsonResponse({ ok: true, version, ...body });
-    res.headers.set("Cache-Control", wanted > 0 && wanted === version ? "public, max-age=31536000, immutable" : "no-store");
-    return res;
-  };
+  const makeHeaders = (version) => ({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": wanted > 0 && wanted === version ? "public, max-age=31536000, immutable" : "no-store",
+    ...CORS_HEADERS,
+  });
+  const reply = (version, body) =>
+    new Response(JSON.stringify({ ok: true, version, ...body }), {
+      status: 200,
+      headers: makeHeaders(version),
+    });
+  const replySnapshot = (snapshot) =>
+    new Response(snapshot.responseJson, {
+      status: 200,
+      headers: makeHeaders(snapshot.version),
+    });
 
-  // Version and questions are read in one batch (a transaction), so old
-  // content can never be stored under a newer version.
-  if (since > 0) {
+  // Lightweight version check via syncMetaCache; bypass cache only if the caller
+  // knows a newer version or asks for a delta at/above our cached version.
+  const cachedMeta = await getCachedSyncMetaState(env.DB, now);
+  let version = cachedMeta.customQuestionsVersion;
+  if (!(version > 0) || (wanted > 0 && wanted > version) || (since > 0 && since >= version)) {
+    const row = await readVersion.first().catch(() => null);
+    version = Number(row?.custom_questions_version) || version || 0;
+  }
+
+  // Already up to date: 0 reads from custom_questions or community_changes.
+  if (since > 0 && version > 0 && version === since) {
+    return reply(version, { since, items: [], removed: [] });
+  }
+
+  // Two-phase delta: validate continuity in community_changes BEFORE touching custom_questions.
+  if (since > 0 && version > since && version - since <= DELTA_MAX_CHANGES) {
     try {
-      const [meta, log, changed] = await env.DB.batch([
-        readVersion,
-        env.DB
-          .prepare(
-            `SELECT custom_version, kind, q_id FROM community_changes
-             WHERE custom_version > ? ORDER BY custom_version LIMIT ${DELTA_MAX_CHANGES + 1}`
-          )
-          .bind(since),
-        env.DB
-          .prepare(
-            `SELECT ${CUSTOM_PUBLIC_COLUMNS} FROM custom_questions
-             WHERE status = 'approved'
-               AND q_id IN (SELECT q_id FROM community_changes WHERE custom_version > ? AND kind = 'custom')`
-          )
-          .bind(since),
-      ]);
-      const version = Number(meta.results?.[0]?.custom_questions_version) || 0;
+      const log = await env.DB
+        .prepare(
+          `SELECT custom_version, kind, q_id FROM community_changes
+           WHERE custom_version > ? AND custom_version <= ?
+           ORDER BY custom_version
+           LIMIT ${DELTA_MAX_CHANGES + 1}`
+        )
+        .bind(since, version)
+        .all();
       const rows = log.results || [];
       const continuous =
-        version > since &&
+        rows.length > 0 &&
         rows.length <= DELTA_MAX_CHANGES &&
-        !rows.some((r) => r.kind === "full") &&
+        !rows.some((r) => r.kind === "full" || r.kind === "custom_full") &&
         new Set(rows.map((r) => Number(r.custom_version))).size === version - since;
       if (continuous) {
-        const items = (changed.results || []).map(customFromRow);
-        const kept = new Set(items.map((q) => q.id));
-        const removed = [...new Set(rows.map((r) => r.q_id))].filter((id) => !kept.has(id));
-        return reply(version, { since, items, removed });
+        const qIds = [...new Set(rows.filter((r) => r.kind === "custom" && r.q_id).map((r) => r.q_id))];
+        const [meta, changed] = await env.DB.batch([
+          readVersion,
+          qIds.length > 0
+            ? env.DB
+                .prepare(
+                  `SELECT ${CUSTOM_PUBLIC_COLUMNS} FROM custom_questions
+                   WHERE status = 'approved'
+                     AND q_id IN (SELECT value FROM json_each(?))`
+                )
+                .bind(JSON.stringify(qIds))
+            : env.DB.prepare("SELECT 1 WHERE 0"),
+        ]);
+        const metaVersion = Number(meta.results?.[0]?.custom_questions_version) || 0;
+        if (metaVersion === version) {
+          const items = (changed.results || []).map(customFromRow);
+          const kept = new Set(items.map((q) => q.id));
+          const removed = qIds.filter((id) => !kept.has(id));
+          return reply(version, { since, items, removed });
+        }
+        version = metaVersion;
       }
     } catch {
       /* no change log yet: fall through to the full list */
     }
   }
-  const [meta, all] = await env.DB.batch([readVersion, env.DB.prepare(APPROVED_CUSTOM_SQL)]);
-  return reply(Number(meta.results?.[0]?.custom_questions_version) || 0, { items: (all.results || []).map(customFromRow) });
+
+  const snapshot = await getAtomicCustomQuestionsSnapshot(env.DB, version);
+  return replySnapshot(snapshot);
 }
 
 async function handleOnlineUsers(env) {
@@ -2428,131 +2527,111 @@ function adjustLeaderboardNotesInCache(userId, delta, profile = null, now = Date
   }
 }
 
+function countSolvedAttempts(prog) {
+  return prog?.attempts && typeof prog.attempts === "object" && !Array.isArray(prog.attempts)
+    ? Object.keys(prog.attempts).length
+    : 0;
+}
+
+function updateLeaderboardCatInCache(userId, cat) {
+  leaderboardInvalidationEpoch += 1;
+  if (!leaderboardCache.entries || !userId) return;
+  const entry = leaderboardCache.entries.find((e) => e.userId === userId);
+  if (entry) {
+    entry.cat = cat;
+  }
+}
+
 async function fetchLeaderboardBaseEntries(db) {
+  const buildQuery = ({ withSolvedCount, withCats }) => `
+    WITH notes_agg AS (
+      SELECT
+        user_id,
+        COUNT(*) AS cnt,
+        MAX(updated_at) AS max_updated_at
+      FROM community_notes
+      WHERE TRIM(text) != ''
+         OR (images_json IS NOT NULL AND images_json != '' AND images_json != '[]')
+      GROUP BY user_id
+    )
+    SELECT
+      i.user_id AS userId,
+      i.name,
+      i.emoji,
+      i.category,
+      i.last_seen_at AS lastSeenAt,
+      ${withSolvedCount ? "up.solved_count AS solvedCount, CASE WHEN up.solved_count >= 0 THEN NULL ELSE up.progress_json END AS progressJson" : "NULL AS solvedCount, up.progress_json AS progressJson"},
+      COALESCE(n.cnt, 0) AS notesCount,
+      ${withCats ? "cp.level AS catLevel, cp.equipped_json AS catEquippedJson" : "NULL AS catLevel, NULL AS catEquippedJson"}
+    FROM identities i
+    LEFT JOIN user_progress up
+      ON i.user_id = up.user_id
+    LEFT JOIN notes_agg n
+      ON i.user_id = n.user_id
+    ${withCats ? "LEFT JOIN cat_profiles cp ON i.user_id = cp.user_id" : ""}
+    WHERE i.name != ''
+      AND COALESCE(i.blocked, 0) = 0
+      AND i.user_id NOT IN (SELECT user_id FROM blocked_users)
+    UNION ALL
+    SELECT
+      ? AS userId,
+      ? AS name,
+      ? AS emoji,
+      ? AS category,
+      n.max_updated_at AS lastSeenAt,
+      NULL AS solvedCount,
+      NULL AS progressJson,
+      n.cnt AS notesCount,
+      NULL AS catLevel,
+      NULL AS catEquippedJson
+    FROM notes_agg n
+    WHERE n.user_id = ?
+      AND n.cnt > 0
+      AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = ?)`;
+
+  const runQuery = (opts) =>
+    db
+      .prepare(buildQuery(opts))
+      .bind(
+        DR_HATUL_NOTE_USER_ID,
+        DR_HATUL_NOTE_AUTHOR,
+        DR_HATUL_NOTE_EMOJI,
+        DR_HATUL_NOTE_CATEGORY,
+        DR_HATUL_NOTE_USER_ID,
+        DR_HATUL_NOTE_USER_ID
+      )
+      .all();
+
+  let withSolvedCount = true;
+  let withCats = true;
   let results;
-  try {
-    ({ results } = await db
-      .prepare(
-        `WITH notes_agg AS (
-           SELECT
-             user_id,
-             COUNT(*) AS cnt,
-             MAX(updated_at) AS max_updated_at
-           FROM community_notes
-           WHERE TRIM(text) != ''
-              OR (images_json IS NOT NULL AND images_json != '' AND images_json != '[]')
-           GROUP BY user_id
-         )
-         SELECT
-           i.user_id AS userId,
-           i.name,
-           i.emoji,
-           i.category,
-           i.last_seen_at AS lastSeenAt,
-           up.progress_json AS progressJson,
-           COALESCE(n.cnt, 0) AS notesCount,
-           cp.level AS catLevel,
-           cp.equipped_json AS catEquippedJson
-         FROM identities i
-         LEFT JOIN user_progress up
-           ON i.user_id = up.user_id
-         LEFT JOIN notes_agg n
-           ON i.user_id = n.user_id
-         LEFT JOIN cat_profiles cp
-           ON i.user_id = cp.user_id
-         WHERE i.name != ''
-           AND COALESCE(i.blocked, 0) = 0
-           AND i.user_id NOT IN (SELECT user_id FROM blocked_users)
-         UNION ALL
-         SELECT
-           ? AS userId,
-           ? AS name,
-           ? AS emoji,
-           ? AS category,
-           n.max_updated_at AS lastSeenAt,
-           NULL AS progressJson,
-           n.cnt AS notesCount,
-           NULL AS catLevel,
-           NULL AS catEquippedJson
-         FROM notes_agg n
-         WHERE n.user_id = ?
-           AND n.cnt > 0
-           AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = ?)`
-      )
-      .bind(
-        DR_HATUL_NOTE_USER_ID,
-        DR_HATUL_NOTE_AUTHOR,
-        DR_HATUL_NOTE_EMOJI,
-        DR_HATUL_NOTE_CATEGORY,
-        DR_HATUL_NOTE_USER_ID,
-        DR_HATUL_NOTE_USER_ID
-      )
-      .all());
-  } catch (err) {
-    if (!/no such table.*cat_profiles/i.test(String(err?.message || err))) throw err;
-    ({ results } = await db
-      .prepare(
-        `WITH notes_agg AS (
-           SELECT
-             user_id,
-             COUNT(*) AS cnt,
-             MAX(updated_at) AS max_updated_at
-           FROM community_notes
-           WHERE TRIM(text) != ''
-              OR (images_json IS NOT NULL AND images_json != '' AND images_json != '[]')
-           GROUP BY user_id
-         )
-         SELECT
-           i.user_id AS userId,
-           i.name,
-           i.emoji,
-           i.category,
-           i.last_seen_at AS lastSeenAt,
-           up.progress_json AS progressJson,
-           COALESCE(n.cnt, 0) AS notesCount,
-           NULL AS catLevel,
-           NULL AS catEquippedJson
-         FROM identities i
-         LEFT JOIN user_progress up
-           ON i.user_id = up.user_id
-         LEFT JOIN notes_agg n
-           ON i.user_id = n.user_id
-         WHERE i.name != ''
-           AND COALESCE(i.blocked, 0) = 0
-           AND i.user_id NOT IN (SELECT user_id FROM blocked_users)
-         UNION ALL
-         SELECT
-           ? AS userId,
-           ? AS name,
-           ? AS emoji,
-           ? AS category,
-           n.max_updated_at AS lastSeenAt,
-           NULL AS progressJson,
-           n.cnt AS notesCount,
-           NULL AS catLevel,
-           NULL AS catEquippedJson
-         FROM notes_agg n
-         WHERE n.user_id = ?
-           AND n.cnt > 0
-           AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = ?)`
-      )
-      .bind(
-        DR_HATUL_NOTE_USER_ID,
-        DR_HATUL_NOTE_AUTHOR,
-        DR_HATUL_NOTE_EMOJI,
-        DR_HATUL_NOTE_CATEGORY,
-        DR_HATUL_NOTE_USER_ID,
-        DR_HATUL_NOTE_USER_ID
-      )
-      .all());
+  while (true) {
+    try {
+      ({ results } = await runQuery({ withSolvedCount, withCats }));
+      break;
+    } catch (err) {
+      const msg = String(err?.message || err);
+      if (withSolvedCount && /(no such column|has no column named).*solved_count/i.test(msg)) {
+        withSolvedCount = false;
+        continue;
+      }
+      if (withCats && /no such table.*cat_profiles/i.test(msg)) {
+        withCats = false;
+        continue;
+      }
+      throw err;
+    }
   }
 
   const entries = [];
   for (const r of results || []) {
-    const parsed = r.progressJson ? parseJsonSafe(r.progressJson, null) : null;
-    const solvedCount = parsed?.attempts && typeof parsed.attempts === "object"
-      ? Object.keys(parsed.attempts).length
-      : 0;
+    let solvedCount;
+    if (r.solvedCount !== null && r.solvedCount !== undefined && Number(r.solvedCount) >= 0) {
+      solvedCount = Number(r.solvedCount);
+    } else {
+      const parsed = r.progressJson ? parseJsonSafe(r.progressJson, null) : null;
+      solvedCount = countSolvedAttempts(parsed);
+    }
     const notesCount = Number(r.notesCount) || 0;
     if (solvedCount <= 0 && notesCount <= 0) continue;
     const catEquipped = r.catEquippedJson ? parseJsonSafe(r.catEquippedJson, null) : null;
@@ -3803,19 +3882,30 @@ async function persistProgress(db, userId, identity, incomingProgress, replace, 
 
     const now = Date.now();
     const nextVersion = (Number(existingRow?.version) || 0) + 1;
-    const write = existingRow
-      ? db.prepare(
-          "UPDATE user_progress SET progress_json = ?, updated_at = ?, version = ? WHERE user_id = ? AND version = ?"
-        ).bind(serialized, now, nextVersion, userId, existingRow.version)
-      : db.prepare(
-          "INSERT INTO user_progress (user_id, progress_json, updated_at, version) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING"
-        ).bind(userId, serialized, now, nextVersion);
-    const result = await write.run();
+    const solvedCount = countSolvedAttempts(merged);
+    let result;
+    try {
+      const write = existingRow
+        ? db.prepare(
+            "UPDATE user_progress SET progress_json = ?, updated_at = ?, version = ?, solved_count = ? WHERE user_id = ? AND version = ?"
+          ).bind(serialized, now, nextVersion, solvedCount, userId, existingRow.version)
+        : db.prepare(
+            "INSERT INTO user_progress (user_id, progress_json, updated_at, version, solved_count) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING"
+          ).bind(userId, serialized, now, nextVersion, solvedCount);
+      result = await write.run();
+    } catch (err) {
+      if (!/(no such column|has no column named).*solved_count/i.test(String(err?.message || err))) throw err;
+      const legacyWrite = existingRow
+        ? db.prepare(
+            "UPDATE user_progress SET progress_json = ?, updated_at = ?, version = ? WHERE user_id = ? AND version = ?"
+          ).bind(serialized, now, nextVersion, userId, existingRow.version)
+        : db.prepare(
+            "INSERT INTO user_progress (user_id, progress_json, updated_at, version) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING"
+          ).bind(userId, serialized, now, nextVersion);
+      result = await legacyWrite.run();
+    }
     if (result.meta.changes === 0) continue;
 
-    const solvedCount = merged?.attempts && typeof merged.attempts === "object"
-      ? Object.keys(merged.attempts).length
-      : 0;
     updateLeaderboardCacheForUser(userId, identity, solvedCount, now);
 
     return jsonResponse({
@@ -4114,17 +4204,34 @@ async function handleSyncLink(request, env) {
     }
     finalUpdatedAt = now;
     finalVersion = (Number(existingRow?.version) || 0) + 1;
-    await env.DB
-      .prepare(
-        `INSERT INTO user_progress (user_id, progress_json, updated_at, version)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(user_id) DO UPDATE SET
-           progress_json = excluded.progress_json,
-           updated_at = excluded.updated_at,
-           version = excluded.version`
-      )
-      .bind(target.user_id, serialized, finalUpdatedAt, finalVersion)
-      .run();
+    const finalSolvedCount = countSolvedAttempts(finalProgress);
+    try {
+      await env.DB
+        .prepare(
+          `INSERT INTO user_progress (user_id, progress_json, updated_at, version, solved_count)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             progress_json = excluded.progress_json,
+             updated_at = excluded.updated_at,
+             version = excluded.version,
+             solved_count = excluded.solved_count`
+        )
+        .bind(target.user_id, serialized, finalUpdatedAt, finalVersion, finalSolvedCount)
+        .run();
+    } catch (err) {
+      if (!/(no such column|has no column named).*solved_count/i.test(String(err?.message || err))) throw err;
+      await env.DB
+        .prepare(
+          `INSERT INTO user_progress (user_id, progress_json, updated_at, version)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             progress_json = excluded.progress_json,
+             updated_at = excluded.updated_at,
+             version = excluded.version`
+        )
+        .bind(target.user_id, serialized, finalUpdatedAt, finalVersion)
+        .run();
+    }
     invalidateLeaderboardCache();
   }
 
@@ -7080,9 +7187,9 @@ async function checkCatWriteRate(db, userId, now = Date.now()) {
 }
 
 // Every cat write requires an identity that already exists: this never creates one.
-async function authenticateCatRequest(request, env) {
-  const userId = String(request.headers.get("X-User-Id") || "").trim();
-  const clientSecret = String(request.headers.get("X-Client-Secret") || "");
+async function authenticateCatRequest(request, env, body = null) {
+  const userId = String(request.headers.get("X-User-Id") || body?.userId || "").trim();
+  const clientSecret = String(request.headers.get("X-Client-Secret") || body?.clientSecret || "");
   if (!userId || !clientSecret) {
     return { ok: false, status: 403, error: "Missing identity headers" };
   }
@@ -7200,7 +7307,7 @@ function validateCatPoints(raw) {
 async function handlePutMyCatPoints(request, env) {
   const body = await readJsonBody(request);
   if (!body) return errorResponse("Invalid JSON", 400);
-  const auth = await authenticateCatRequest(request, env);
+  const auth = await authenticateCatRequest(request, env, body);
   if (!auth.ok) return authFailureResponse(auth);
   const saved = await saveCatPoints(env.DB, auth.userId, body);
   if (!saved.ok) return errorResponse("Invalid points", 400);
@@ -7297,17 +7404,18 @@ async function publishCat(db, userId, state, lifetime, profile) {
   if (!state.public.on) {
     if (profile) {
       await db.batch(catProfileRemovalStatements(db, userId));
-      invalidateLeaderboardCache();
+      updateLeaderboardCatInCache(userId, null);
     }
     return;
   }
-  const equipped = JSON.stringify(catLedger.equippedIds(state));
+  const equippedObj = catLedger.equippedIds(state);
+  const equipped = JSON.stringify(equippedObj);
   const level = Math.min(100, catLedger.levelForLifetime(lifetime).level);
   if (profile && profile.equipped_json === equipped && Number(profile.level) === level) return;
   // Over the limit the public cat waits for a later sync; the state is saved.
   if (!(await checkCatWriteRate(db, userId))) return;
   await upsertCatProfile(db, userId, equipped, level, Date.now());
-  invalidateLeaderboardCache();
+  updateLeaderboardCatInCache(userId, { level, equipped: equippedObj });
 }
 
 async function upsertCatProfile(db, userId, equippedJson, level, now) {
@@ -7330,7 +7438,7 @@ async function upsertCatProfile(db, userId, equippedJson, level, now) {
 async function handlePutMyCatState(request, env) {
   const body = await readJsonBody(request);
   if (!body) return errorResponse("Invalid JSON", 400);
-  const auth = await authenticateCatRequest(request, env);
+  const auth = await authenticateCatRequest(request, env, body);
   if (!auth.ok) return authFailureResponse(auth);
   const saved = await saveCatState(env.DB, auth.userId, body.state);
   if (!saved.ok) return errorResponse(saved.error, saved.status);
@@ -7366,14 +7474,14 @@ async function handleAdminSetCatPoints(request, env, userId) {
 async function handlePutMyCat(request, env) {
   const body = await readJsonBody(request);
   if (!body) return errorResponse("Invalid JSON", 400);
-  const auth = await authenticateCatRequest(request, env);
+  const auth = await authenticateCatRequest(request, env, body);
   if (!auth.ok) return authFailureResponse(auth);
 
   // Opt-out: delete the public profile entirely. Never rate limited.
   if (body.visible === false) {
     await hideSharedCat(env.DB, auth.userId);
     await env.DB.batch(catProfileRemovalStatements(env.DB, auth.userId));
-    invalidateLeaderboardCache();
+    updateLeaderboardCatInCache(auth.userId, null);
     return jsonResponse({ ok: true, visible: false });
   }
   if (body.visible !== true) return errorResponse("visible must be true or false", 400);
@@ -7393,7 +7501,7 @@ async function handlePutMyCat(request, env) {
   }
 
   await upsertCatProfile(env.DB, auth.userId, JSON.stringify(validated.equipped), level, now);
-  invalidateLeaderboardCache();
+  updateLeaderboardCatInCache(auth.userId, { level, equipped: validated.equipped });
   const row = await env.DB
     .prepare(`${CAT_SELECT_SQL} WHERE p.user_id = ?`)
     .bind(auth.userId)
@@ -7411,23 +7519,29 @@ async function handleDeleteMyCat(request, env) {
   if (!auth.ok) return authFailureResponse(auth);
   await hideSharedCat(env.DB, auth.userId);
   await env.DB.batch(catProfileRemovalStatements(env.DB, auth.userId));
+  updateLeaderboardCatInCache(auth.userId, null);
   return jsonResponse({ ok: true, visible: false });
 }
 
 async function handleListCats(request, env, url) {
-  const sortParam = url.searchParams.get("sort");
+  let body = null;
+  if (request.method.toUpperCase() === "POST") {
+    body = await readJsonBody(request);
+    if (!body) return errorResponse("Invalid JSON", 400);
+  }
+  const sortParam = body?.sort ?? url.searchParams.get("sort");
   const sort = ["recent", "level", "random"].includes(sortParam) ? sortParam : "recent";
-  const query = String(url.searchParams.get("q") || "").trim().slice(0, 40);
-  const limit = Math.min(100, Math.max(1, Math.floor(Number(url.searchParams.get("limit"))) || 60));
+  const query = String(body?.q ?? url.searchParams.get("q") ?? "").trim().slice(0, 40);
+  const limit = Math.min(100, Math.max(1, Math.floor(Number(body?.limit ?? url.searchParams.get("limit"))) || 60));
   const offset = Math.min(
     CAT_MAX_LIST_OFFSET,
-    Math.max(0, Math.floor(Number(url.searchParams.get("offset"))) || 0)
+    Math.max(0, Math.floor(Number(body?.offset ?? url.searchParams.get("offset"))) || 0)
   );
 
   // Optional auth: only used to mark isMine / likedToday, never required.
   let viewerId = "";
-  const headerUserId = String(request.headers.get("X-User-Id") || "").trim();
-  const headerSecret = String(request.headers.get("X-Client-Secret") || "");
+  const headerUserId = String(request.headers.get("X-User-Id") || body?.userId || "").trim();
+  const headerSecret = String(request.headers.get("X-Client-Secret") || body?.clientSecret || "");
   if (headerUserId && headerSecret) {
     const auth = await verifyExistingClientSecret(env.DB, headerUserId, headerSecret, {
       touchPresence: false,
@@ -7475,7 +7589,9 @@ async function handleListCats(request, env, url) {
 }
 
 async function handleLikeCat(request, env, catId) {
-  const auth = await authenticateCatRequest(request, env);
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse("Invalid JSON", 400);
+  const auth = await authenticateCatRequest(request, env, body);
   if (!auth.ok) return authFailureResponse(auth);
   const target = await env.DB
     .prepare(`${CAT_SELECT_SQL} WHERE p.cat_id = ? AND ${CAT_VISIBLE_SQL}`)
@@ -7562,7 +7678,7 @@ export default {
         return finalize(await handleBootstrap(trackedEnv, request));
       }
 
-      if (method === "GET" && path === "/api/poll") {
+      if ((method === "GET" || method === "POST") && path === "/api/poll") {
         return finalize(await handlePoll(request, trackedEnv));
       }
 
@@ -7593,7 +7709,7 @@ export default {
 
       if (path === "/api/progress") {
         if (method === "GET") return finalize(await handleGetProgress(request, trackedEnv));
-        if (method === "PUT") return finalize(await handlePutProgress(request, trackedEnv));
+        if (method === "PUT" || method === "POST") return finalize(await handlePutProgress(request, trackedEnv));
       }
 
       if (method === "POST" && path === "/api/sync/register-code") {
@@ -7679,7 +7795,7 @@ export default {
       if (method === "PUT" && path === "/api/cats/points") {
         return finalize(await handlePutMyCatPoints(request, trackedEnv));
       }
-      if (method === "PUT" && path === "/api/cats/state") {
+      if ((method === "PUT" || method === "POST") && path === "/api/cats/state") {
         return finalize(await handlePutMyCatState(request, trackedEnv));
       }
       if (method === "PUT" && path === "/api/cats/me") {
@@ -7689,6 +7805,9 @@ export default {
         return finalize(await handleDeleteMyCat(request, trackedEnv));
       }
       if (method === "GET" && path === "/api/cats") {
+        return finalize(await handleListCats(request, trackedEnv, url));
+      }
+      if (method === "POST" && path === "/api/cats/list") {
         return finalize(await handleListCats(request, trackedEnv, url));
       }
       const catLikeMatch = path.match(/^\/api\/cats\/([^/]+)\/like$/);

@@ -85,6 +85,25 @@
     return data;
   }
 
+  async function simplePostFetch(path, payload = {}) {
+    const ctx = deps.apiContext();
+    if (!ctx?.apiBase) throw new Error("no-api");
+    const body = { ...payload };
+    if (ctx.userId && ctx.clientSecret) {
+      body.userId = ctx.userId;
+      body.clientSecret = ctx.clientSecret;
+    }
+    const res = await fetch(`${ctx.apiBase}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
   function buildModal() {
     const { icon } = deps.cosmetics;
     modalEl = document.createElement("div");
@@ -240,7 +259,11 @@
     try {
       // A like is only accepted from an identity the server already knows.
       await deps.apiContext()?.ensureRegistered?.();
-      const data = await apiFetch(`/api/cats/${encodeURIComponent(cat.catId)}/like`, { method: "POST" });
+      const ctx = deps.apiContext();
+      const likePath = `/api/cats/${encodeURIComponent(cat.catId)}/like`;
+      const data = ctx?.simplePost
+        ? await simplePostFetch(likePath)
+        : await apiFetch(likePath, { method: "POST" });
       cat.likes = data.likes;
       cat.likedToday = true;
       renderGrid();
@@ -254,10 +277,19 @@
     const seq = ++requestSeq;
     setMessage("טוען חתולים…");
     try {
-      const params = new URLSearchParams({ sort, limit: String(PAGE_SIZE) });
-      if (query) params.set("q", query);
-      if (append) params.set("offset", String(cats.length));
-      const data = await apiFetch(`/api/cats?${params.toString()}`);
+      const ctx = deps.apiContext();
+      let data;
+      if (ctx?.simplePost) {
+        const payload = { sort, limit: PAGE_SIZE };
+        if (query) payload.q = query;
+        if (append) payload.offset = cats.length;
+        data = await simplePostFetch("/api/cats/list", payload);
+      } else {
+        const params = new URLSearchParams({ sort, limit: String(PAGE_SIZE) });
+        if (query) params.set("q", query);
+        if (append) params.set("offset", String(cats.length));
+        data = await apiFetch(`/api/cats?${params.toString()}`);
+      }
       if (seq !== requestSeq) return;
       const page = Array.isArray(data.cats) ? data.cats : [];
       const known = new Set(append ? cats.map((cat) => cat.catId) : []);

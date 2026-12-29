@@ -583,6 +583,7 @@
   let pendingCustomQuestions = null; // held back while an exam is running
   let studyViewsStarted = false;
   let serverSyncFeatures = false; // the Worker understands sync headers
+  let serverSimplePost = false; // the Worker accepts Simple POST (text/plain) to avoid CORS preflights
   let simSourceFilter = "all"; // 'all' | 'exams' | 'practice'
   let simTopicsFolded = true;
   let takenNamesMap = loadTakenNamesCache(); // { name: userId }
@@ -1034,6 +1035,7 @@
   // mechanism as notes/progress; no new account system).
   window.MikbatzCatContext = () => ({
     apiBase: isCloudApiConfigured() ? CLOUD_API_BASE : "",
+    simplePost: serverSimplePost,
     userId: userIdentity?.userId || "",
     clientSecret: userIdentity?.clientSecret || "",
     name: userIdentity?.name || "",
@@ -4683,7 +4685,7 @@
     try {
       const res = await fetch(`${CLOUD_API_BASE}/api/identities/ping`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
         body: JSON.stringify({
           userId: userIdentity.userId,
           name: userIdentity.name,
@@ -4990,6 +4992,9 @@
         const res = await fetch(`${CLOUD_API_BASE}/api/bootstrap?cq=1`, { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
+          if (data?.simplePost === true) {
+            serverSimplePost = true;
+          }
           if (typeof data?.noteImagesBaseUrl === "string") {
             noteImagesBaseUrl = data.noteImagesBaseUrl.trim().replace(/\/+$/, "");
           }
@@ -20235,9 +20240,11 @@
 
     const sendProgressRequest = (keepaliveFlag) =>
       fetch(`${CLOUD_API_BASE}/api/progress`, {
-        method: "PUT",
+        method: serverSimplePost ? "POST" : "PUT",
         keepalive: Boolean(keepaliveFlag),
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": serverSimplePost ? "text/plain;charset=UTF-8" : "application/json",
+        },
         body: requestBody,
       });
 
@@ -20381,43 +20388,66 @@
           }
         }
 
-        const state = {
-          communityVersion: String(lastCommunityVersion || 0),
-          progressVersion: String(lastSyncedProgressVersion || 0),
-          announcementId: lastKnownAnnouncementId || "",
-          touchPresence: canAuthIdentity && touchPresence ? "1" : "0",
-        };
-        const pollHeaders = {};
-        if (canAuthIdentity) {
-          pollHeaders["X-User-Id"] = userIdentity.userId;
-          pollHeaders["X-Client-Secret"] = userIdentity.clientSecret;
-        }
-        if (adminState.authenticated && adminState.token) {
-          pollHeaders.Authorization = `Bearer ${adminState.token}`;
-        }
-        // Signed-in polls need a CORS preflight anyway: a fixed URL lets the
-        // browser reuse it. Anonymous polls stay preflight-free with a query.
-        let pollUrl = `${CLOUD_API_BASE}/api/poll`;
-        if (serverSyncFeatures && Object.keys(pollHeaders).length > 0) {
-          Object.assign(pollHeaders, {
-            "X-Community-Version": state.communityVersion,
-            "X-Progress-Version": state.progressVersion,
-            "X-Announcement-Id": encodeURIComponent(state.announcementId),
-            "X-Touch-Presence": state.touchPresence,
-            "X-Custom-Questions": "1",
-            "X-Delta": "1",
+        const useSimplePost = Boolean(
+          serverSimplePost && canAuthIdentity && !(adminState.authenticated && adminState.token)
+        );
+        const requestStartedAt = Date.now();
+        let res;
+        if (useSimplePost) {
+          res = await fetch(`${CLOUD_API_BASE}/api/poll`, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=UTF-8" },
+            body: JSON.stringify({
+              userId: userIdentity.userId,
+              clientSecret: userIdentity.clientSecret,
+              communityVersion: lastCommunityVersion || 0,
+              progressVersion: lastSyncedProgressVersion || 0,
+              announcementId: lastKnownAnnouncementId || "",
+              touchPresence: touchPresence ? 1 : 0,
+              cq: 1,
+              delta: 1,
+            }),
+            cache: "no-store",
           });
         } else {
-          pollUrl += `?${new URLSearchParams({ ...state, cq: "1", delta: "1" })}`;
+          const state = {
+            communityVersion: String(lastCommunityVersion || 0),
+            progressVersion: String(lastSyncedProgressVersion || 0),
+            announcementId: lastKnownAnnouncementId || "",
+            touchPresence: canAuthIdentity && touchPresence ? "1" : "0",
+          };
+          const pollHeaders = {};
+          if (canAuthIdentity) {
+            pollHeaders["X-User-Id"] = userIdentity.userId;
+            pollHeaders["X-Client-Secret"] = userIdentity.clientSecret;
+          }
+          if (adminState.authenticated && adminState.token) {
+            pollHeaders.Authorization = `Bearer ${adminState.token}`;
+          }
+          // Signed-in polls need a CORS preflight anyway: a fixed URL lets the
+          // browser reuse it. Anonymous polls stay preflight-free with a query.
+          let pollUrl = `${CLOUD_API_BASE}/api/poll`;
+          if (serverSyncFeatures && Object.keys(pollHeaders).length > 0) {
+            Object.assign(pollHeaders, {
+              "X-Community-Version": state.communityVersion,
+              "X-Progress-Version": state.progressVersion,
+              "X-Announcement-Id": encodeURIComponent(state.announcementId),
+              "X-Touch-Presence": state.touchPresence,
+              "X-Custom-Questions": "1",
+              "X-Delta": "1",
+            });
+          } else {
+            pollUrl += `?${new URLSearchParams({ ...state, cq: "1", delta: "1" })}`;
+          }
+          res = await fetch(pollUrl, {
+            method: "GET",
+            headers: pollHeaders,
+            cache: "no-store",
+          });
         }
-        const requestStartedAt = Date.now();
-        const res = await fetch(pollUrl, {
-          method: "GET",
-          headers: pollHeaders,
-          cache: "no-store",
-        });
 
         if (res.status === 404) {
+          if (useSimplePost) serverSimplePost = false;
           const okProg = await pullCloudProgress({ silent });
           const okBoot = await bootstrapCloudState(false);
           lastCloudPollAt = Date.now();
