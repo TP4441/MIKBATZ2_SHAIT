@@ -737,6 +737,10 @@
   let adminMetricsLoading = false;
   let adminBroadcastCache = null;
   let adminBroadcastLoading = false;
+  let adminBroadcastMediaFile = null;
+  let adminBroadcastMediaPreviewUrl = "";
+  let adminBroadcastMediaDims = { width: 0, height: 0 };
+  let adminBroadcastUrlPreviewTimer = null;
   let activeSiteAnnouncement = null;
   let lastKnownAnnouncementId = "";
   let pendingSiteAnnouncement = null;
@@ -16429,6 +16433,10 @@
     el("btnAdminRefreshFeedback")?.addEventListener("click", () => loadAdminFeedback(true));
     el("btnAdminRefreshTraffic")?.addEventListener("click", () => loadAdminMetrics(true, true));
     el("adminBroadcastMessageInput")?.addEventListener("input", updateAdminBroadcastCharCount);
+    el("adminBroadcastImageInput")?.addEventListener("change", handleAdminBroadcastFileChange);
+    el("adminBroadcastImageUrlInput")?.addEventListener("input", handleAdminBroadcastImageUrlInput);
+    el("adminBroadcastExternalIsVideo")?.addEventListener("change", updateAdminBroadcastMediaPreview);
+    el("btnAdminClearBroadcastMedia")?.addEventListener("click", () => clearAdminBroadcastMediaDraft());
     el("adminBroadcastForm")?.addEventListener("submit", handleAdminBroadcastSubmit);
     el("btnAdminPreviewBroadcast")?.addEventListener("click", previewAdminBroadcastPopup);
     el("btnAdminOpenAddName")?.addEventListener("click", openAdminAddNameModal);
@@ -16809,6 +16817,7 @@
   function clearAdminTokens() {
     adminState = { authenticated: false, token: null, rememberDevice: false, expiresAt: 0, sessionId: null };
     adminBroadcastCache = null;
+    clearAdminBroadcastMediaDraft();
     try {
       localStorage.removeItem(ADMIN_TOKEN_LOCAL_KEY);
       sessionStorage.removeItem(ADMIN_TOKEN_SESSION_KEY);
@@ -17568,6 +17577,10 @@
 
   function closeAdminDashboardModal() {
     el("adminDashboardModal")?.classList.add("hidden");
+    try { el("adminBroadcastMediaPreviewVideo")?.pause(); } catch {}
+    el("adminBroadcastCurrentWrap")?.querySelectorAll("video").forEach((v) => {
+      try { v.pause(); } catch {}
+    });
     maybeShowPendingSiteAnnouncement();
   }
 
@@ -19154,20 +19167,391 @@
     } catch {}
   }
 
+  const MAX_ANNOUNCEMENT_MEDIA_BYTES = 5 * 1024 * 1024;
+  const MAX_ANNOUNCEMENT_VIDEO_BYTES = 15 * 1024 * 1024;
+  const ANNOUNCEMENT_IMAGE_ALLOWED_TYPES = ["image/gif", "image/webp", "image/png", "image/jpeg"];
+  const ANNOUNCEMENT_VIDEO_ALLOWED_TYPES = ["video/mp4", "video/webm"];
+  const ANNOUNCEMENT_MEDIA_ALLOWED_TYPES = [...ANNOUNCEMENT_IMAGE_ALLOWED_TYPES, ...ANNOUNCEMENT_VIDEO_ALLOWED_TYPES];
+  const ANNOUNCEMENT_MEDIA_PATH_RE = /^\/api\/announcement-media\/annm_[a-zA-Z0-9_-]{4,60}\.(webp|jpg|png|gif|mp4|webm)$/;
+  const ANNOUNCEMENT_VIDEO_EXT_RE = /\.(mp4|webm)$/i;
+
+  function isAnnouncementVideoUrl(url) {
+    if (typeof url !== "string" || !url) return false;
+    if (ANNOUNCEMENT_MEDIA_PATH_RE.test(url)) return ANNOUNCEMENT_VIDEO_EXT_RE.test(url);
+    try {
+      const parsed = new URL(url);
+      return ANNOUNCEMENT_VIDEO_EXT_RE.test(parsed.pathname);
+    } catch {
+      return false;
+    }
+  }
+
+  function isAnnouncementVideo(announcement, { allowBlob = false } = {}) {
+    if (!announcement || typeof announcement !== "object") return false;
+    if (announcement.mediaType === "video") return true;
+    if (typeof announcement.imageKey === "string" && ANNOUNCEMENT_VIDEO_EXT_RE.test(announcement.imageKey)) return true;
+    const rawUrl = String(announcement.imageUrl || "").trim();
+    if (allowBlob && rawUrl.startsWith("blob:") && announcement.mediaType === "video") return true;
+    return isAnnouncementVideoUrl(resolveAnnouncementImageUrl(announcement, { allowBlob }));
+  }
+
+  function resetVideoElement(videoEl) {
+    if (!videoEl) return;
+    try {
+      videoEl.pause();
+    } catch {}
+    videoEl.onerror = null;
+    videoEl.onloadedmetadata = null;
+    videoEl.removeAttribute("src");
+    try {
+      videoEl.load();
+    } catch {}
+  }
+
+  function formatAnnouncementDuration(seconds) {
+    const total = Math.round(Number(seconds) || 0);
+    if (!Number.isFinite(total) || total <= 0) return "";
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return mins > 0 ? `${mins}:${String(secs).padStart(2, "0")}` : `${secs} שנ׳`;
+  }
+
+  function resolveAnnouncementImageUrl(announcement, { allowBlob = false } = {}) {
+    const raw = typeof announcement === "string"
+      ? announcement.trim()
+      : String(announcement?.imageUrl || "").trim();
+    if (!raw || raw.length > 1000 || /[\u0000-\u001f\u007f\s]/.test(raw)) return "";
+    if (allowBlob && raw.startsWith("blob:")) return raw;
+    if (ANNOUNCEMENT_MEDIA_PATH_RE.test(raw)) {
+      return isCloudApiConfigured() ? `${CLOUD_API_BASE}${raw}` : "";
+    }
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === "https:" && !parsed.username && !parsed.password) {
+        return parsed.toString();
+      }
+    } catch {}
+    return "";
+  }
+
+  function isValidSiteAnnouncement(announcement, { allowBlob = false } = {}) {
+    if (!announcement || typeof announcement !== "object") return false;
+    if (typeof announcement.id !== "string" || !announcement.id.trim()) return false;
+    const hasMessage = typeof announcement.message === "string" && Boolean(announcement.message.trim());
+    const hasMedia = Boolean(resolveAnnouncementImageUrl(announcement, { allowBlob }));
+    return hasMessage || hasMedia;
+  }
+
+  function formatAnnouncementMediaSize(bytes) {
+    const b = Number(bytes) || 0;
+    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+    return `${Math.max(1, Math.round(b / 1024))} KB`;
+  }
+
+  function setAdminBroadcastError(msg) {
+    const errEl = el("adminBroadcastError");
+    if (!errEl) return;
+    if (msg) {
+      errEl.textContent = msg;
+      errEl.classList.remove("hidden");
+    } else {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    }
+  }
+
+  function clearAdminBroadcastMediaDraft({ keepUrl = false } = {}) {
+    if (adminBroadcastUrlPreviewTimer) {
+      clearTimeout(adminBroadcastUrlPreviewTimer);
+      adminBroadcastUrlPreviewTimer = null;
+    }
+    if (adminBroadcastMediaPreviewUrl) {
+      try {
+        URL.revokeObjectURL(adminBroadcastMediaPreviewUrl);
+      } catch {}
+    }
+    adminBroadcastMediaFile = null;
+    adminBroadcastMediaPreviewUrl = "";
+    adminBroadcastMediaDims = { width: 0, height: 0 };
+    const fileInput = el("adminBroadcastImageInput");
+    if (fileInput) fileInput.value = "";
+    if (!keepUrl) {
+      const urlInput = el("adminBroadcastImageUrlInput");
+      if (urlInput) urlInput.value = "";
+      const altInput = el("adminBroadcastImageAltInput");
+      if (altInput) altInput.value = "";
+      const isVideoCheckbox = el("adminBroadcastExternalIsVideo");
+      if (isVideoCheckbox) isVideoCheckbox.checked = false;
+    }
+    updateAdminBroadcastMediaPreview();
+  }
+
+  function updateAdminBroadcastMediaPreview() {
+    const wrap = el("adminBroadcastMediaPreviewWrap");
+    const imgEl = el("adminBroadcastMediaPreviewImg");
+    const videoEl = el("adminBroadcastMediaPreviewVideo");
+    const labelEl = el("adminBroadcastMediaPreviewLabel");
+    const extVideoRow = el("adminBroadcastExternalVideoRow");
+    const extVideoCheckbox = el("adminBroadcastExternalIsVideo");
+    if (!wrap || !imgEl || !labelEl) return;
+
+    if (adminBroadcastMediaFile && adminBroadcastMediaPreviewUrl) {
+      extVideoRow?.classList.add("hidden");
+      const isVideo = ANNOUNCEMENT_VIDEO_ALLOWED_TYPES.includes(adminBroadcastMediaFile.type);
+      const extLabel =
+        adminBroadcastMediaFile.type === "video/mp4" ? "MP4" :
+        adminBroadcastMediaFile.type === "video/webm" ? "WebM" :
+        adminBroadcastMediaFile.type === "image/gif" ? "GIF" :
+        adminBroadcastMediaFile.type === "image/webp" ? "WebP" :
+        adminBroadcastMediaFile.type === "image/png" ? "PNG" :
+        "JPEG";
+      const sizeText = formatAnnouncementMediaSize(adminBroadcastMediaFile.size);
+      if (isVideo && videoEl) {
+        imgEl.onerror = null;
+        imgEl.onload = null;
+        imgEl.removeAttribute("src");
+        imgEl.classList.add("hidden");
+        resetVideoElement(videoEl);
+        videoEl.classList.remove("hidden");
+        videoEl.onerror = () => {
+          videoEl.classList.add("hidden");
+          labelEl.textContent = `לא ניתן להציג תצוגה מקדימה · ${extLabel} · ${sizeText}`;
+        };
+        videoEl.onloadedmetadata = () => {
+          const dur = formatAnnouncementDuration(videoEl.duration);
+          labelEl.textContent = `וידאו להעלאה: ${extLabel} · ${sizeText}${dur ? ` · ${dur}` : ""}`;
+        };
+        videoEl.src = adminBroadcastMediaPreviewUrl;
+        labelEl.textContent = `וידאו להעלאה: ${extLabel} · ${sizeText}`;
+      } else {
+        resetVideoElement(videoEl);
+        videoEl?.classList.add("hidden");
+        imgEl.classList.remove("hidden");
+        imgEl.onerror = () => {
+          imgEl.classList.add("hidden");
+          labelEl.textContent = `לא ניתן להציג תצוגה מקדימה · ${extLabel} · ${sizeText}`;
+        };
+        imgEl.src = adminBroadcastMediaPreviewUrl;
+        imgEl.alt = (el("adminBroadcastImageAltInput")?.value || "").trim() || "תצוגה מקדימה";
+        labelEl.textContent = `קובץ להעלאה: ${extLabel} · ${sizeText}`;
+      }
+      wrap.classList.remove("hidden");
+      return;
+    }
+
+    const rawUrl = (el("adminBroadcastImageUrlInput")?.value || "").trim();
+    const safeUrl = resolveAnnouncementImageUrl(rawUrl, { allowBlob: false });
+    if (safeUrl) {
+      extVideoRow?.classList.remove("hidden");
+      const urlIsVideo = Boolean(extVideoCheckbox?.checked || isAnnouncementVideoUrl(safeUrl));
+      if (urlIsVideo && videoEl) {
+        imgEl.onerror = null;
+        imgEl.onload = null;
+        imgEl.removeAttribute("src");
+        imgEl.classList.add("hidden");
+        resetVideoElement(videoEl);
+        videoEl.classList.remove("hidden");
+        videoEl.onerror = () => {
+          videoEl.classList.add("hidden");
+          labelEl.textContent = "לא הצלחנו לטעון את הווידאו מהקישור";
+        };
+        videoEl.onloadedmetadata = () => {
+          const dur = formatAnnouncementDuration(videoEl.duration);
+          labelEl.textContent = `קישור וידאו חיצוני${dur ? ` · ${dur}` : ""}`;
+        };
+        videoEl.src = safeUrl;
+        labelEl.textContent = "קישור וידאו חיצוני";
+      } else {
+        resetVideoElement(videoEl);
+        videoEl?.classList.add("hidden");
+        imgEl.classList.remove("hidden");
+        imgEl.onerror = () => {
+          imgEl.classList.add("hidden");
+          labelEl.textContent = "לא הצלחנו לטעון את התמונה מהקישור";
+        };
+        imgEl.onload = () => {
+          imgEl.classList.remove("hidden");
+          labelEl.textContent = "קישור חיצוני";
+        };
+        imgEl.src = safeUrl;
+        imgEl.alt = (el("adminBroadcastImageAltInput")?.value || "").trim() || "תצוגה מקדימה";
+        labelEl.textContent = "קישור חיצוני";
+      }
+      wrap.classList.remove("hidden");
+      return;
+    }
+
+    extVideoRow?.classList.add("hidden");
+    imgEl.onerror = null;
+    imgEl.onload = null;
+    imgEl.removeAttribute("src");
+    resetVideoElement(videoEl);
+    videoEl?.classList.add("hidden");
+    labelEl.textContent = "";
+    wrap.classList.add("hidden");
+  }
+
+  function handleAdminBroadcastFileChange(e) {
+    const file = e?.target?.files?.[0] || null;
+    setAdminBroadcastError("");
+    if (!file) return;
+    if (!ANNOUNCEMENT_MEDIA_ALLOWED_TYPES.includes(file.type)) {
+      e.target.value = "";
+      setAdminBroadcastError("סוג קובץ לא נתמך (נתמכים GIF, WebP, PNG, JPEG, MP4 ו-WebM בלבד).");
+      return;
+    }
+    const isVideo = ANNOUNCEMENT_VIDEO_ALLOWED_TYPES.includes(file.type);
+    const maxBytes = isVideo ? MAX_ANNOUNCEMENT_VIDEO_BYTES : MAX_ANNOUNCEMENT_MEDIA_BYTES;
+    if (file.size > maxBytes) {
+      e.target.value = "";
+      setAdminBroadcastError(isVideo ? "קובץ הווידאו גדול מדי (מקסימום 15 MB)." : "הקובץ גדול מדי (מקסימום 5 MB).");
+      return;
+    }
+
+    const urlInput = el("adminBroadcastImageUrlInput");
+    if (urlInput) urlInput.value = "";
+    const isVideoCheckbox = el("adminBroadcastExternalIsVideo");
+    if (isVideoCheckbox) isVideoCheckbox.checked = false;
+    if (adminBroadcastMediaPreviewUrl) {
+      try {
+        URL.revokeObjectURL(adminBroadcastMediaPreviewUrl);
+      } catch {}
+    }
+    adminBroadcastMediaFile = file;
+    adminBroadcastMediaPreviewUrl = URL.createObjectURL(file);
+    adminBroadcastMediaDims = { width: 0, height: 0 };
+
+    if (isVideo) {
+      const probeVideo = document.createElement("video");
+      probeVideo.preload = "metadata";
+      probeVideo.onloadedmetadata = () => {
+        if (adminBroadcastMediaFile === file) {
+          adminBroadcastMediaDims = {
+            width: probeVideo.videoWidth || 0,
+            height: probeVideo.videoHeight || 0,
+          };
+        }
+        probeVideo.removeAttribute("src");
+      };
+      probeVideo.src = adminBroadcastMediaPreviewUrl;
+    } else {
+      const probe = new Image();
+      probe.onload = () => {
+        if (adminBroadcastMediaFile === file) {
+          adminBroadcastMediaDims = {
+            width: probe.naturalWidth || 0,
+            height: probe.naturalHeight || 0,
+          };
+        }
+      };
+      probe.src = adminBroadcastMediaPreviewUrl;
+    }
+
+    updateAdminBroadcastMediaPreview();
+  }
+
+  function handleAdminBroadcastImageUrlInput() {
+    setAdminBroadcastError("");
+    const rawUrl = (el("adminBroadcastImageUrlInput")?.value || "").trim();
+    if (rawUrl && adminBroadcastMediaFile) {
+      clearAdminBroadcastMediaDraft({ keepUrl: true });
+    }
+    const extVideoCheckbox = el("adminBroadcastExternalIsVideo");
+    if (extVideoCheckbox) {
+      const safeUrl = resolveAnnouncementImageUrl(rawUrl, { allowBlob: false });
+      if (!rawUrl) {
+        extVideoCheckbox.checked = false;
+      } else if (safeUrl && isAnnouncementVideoUrl(safeUrl)) {
+        extVideoCheckbox.checked = true;
+      } else if (safeUrl) {
+        try {
+          if (/\.(gif|webp|png|jpe?g)$/i.test(new URL(safeUrl, window.location.href).pathname)) {
+            extVideoCheckbox.checked = false;
+          }
+        } catch {}
+      }
+    }
+    if (adminBroadcastUrlPreviewTimer) clearTimeout(adminBroadcastUrlPreviewTimer);
+    adminBroadcastUrlPreviewTimer = setTimeout(() => {
+      adminBroadcastUrlPreviewTimer = null;
+      updateAdminBroadcastMediaPreview();
+    }, 250);
+  }
+
   function openSiteAnnouncementModal(announcement, { preview = false } = {}) {
-    if (!announcement || !announcement.message) return;
+    if (!announcement) return;
+    const message = String(announcement.message || "").trim();
+    const imageUrl = resolveAnnouncementImageUrl(announcement, { allowBlob: preview });
+    if (!message && !imageUrl) return;
     const modal = el("siteAnnouncementModal");
     if (!modal) return;
     siteAnnouncementPreviewMode = Boolean(preview);
     const titleEl = el("siteAnnouncementTitle");
+    const mediaWrap = el("siteAnnouncementMediaWrap");
+    const imgEl = el("siteAnnouncementImage");
+    const videoEl = el("siteAnnouncementVideo");
+    const mediaErrEl = el("siteAnnouncementMediaError");
     const bodyEl = el("siteAnnouncementBody");
     const metaEl = el("siteAnnouncementMeta");
     const ackBtn = el("btnAckSiteAnnouncement");
+    const isVideo = Boolean(imageUrl && isAnnouncementVideo(announcement, { allowBlob: preview }));
     if (titleEl) {
       titleEl.textContent = announcement.title ? announcement.title : "הודעה מהמנהל";
     }
+    if (mediaWrap && imgEl) {
+      imgEl.onerror = null;
+      imgEl.onload = null;
+      resetVideoElement(videoEl);
+      if (imageUrl && isVideo && videoEl) {
+        imgEl.removeAttribute("src");
+        imgEl.alt = "";
+        imgEl.classList.add("hidden");
+        mediaErrEl?.classList.add("hidden");
+        videoEl.classList.remove("hidden");
+        videoEl.setAttribute("aria-label", String(announcement.imageAlt || announcement.title || "וידאו מצורף להודעה").trim());
+        videoEl.onerror = () => {
+          videoEl.classList.add("hidden");
+          mediaErrEl?.classList.remove("hidden");
+          if (preview) {
+            showToast("⚠️ לא הצלחתי לטעון את הווידאו — כדאי לבדוק את הקישור או הפורמט.");
+          }
+        };
+        videoEl.onloadedmetadata = () => {
+          videoEl.classList.remove("hidden");
+          mediaErrEl?.classList.add("hidden");
+        };
+        videoEl.src = imageUrl;
+        mediaWrap.classList.remove("hidden");
+      } else if (imageUrl) {
+        videoEl?.classList.add("hidden");
+        mediaErrEl?.classList.add("hidden");
+        imgEl.classList.remove("hidden");
+        imgEl.alt = String(announcement.imageAlt || announcement.title || "תמונה מצורפת להודעה").trim();
+        imgEl.onerror = () => {
+          imgEl.classList.add("hidden");
+          mediaErrEl?.classList.remove("hidden");
+          if (preview) {
+            showToast("⚠️ לא הצלחתי לטעון את התמונה או ה-GIF — כדאי לבדוק את הקישור.");
+          }
+        };
+        imgEl.onload = () => {
+          imgEl.classList.remove("hidden");
+          mediaErrEl?.classList.add("hidden");
+        };
+        imgEl.src = imageUrl;
+        mediaWrap.classList.remove("hidden");
+      } else {
+        imgEl.removeAttribute("src");
+        imgEl.alt = "";
+        imgEl.classList.add("hidden");
+        videoEl?.classList.add("hidden");
+        mediaErrEl?.classList.add("hidden");
+        mediaWrap.classList.add("hidden");
+      }
+    }
     if (bodyEl) {
-      bodyEl.textContent = announcement.message;
+      bodyEl.textContent = message;
+      bodyEl.classList?.toggle("hidden", !message);
     }
     if (metaEl) {
       const parts = [];
@@ -19190,6 +19574,7 @@
   function closeSiteAnnouncementModal() {
     const modal = el("siteAnnouncementModal");
     if (!modal || modal.classList.contains("hidden")) return;
+    resetVideoElement(el("siteAnnouncementVideo"));
     modal.classList.add("hidden");
     if (!siteAnnouncementPreviewMode && activeSiteAnnouncement?.id) {
       setDismissedAnnouncementId(activeSiteAnnouncement.id);
@@ -19208,15 +19593,7 @@
   }
 
   function applyServerAnnouncementUpdate(announcement) {
-    const valid =
-      announcement &&
-      typeof announcement === "object" &&
-      typeof announcement.id === "string" &&
-      announcement.id.trim() &&
-      typeof announcement.message === "string" &&
-      announcement.message.trim()
-        ? announcement
-        : null;
+    const valid = isValidSiteAnnouncement(announcement) ? announcement : null;
 
     activeSiteAnnouncement = valid;
     lastKnownAnnouncementId = valid ? valid.id : "";
@@ -19224,6 +19601,7 @@
     if (!valid) {
       pendingSiteAnnouncement = null;
       if (!siteAnnouncementPreviewMode) {
+        resetVideoElement(el("siteAnnouncementVideo"));
         el("siteAnnouncementModal")?.classList.add("hidden");
       }
       return;
@@ -19328,11 +19706,40 @@
     actions.appendChild(clearBtn);
     head.append(badges, actions);
 
-    const msgDiv = document.createElement("div");
-    msgDiv.className = "admin-broadcast-preview-msg";
-    msgDiv.textContent = ann.message || "";
+    activeWrap.append(head);
 
-    activeWrap.append(head, msgDiv);
+    const activeImgUrl = resolveAnnouncementImageUrl(ann);
+    if (activeImgUrl) {
+      const mediaDiv = document.createElement("div");
+      mediaDiv.className = "admin-broadcast-preview-media";
+      if (isAnnouncementVideo(ann)) {
+        const video = document.createElement("video");
+        video.src = activeImgUrl;
+        video.controls = true;
+        video.playsInline = true;
+        video.preload = "metadata";
+        video.setAttribute("referrerpolicy", "no-referrer");
+        video.setAttribute("aria-label", ann.imageAlt || ann.title || "וידאו מצורף להודעה");
+        mediaDiv.appendChild(video);
+      } else {
+        const img = document.createElement("img");
+        img.src = activeImgUrl;
+        img.alt = ann.imageAlt || ann.title || "תמונה מצורפת להודעה";
+        img.loading = "lazy";
+        img.decoding = "async";
+        img.referrerPolicy = "no-referrer";
+        mediaDiv.appendChild(img);
+      }
+      activeWrap.appendChild(mediaDiv);
+    }
+
+    if (ann.message) {
+      const msgDiv = document.createElement("div");
+      msgDiv.className = "admin-broadcast-preview-msg";
+      msgDiv.textContent = ann.message;
+      activeWrap.appendChild(msgDiv);
+    }
+
     currentWrap.appendChild(activeWrap);
   }
 
@@ -19340,24 +19747,38 @@
     e.preventDefault();
     const titleInput = el("adminBroadcastTitleInput");
     const msgInput = el("adminBroadcastMessageInput");
+    const urlInput = el("adminBroadcastImageUrlInput");
+    const altInput = el("adminBroadcastImageAltInput");
     const ttlSelect = el("adminBroadcastTtlSelect");
-    const errEl = el("adminBroadcastError");
     const submitBtn = el("btnAdminSendBroadcast");
 
     const title = (titleInput?.value || "").trim();
     const message = (msgInput?.value || "").trim();
+    const rawUrl = (urlInput?.value || "").trim();
+    const imageAlt = (altInput?.value || "").trim();
     const ttlMinutes = Number(ttlSelect?.value || 0) || 0;
 
-    if (errEl) {
-      errEl.textContent = "";
-      errEl.classList.add("hidden");
+    setAdminBroadcastError("");
+
+    let imageUrl = "";
+    let imageKey = "";
+    let mediaType = "";
+    const extIsVideo = Boolean(el("adminBroadcastExternalIsVideo")?.checked);
+
+    if (!adminBroadcastMediaFile && rawUrl) {
+      imageUrl = resolveAnnouncementImageUrl(rawUrl, { allowBlob: false });
+      if (!imageUrl) {
+        setAdminBroadcastError("קישור המדיה לא תקין — יש להזין קישור https:// מלא.");
+        urlInput?.focus();
+        return;
+      }
+      if (extIsVideo || isAnnouncementVideoUrl(imageUrl)) {
+        mediaType = "video";
+      }
     }
 
-    if (!message) {
-      if (errEl) {
-        errEl.textContent = "יש להזין תוכן להודעה לפני הפרסום.";
-        errEl.classList.remove("hidden");
-      }
+    if (!message && !adminBroadcastMediaFile && !imageUrl) {
+      setAdminBroadcastError("יש להזין תוכן להודעה או לצרף תמונה, GIF או וידאו לפני הפרסום.");
       msgInput?.focus();
       return;
     }
@@ -19365,13 +19786,49 @@
     const origText = submitBtn ? submitBtn.textContent : "";
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent = "⏳ מפרסם...";
+      submitBtn.textContent = adminBroadcastMediaFile ? "⏳ מעלה מדיה ומפרסם..." : "⏳ מפרסם...";
     }
 
     try {
+      if (adminBroadcastMediaFile) {
+        const uploadHeaders = {
+          "Content-Type": adminBroadcastMediaFile.type || "application/octet-stream",
+        };
+        if (adminBroadcastMediaDims.width > 0) {
+          uploadHeaders["X-Image-Width"] = String(adminBroadcastMediaDims.width);
+        }
+        if (adminBroadcastMediaDims.height > 0) {
+          uploadHeaders["X-Image-Height"] = String(adminBroadcastMediaDims.height);
+        }
+        const uploadData = await adminFetch("/api/admin/announcement-media", {
+          method: "POST",
+          headers: uploadHeaders,
+          body: adminBroadcastMediaFile,
+        });
+        imageKey = String(uploadData?.media?.key || "").trim();
+        imageUrl = String(uploadData?.media?.url || "").trim();
+        if (uploadData?.media?.kind === "video") {
+          mediaType = "video";
+        }
+        if (!imageKey) {
+          throw new Error("העלאת הקובץ נכשלה — לא התקבל מזהה מדיה מהשרת.");
+        }
+      }
+
+      const payload = { title, message, ttlMinutes };
+      if (imageKey) {
+        payload.imageKey = imageKey;
+        payload.imageAlt = imageAlt;
+        if (mediaType === "video") payload.mediaType = "video";
+      } else if (imageUrl) {
+        payload.imageUrl = imageUrl;
+        payload.imageAlt = imageAlt;
+        if (mediaType === "video") payload.mediaType = "video";
+      }
+
       const data = await adminFetch("/api/admin/announcement", {
         method: "PUT",
-        body: JSON.stringify({ title, message, ttlMinutes }),
+        body: JSON.stringify(payload),
       });
       const ann = data.announcement || null;
       adminBroadcastCache = ann;
@@ -19380,14 +19837,12 @@
       pendingSiteAnnouncement = null;
       if (titleInput) titleInput.value = "";
       if (msgInput) msgInput.value = "";
+      clearAdminBroadcastMediaDraft();
       updateAdminBroadcastCharCount();
       renderAdminBroadcastTab();
       showToast("📢 הפופאפ פורסם ויוצג לכל המחוברים באתר!");
     } catch (err) {
-      if (errEl) {
-        errEl.textContent = err.message || "שגיאה בפרסום ההודעה";
-        errEl.classList.remove("hidden");
-      }
+      setAdminBroadcastError(err.message || "שגיאה בפרסום ההודעה");
     } finally {
       if (submitBtn) {
         submitBtn.disabled = false;
@@ -19418,12 +19873,30 @@
   function previewAdminBroadcastPopup() {
     const title = (el("adminBroadcastTitleInput")?.value || "").trim();
     const message = (el("adminBroadcastMessageInput")?.value || "").trim();
-    if (!message) {
-      showToast("✏️ כתוב תוכן הודעה כדי לראות תצוגה מקדימה.");
+    const rawUrl = (el("adminBroadcastImageUrlInput")?.value || "").trim();
+    const imageAlt = (el("adminBroadcastImageAltInput")?.value || "").trim();
+    const extIsVideo = Boolean(el("adminBroadcastExternalIsVideo")?.checked);
+    const imageUrl = adminBroadcastMediaFile && adminBroadcastMediaPreviewUrl
+      ? adminBroadcastMediaPreviewUrl
+      : resolveAnnouncementImageUrl(rawUrl, { allowBlob: false });
+    const mediaType = adminBroadcastMediaFile
+      ? (ANNOUNCEMENT_VIDEO_ALLOWED_TYPES.includes(adminBroadcastMediaFile.type) ? "video" : "image")
+      : ((extIsVideo || isAnnouncementVideoUrl(imageUrl)) ? "video" : "image");
+
+    if (!adminBroadcastMediaFile && rawUrl && !imageUrl) {
+      setAdminBroadcastError("קישור המדיה לא תקין — יש להזין קישור https:// מלא.");
+      el("adminBroadcastImageUrlInput")?.focus();
+      return;
+    }
+    if (!message && !imageUrl) {
+      showToast("✏️ כתוב תוכן הודעה או צרף תמונה, GIF או וידאו כדי לראות תצוגה מקדימה.");
       el("adminBroadcastMessageInput")?.focus();
       return;
     }
-    openSiteAnnouncementModal({ id: "preview", title, message, createdAt: Date.now(), expiresAt: 0 }, { preview: true });
+    openSiteAnnouncementModal(
+      { id: "preview", title, message, imageUrl, imageAlt, mediaType, createdAt: Date.now(), expiresAt: 0 },
+      { preview: true }
+    );
   }
 
   // ============================================================

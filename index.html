@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="robots" content="noindex, nofollow" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://mikbatz2-api.mikbatz1-tal.workers.dev https://pub-5c4593d2ad784ef596c9424e96b14fe0.r2.dev; media-src 'self' data: blob:; connect-src 'self' https://mikbatz2-api.mikbatz1-tal.workers.dev https://generativelanguage.googleapis.com http://127.0.0.1:11434 http://localhost:11434 http://127.0.0.1:8765 http://localhost:8765; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https://mikbatz2-api.mikbatz1-tal.workers.dev https://generativelanguage.googleapis.com http://127.0.0.1:11434 http://localhost:11434 http://127.0.0.1:8765 http://localhost:8765; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'" />
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#DFD3EE" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#241142" />
@@ -24,7 +24,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
   <!-- Pixel font (with Hebrew) for the Dr. Cat RPG World UI. -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handjet:wght@500;700&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=9787f245c3" />
+  <link rel="stylesheet" href="styles.css?v=0254a9818c" />
 </head>
 <body>
   <header class="topbar">
@@ -2053,6 +2053,11 @@
         </button>
       </div>
 
+      <div class="site-announcement-media hidden" id="siteAnnouncementMediaWrap">
+        <img id="siteAnnouncementImage" alt="" loading="eager" decoding="async" referrerpolicy="no-referrer" />
+        <video id="siteAnnouncementVideo" class="hidden" controls playsinline preload="metadata" referrerpolicy="no-referrer"></video>
+        <div class="site-announcement-media-error hidden" id="siteAnnouncementMediaError">לא ניתן לטעון את המדיה המצורפת.</div>
+      </div>
       <div class="site-announcement-body" id="siteAnnouncementBody"></div>
       <div class="muted site-announcement-meta" id="siteAnnouncementMeta"></div>
 
@@ -2358,19 +2363,41 @@
           <p class="muted" style="font-size:0.84rem;">
             הפופאפ יוצג פעם אחת לכל משתמש מחובר (בסנכרון האוטומטי הקרוב בהתאם לתדירות הרענון, או מיד בטעינת/חזרה לאתר). שליחת הודעה חדשה תציג אותה מחדש לכולם.
           </p>
-          <form id="adminBroadcastForm" class="admin-broadcast-form">
+          <form id="adminBroadcastForm" class="admin-broadcast-form" novalidate>
             <label class="feedback-field">
               <span>כותרת (אופציונלי)</span>
               <input type="text" id="adminBroadcastTitleInput" maxlength="120" placeholder="לדוגמה: עדכון חשוב / הועלו שאלות חדשות" />
             </label>
             <label class="feedback-field">
-              <span>תוכן ההודעה</span>
-              <textarea id="adminBroadcastMessageInput" rows="4" maxlength="1000" required placeholder="כתוב כאן את ההודעה שתופיע כפופאפ לכל מי שמחובר לאתר..."></textarea>
+              <span>תוכן ההודעה (אופציונלי אם מצורפת מדיה)</span>
+              <textarea id="adminBroadcastMessageInput" rows="4" maxlength="1000" placeholder="כתוב כאן את ההודעה שתופיע כפופאפ לכל מי שמחובר לאתר..."></textarea>
               <div class="feedback-meta-row">
                 <span class="muted">שורות חדשות יישמרו כפי שנכתבו</span>
                 <span class="feedback-char-count tabular-text" id="adminBroadcastCharCount">0 / 1000</span>
               </div>
             </label>
+            <div class="feedback-field admin-broadcast-media-field">
+              <span>תמונה, <bdi>GIF</bdi> או וידאו עם סאונד (אופציונלי)</span>
+              <div class="admin-broadcast-media-controls">
+                <label class="btn-secondary admin-broadcast-upload-btn" for="adminBroadcastImageInput">📎 העלאת קובץ מהמחשב</label>
+                <input type="file" id="adminBroadcastImageInput" accept="image/gif,image/webp,image/png,image/jpeg,video/mp4,video/webm" class="sr-only" />
+                <span class="muted admin-broadcast-media-hint"><bdi>GIF / WebP / PNG / JPEG</bdi> עד <bdi>5 MB</bdi> · <bdi>MP4 / WebM</bdi> עם סאונד עד <bdi>15 MB</bdi></span>
+              </div>
+              <input type="text" id="adminBroadcastImageUrlInput" dir="ltr" inputmode="url" maxlength="1000" placeholder="או הדבק קישור https:// לתמונה / GIF / MP4 / WebM..." autocomplete="off" />
+              <label class="admin-broadcast-video-toggle hidden" id="adminBroadcastExternalVideoRow">
+                <input type="checkbox" id="adminBroadcastExternalIsVideo" />
+                <span>זהו קישור וידאו (<bdi>MP4 / WebM</bdi>) עם אפשרות לסאונד</span>
+              </label>
+              <input type="text" id="adminBroadcastImageAltInput" maxlength="200" placeholder="תיאור קצר למדיה לנגישות (אופציונלי)" />
+              <div class="admin-broadcast-media-preview hidden" id="adminBroadcastMediaPreviewWrap">
+                <img id="adminBroadcastMediaPreviewImg" alt="" referrerpolicy="no-referrer" />
+                <video id="adminBroadcastMediaPreviewVideo" class="hidden" controls playsinline preload="metadata" referrerpolicy="no-referrer"></video>
+                <div class="admin-broadcast-media-preview-meta">
+                  <span class="muted" id="adminBroadcastMediaPreviewLabel"></span>
+                  <button type="button" class="note-card-action-btn danger" id="btnAdminClearBroadcastMedia">הסר מדיה</button>
+                </div>
+              </div>
+            </div>
             <label class="feedback-field">
               <span>משך הצגה באתר (תפוגה אוטומטית)</span>
               <select id="adminBroadcastTtlSelect">
@@ -3069,7 +3096,7 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script defer src="asset-versions.js?v=1e94c4b6a3"></script>
+  <script defer src="asset-versions.js?v=396d0be1ce"></script>
   <script defer src="questions_data.js?v=c90e54a05b"></script>
   <script defer src="dialog-controls.js?v=6895f3a724"></script>
   <script defer src="recall-groups.js?v=a8e1b516be"></script>
@@ -3083,6 +3110,6 @@
   <script defer src="celebration.js?v=2be9091ceb"></script>
   <script defer src="flashcards-engine.js?v=fec9a4f1b6"></script>
   <script defer src="home-dashboard.js?v=8f4733298f"></script>
-  <script defer src="app.js?v=c2031b903d"></script>
+  <script defer src="app.js?v=cf8d6a394d"></script>
 </body>
 </html>

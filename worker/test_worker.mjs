@@ -82,6 +82,7 @@ async function run() {
       ["GET", "/api/admin/announcement"],
       ["PUT", "/api/admin/announcement", { title: "t", message: "m" }],
       ["POST", "/api/admin/announcement", { title: "t", message: "m" }],
+      ["POST", "/api/admin/announcement-media"],
       ["DELETE", "/api/admin/announcement"],
       ["DELETE", "/api/admin/feedback/fb_fake"],
       ["DELETE", "/api/admin/users/u_fake"],
@@ -2502,6 +2503,214 @@ async function run() {
     assert.equal(pollCleared.data.announcementChanged, true);
     assert.equal(pollCleared.data.announcementId, "");
     assert.equal(pollCleared.data.announcement, null);
+
+    // Reject invalid external imageUrl (http:// and javascript:)
+    for (const badUrl of ["http://example.com/a.gif", "javascript:alert(1)"]) {
+      const badUrlRes = await req("/api/admin/announcement", {
+        method: "PUT",
+        headers: authHeader,
+        body: { message: "", imageUrl: badUrl },
+      });
+      assert.equal(badUrlRes.status, 400, `Should reject invalid imageUrl: ${badUrl}`);
+    }
+
+    // Upload validation: reject invalid magic bytes and oversized file
+    const badMediaSvg = await fetch(`${BASE_URL}/api/admin/announcement-media`, {
+      method: "POST",
+      headers: { ...authHeader, "Content-Type": "image/svg+xml" },
+      body: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'></svg>"),
+    });
+    assert.equal(badMediaSvg.status, 400, "Announcement media should reject SVG");
+
+    const hugeGif = new Uint8Array(5 * 1024 * 1024 + 16);
+    hugeGif.set([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]);
+    const tooBigMedia = await fetch(`${BASE_URL}/api/admin/announcement-media`, {
+      method: "POST",
+      headers: { ...authHeader, "Content-Type": "image/gif" },
+      body: hugeGif,
+    });
+    assert.equal(tooBigMedia.status, 413, "Announcement media should reject >5MB");
+
+    // Valid GIF upload -> serve -> image-only announcement
+    const validGif = new Uint8Array([
+      0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+      0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00, 0x3b,
+    ]);
+    const upGif = await fetch(`${BASE_URL}/api/admin/announcement-media`, {
+      method: "POST",
+      headers: {
+        ...authHeader,
+        "Content-Type": "image/gif",
+        "X-Image-Width": "1",
+        "X-Image-Height": "1",
+      },
+      body: validGif,
+    });
+    assert.equal(upGif.status, 200, "Valid GIF upload should succeed");
+    const upGifData = await upGif.json();
+    assert.equal(upGifData.ok, true);
+    assert.equal(upGifData.media.mime, "image/gif");
+    assert.equal(upGifData.media.ext, "gif");
+    assert.ok(upGifData.media.key.startsWith("announcements/annm_"));
+
+    const getGif = await fetch(`${BASE_URL}/api/announcement-media/${encodeURIComponent(upGifData.media.filename)}`);
+    assert.equal(getGif.status, 200);
+    assert.equal(getGif.headers.get("content-type"), "image/gif");
+    assert.match(getGif.headers.get("cache-control") || "", /immutable/);
+
+    // Image-only announcement (empty message)
+    const imgOnlyRes = await req("/api/admin/announcement", {
+      method: "PUT",
+      headers: authHeader,
+      body: {
+        title: "",
+        message: "   ",
+        imageKey: upGifData.media.key,
+        imageAlt: "אנימציית בדיקה",
+        ttlMinutes: 30,
+      },
+    });
+    assert.equal(imgOnlyRes.status, 200, "Image-only announcement should succeed");
+    assert.equal(imgOnlyRes.data.announcement.message, "");
+    assert.equal(imgOnlyRes.data.announcement.imageAlt, "אנימציית בדיקה");
+    assert.ok(imgOnlyRes.data.announcement.imageUrl);
+
+    const bootImgAnn = await req("/api/bootstrap");
+    assert.equal(bootImgAnn.status, 200);
+    assert.equal(bootImgAnn.data.announcement?.id, imgOnlyRes.data.announcement.id);
+    assert.equal(bootImgAnn.data.announcement?.imageUrl, imgOnlyRes.data.announcement.imageUrl);
+    assert.equal(bootImgAnn.data.announcement?.imageAlt, "אנימציית בדיקה");
+    assert.equal("imageKey" in (bootImgAnn.data.announcement || {}), false, "Public bootstrap must not expose imageKey");
+
+    // Replacing R2 GIF with external https:// URL deletes the old R2 object
+    const extUrl = "https://example.com/celebration.gif";
+    const extRes = await req("/api/admin/announcement", {
+      method: "PUT",
+      headers: authHeader,
+      body: {
+        title: "גיף חיצוני",
+        message: "בהצלחה במבחן!",
+        imageUrl: extUrl,
+        imageAlt: "גיף חיצוני",
+      },
+    });
+    assert.equal(extRes.status, 200);
+    assert.equal(extRes.data.announcement.imageUrl, extUrl);
+    const getGifAfterReplace = await fetch(`${BASE_URL}/api/announcement-media/${encodeURIComponent(upGifData.media.filename)}`);
+    assert.equal(getGifAfterReplace.status, 404, "Replaced announcement media should be deleted from R2");
+
+    // Video upload limits: GIF > 5MB still rejected, MP4 > 15MB rejected
+    const hugeMp4 = new Uint8Array(15 * 1024 * 1024 + 16);
+    hugeMp4.set([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+    const tooBigMp4 = await fetch(`${BASE_URL}/api/admin/announcement-media`, {
+      method: "POST",
+      headers: { ...authHeader, "Content-Type": "video/mp4" },
+      body: hugeMp4,
+    });
+    assert.equal(tooBigMp4.status, 413, "Announcement video should reject >15MB");
+
+    // Valid minimal MP4 upload -> serve 200 + Accept-Ranges + Range 206 -> video-only announcement
+    const validMp4 = new Uint8Array([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, // ftyp box header
+      0x69, 0x73, 0x6f, 0x6d, // major brand: isom
+      0x00, 0x00, 0x02, 0x00, // minor version
+      0x69, 0x73, 0x6f, 0x6d, 0x6d, 0x70, 0x34, 0x31, // compatible brands
+    ]);
+    const upMp4 = await fetch(`${BASE_URL}/api/admin/announcement-media`, {
+      method: "POST",
+      headers: { ...authHeader, "Content-Type": "video/mp4" },
+      body: validMp4,
+    });
+    assert.equal(upMp4.status, 200, "Valid MP4 upload should succeed");
+    const upMp4Data = await upMp4.json();
+    assert.equal(upMp4Data.ok, true);
+    assert.equal(upMp4Data.media.mime, "video/mp4");
+    assert.equal(upMp4Data.media.ext, "mp4");
+    assert.equal(upMp4Data.media.kind, "video");
+
+    const getMp4Full = await fetch(`${BASE_URL}/api/announcement-media/${encodeURIComponent(upMp4Data.media.filename)}`);
+    assert.equal(getMp4Full.status, 200);
+    assert.equal(getMp4Full.headers.get("content-type"), "video/mp4");
+    assert.equal(getMp4Full.headers.get("accept-ranges"), "bytes");
+
+    const getMp4Range = await fetch(`${BASE_URL}/api/announcement-media/${encodeURIComponent(upMp4Data.media.filename)}`, {
+      headers: { Range: "bytes=0-7" },
+    });
+    assert.equal(getMp4Range.status, 206, "Video Range request should return 206");
+    assert.equal(getMp4Range.headers.get("content-range"), `bytes 0-7/${validMp4.byteLength}`);
+    const rangeBuf = new Uint8Array(await getMp4Range.arrayBuffer());
+    assert.equal(rangeBuf.byteLength, 8);
+
+    const vidOnlyRes = await req("/api/admin/announcement", {
+      method: "PUT",
+      headers: authHeader,
+      body: {
+        title: "סרטון קצר",
+        message: "",
+        imageKey: upMp4Data.media.key,
+        imageAlt: "וידאו עם סאונד",
+        ttlMinutes: 30,
+      },
+    });
+    assert.equal(vidOnlyRes.status, 200, "Video-only announcement should succeed");
+    assert.equal(vidOnlyRes.data.announcement.mediaType, "video");
+
+    const bootVidAnn = await req("/api/bootstrap");
+    assert.equal(bootVidAnn.status, 200);
+    assert.equal(bootVidAnn.data.announcement?.mediaType, "video");
+    assert.equal("imageKey" in (bootVidAnn.data.announcement || {}), false);
+
+    // Valid minimal WebM upload replaces MP4 and deletes MP4 from R2
+    const validWebm = new Uint8Array([
+      0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81,
+      0x01, 0x42, 0xf7, 0x81, 0x01, 0x42, 0xf2, 0x81,
+      0x04, 0x42, 0xf3, 0x81, 0x08, 0x42, 0x82, 0x84,
+      0x77, 0x65, 0x62, 0x6d, // "webm"
+    ]);
+    const upWebm = await fetch(`${BASE_URL}/api/admin/announcement-media`, {
+      method: "POST",
+      headers: { ...authHeader, "Content-Type": "video/webm" },
+      body: validWebm,
+    });
+    assert.equal(upWebm.status, 200, "Valid WebM upload should succeed");
+    const upWebmData = await upWebm.json();
+    assert.equal(upWebmData.media.mime, "video/webm");
+    assert.equal(upWebmData.media.ext, "webm");
+    assert.equal(upWebmData.media.kind, "video");
+
+    const webmRes = await req("/api/admin/announcement", {
+      method: "PUT",
+      headers: authHeader,
+      body: { message: "WebM עם סאונד", imageKey: upWebmData.media.key },
+    });
+    assert.equal(webmRes.status, 200);
+    assert.equal(webmRes.data.announcement.mediaType, "video");
+
+    const getMp4AfterReplace = await fetch(`${BASE_URL}/api/announcement-media/${encodeURIComponent(upMp4Data.media.filename)}`);
+    assert.equal(getMp4AfterReplace.status, 404, "Replaced MP4 should be deleted from R2");
+
+    // External video URL without extension flagged explicitly as mediaType=video
+    const extVidRes = await req("/api/admin/announcement", {
+      method: "PUT",
+      headers: authHeader,
+      body: {
+        message: "סרטון חיצוני",
+        imageUrl: "https://example.com/clip",
+        mediaType: "video",
+      },
+    });
+    assert.equal(extVidRes.status, 200);
+    assert.equal(extVidRes.data.announcement.mediaType, "video");
+    const getWebmAfterReplace = await fetch(`${BASE_URL}/api/announcement-media/${encodeURIComponent(upWebmData.media.filename)}`);
+    assert.equal(getWebmAfterReplace.status, 404, "Replaced WebM should be deleted from R2");
+
+    // Final cleanup so subsequent tests start clean
+    const delExt = await req("/api/admin/announcement", {
+      method: "DELETE",
+      headers: authHeader,
+    });
+    assert.equal(delExt.status, 200);
 
     console.log("✓ Site-wide admin broadcast popup endpoints & poll delta OK");
   }

@@ -35,6 +35,12 @@ const CHANGE_LOG_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const CHANGE_LOG_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const MAX_NOTE_IMAGES_PER_NOTE = 3;
 const MAX_NOTE_IMAGE_BYTES = 350 * 1024;
+const MAX_ANNOUNCEMENT_MEDIA_BYTES = 5 * 1024 * 1024;
+const MAX_ANNOUNCEMENT_VIDEO_BYTES = 15 * 1024 * 1024;
+const ANNOUNCEMENT_MEDIA_FILE_RE = /^(annm_[a-zA-Z0-9_-]{4,60}\.(webp|jpg|png|gif|mp4|webm))$/;
+const ANNOUNCEMENT_MEDIA_KEY_RE = /^announcements\/(annm_[a-zA-Z0-9_-]{4,60}\.(webp|jpg|png|gif|mp4|webm))$/;
+const ANNOUNCEMENT_MEDIA_PATH_RE = /^\/api\/announcement-media\/(annm_[a-zA-Z0-9_-]{4,60}\.(webp|jpg|png|gif|mp4|webm))$/;
+const ANNOUNCEMENT_VIDEO_EXT_RE = /\.(mp4|webm)$/i;
 const NOTE_IMAGE_UPLOAD_LIMIT_PER_HOUR = 30;
 const NOTE_IMAGE_UNATTACHED_TTL_MS = 24 * 60 * 60 * 1000;
 const GITHUB_REPO_OWNER = "TP4441";
@@ -1400,6 +1406,45 @@ async function verifyOrBindClientSecret(db, userId, clientSecret, identityInfo =
   return { ok: true, secretHash, identity: null };
 }
 
+function validateAnnouncementImageUrl(raw) {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s || s.length > 1000 || /[\u0000-\u001f\u007f\s]/.test(s)) return "";
+  if (ANNOUNCEMENT_MEDIA_PATH_RE.test(s)) return s;
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return "";
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+function validateAnnouncementImageKey(raw) {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  return ANNOUNCEMENT_MEDIA_KEY_RE.test(s) ? s : "";
+}
+
+function getAnnouncementMediaUrlForKey(env, r2Key) {
+  const match = validateAnnouncementImageKey(r2Key).match(ANNOUNCEMENT_MEDIA_KEY_RE);
+  if (!match) return "";
+  const filename = match[1];
+  const publicBase = getNoteImagesBaseUrl(env);
+  return publicBase ? `${publicBase}/announcements/${filename}` : `/api/announcement-media/${filename}`;
+}
+
+function isAnnouncementVideoUrl(url) {
+  if (typeof url !== "string" || !url) return false;
+  if (ANNOUNCEMENT_MEDIA_PATH_RE.test(url)) return ANNOUNCEMENT_VIDEO_EXT_RE.test(url);
+  try {
+    const parsed = new URL(url);
+    return ANNOUNCEMENT_VIDEO_EXT_RE.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
 function parseSiteAnnouncement(rawJson, now = Date.now(), { includeExpired = false } = {}) {
   if (!rawJson) return null;
   let parsed = rawJson;
@@ -1415,7 +1460,17 @@ function parseSiteAnnouncement(rawJson, now = Date.now(), { includeExpired = fal
   if (!parsed || typeof parsed !== "object") return null;
   const id = String(parsed.id || "").trim();
   const message = String(parsed.message || "").trim();
-  if (!id || !message) return null;
+  const imageUrl = validateAnnouncementImageUrl(parsed.imageUrl);
+  const imageKey = validateAnnouncementImageKey(parsed.imageKey);
+  const imageAlt = String(parsed.imageAlt || "").trim().slice(0, 200);
+  const isVideo = Boolean(
+    imageUrl && (
+      parsed.mediaType === "video" ||
+      ANNOUNCEMENT_VIDEO_EXT_RE.test(imageKey) ||
+      isAnnouncementVideoUrl(imageUrl)
+    )
+  );
+  if (!id || (!message && !imageUrl)) return null;
   const title = String(parsed.title || "").trim();
   const createdAt = Number(parsed.createdAt) || 0;
   const expiresAt = Math.max(0, Number(parsed.expiresAt) || 0);
@@ -1430,7 +1485,13 @@ function parseSiteAnnouncement(rawJson, now = Date.now(), { includeExpired = fal
     createdByName: String(parsed.createdByName || "").trim(),
     createdByEmoji: String(parsed.createdByEmoji || "").trim(),
   };
+  if (imageUrl) {
+    out.imageUrl = imageUrl;
+    if (isVideo) out.mediaType = "video";
+    if (imageAlt) out.imageAlt = imageAlt;
+  }
   if (includeExpired) {
+    if (imageKey) out.imageKey = imageKey;
     out.isExpired = isExpired;
   }
   return out;
@@ -1841,8 +1902,18 @@ async function incrementR2MonthlyOps(db, { classA = 0, classB = 0 } = {}, now = 
   invalidateR2QuotaCache();
 }
 
-function detectImageMagic(bytes) {
-  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 12) return null;
+function detectImageMagic(bytes, { allowGif = false } = {}) {
+  if (!(bytes instanceof Uint8Array)) return null;
+  if (allowGif && bytes.byteLength >= 6) {
+    // GIF: "GIF87a" or "GIF89a"
+    if (
+      bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38 &&
+      (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61
+    ) {
+      return { mime: "image/gif", ext: "gif" };
+    }
+  }
+  if (bytes.byteLength < 12) return null;
   // WebP: "RIFF" .... "WEBP"
   if (
     bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
@@ -1862,6 +1933,58 @@ function detectImageMagic(bytes) {
     return { mime: "image/png", ext: "png" };
   }
   return null;
+}
+
+const MP4_ALLOWED_BRANDS = new Set([
+  "isom", "iso2", "iso3", "iso4", "iso5", "iso6",
+  "avc1", "mp41", "mp42", "M4V ", "mp4v", "dash", "MSNV", "f4v ",
+]);
+
+function detectAnnouncementMediaMagic(bytes) {
+  if (!(bytes instanceof Uint8Array)) return null;
+  const img = detectImageMagic(bytes, { allowGif: true });
+  if (img) return { ...img, kind: "image" };
+
+  // MP4: ISO BMFF "ftyp" box at offset 4 with a browser-compatible MP4 major brand
+  if (
+    bytes.byteLength >= 12 &&
+    bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70
+  ) {
+    const brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+    if (MP4_ALLOWED_BRANDS.has(brand)) {
+      return { mime: "video/mp4", ext: "mp4", kind: "video" };
+    }
+  }
+
+  // WebM: EBML header (1A 45 DF A3) with DocType "webm" in the opening header bytes
+  if (
+    bytes.byteLength >= 16 &&
+    bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3
+  ) {
+    const headEnd = Math.min(bytes.byteLength, 64);
+    for (let i = 4; i <= headEnd - 4; i++) {
+      if (bytes[i] === 0x77 && bytes[i + 1] === 0x65 && bytes[i + 2] === 0x62 && bytes[i + 3] === 0x6d) {
+        return { mime: "video/webm", ext: "webm", kind: "video" };
+      }
+    }
+  }
+
+  return null;
+}
+
+async function purgeAnnouncementMediaCache(requestUrl, r2Key) {
+  if (!requestUrl || !r2Key) return;
+  const match = validateAnnouncementImageKey(r2Key).match(ANNOUNCEMENT_MEDIA_KEY_RE);
+  if (!match) return;
+  try {
+    const cache = typeof caches !== "undefined" ? caches.default : null;
+    if (!cache) return;
+    await cache.delete(
+      new Request(new URL(`/api/announcement-media/${encodeURIComponent(match[1])}`, requestUrl).toString(), { method: "GET" })
+    ).catch(() => {});
+  } catch {
+    // Ignore cache errors
+  }
 }
 
 async function deleteR2KeysSafe(env, keys) {
@@ -6286,6 +6409,7 @@ function classifyEndpointBucket(path) {
   if (path === "/api/feedback") return "/api/feedback";
   if (path === "/api/health") return "/api/health";
   if (path === "/api/note-images" || path.startsWith("/api/note-images/")) return "/api/note-images/*";
+  if (path.startsWith("/api/announcement-media/")) return "/api/announcement-media/*";
   if (path.startsWith("/api/sync/")) return "/api/sync/*";
   if (path.startsWith("/api/notes/")) return "/api/notes/*";
   if (path.startsWith("/api/note-replies/")) return "/api/note-replies/*";
@@ -6935,19 +7059,254 @@ async function handleAdminGetAnnouncement(env) {
   });
 }
 
+async function handleUploadAnnouncementMedia(request, env) {
+  if (!env.NOTE_IMAGES) {
+    return errorResponse("אחסון מדיה (R2) אינו מוגדר בשרת", 503);
+  }
+
+  const contentLength = Number(request.headers.get("Content-Length") || 0);
+  if (contentLength > MAX_ANNOUNCEMENT_VIDEO_BYTES) {
+    return errorResponse(`הקובץ גדול מדי (מקסימום ${Math.round(MAX_ANNOUNCEMENT_VIDEO_BYTES / (1024 * 1024))} MB לווידאו)`, 413);
+  }
+
+  let arrayBuf;
+  try {
+    arrayBuf = await request.arrayBuffer();
+  } catch {
+    return errorResponse("Failed to read media body", 400);
+  }
+  const bytes = new Uint8Array(arrayBuf);
+  if (bytes.byteLength === 0) {
+    return errorResponse("Empty media payload", 400);
+  }
+  if (bytes.byteLength > MAX_ANNOUNCEMENT_VIDEO_BYTES) {
+    return errorResponse(`הקובץ גדול מדי (מקסימום ${Math.round(MAX_ANNOUNCEMENT_VIDEO_BYTES / (1024 * 1024))} MB לווידאו)`, 413);
+  }
+
+  const detected = detectAnnouncementMediaMagic(bytes);
+  if (!detected) {
+    return errorResponse("סוג קובץ לא נתמך (נתמכים WebP, JPEG, PNG, GIF, MP4 ו-WebM בלבד)", 400);
+  }
+
+  const maxBytes = detected.kind === "video" ? MAX_ANNOUNCEMENT_VIDEO_BYTES : MAX_ANNOUNCEMENT_MEDIA_BYTES;
+  if (bytes.byteLength > maxBytes) {
+    const label = detected.kind === "video" ? "לווידאו" : "לתמונה או GIF";
+    return errorResponse(`הקובץ גדול מדי (מקסימום ${Math.round(maxBytes / (1024 * 1024))} MB ${label})`, 413);
+  }
+
+  const now = Date.now();
+  const r2Quota = await getCachedR2QuotaStatus(env.DB, now, bytes.byteLength);
+  if (r2Quota.blocked) {
+    return errorResponse(r2Quota.blockedReason, 429, {
+      quotaExceeded: true,
+      quotaType: r2Quota.quotaType,
+    });
+  }
+
+  const widthRaw = Number.parseInt(request.headers.get("X-Image-Width") || "0", 10);
+  const heightRaw = Number.parseInt(request.headers.get("X-Image-Height") || "0", 10);
+  const width = Number.isFinite(widthRaw) && widthRaw > 0 ? Math.min(10000, widthRaw) : 0;
+  const height = Number.isFinite(heightRaw) && heightRaw > 0 ? Math.min(10000, heightRaw) : 0;
+
+  const randPart = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  const mediaId = `annm_${now.toString(36)}_${randPart}`;
+  const filename = `${mediaId}.${detected.ext}`;
+  const r2Key = `announcements/${filename}`;
+
+  await env.NOTE_IMAGES.put(r2Key, bytes, {
+    httpMetadata: {
+      contentType: detected.mime,
+      cacheControl: "public, max-age=31536000, immutable",
+    },
+  });
+  await incrementR2MonthlyOps(env.DB, { classA: 1 }, now);
+
+  return jsonResponse({
+    ok: true,
+    media: {
+      key: r2Key,
+      filename,
+      url: getAnnouncementMediaUrlForKey(env, r2Key),
+      mime: detected.mime,
+      ext: detected.ext,
+      kind: detected.kind,
+      bytes: bytes.byteLength,
+      width,
+      height,
+    },
+  });
+}
+
+async function handleGetAnnouncementMedia(request, env, ctx, filename) {
+  if (!env.NOTE_IMAGES) {
+    return errorResponse("R2 not configured", 503);
+  }
+  const match = String(filename || "").match(ANNOUNCEMENT_MEDIA_FILE_RE);
+  if (!match) {
+    return errorResponse("Invalid media filename", 400);
+  }
+  const safeName = match[1];
+  const ext = match[2];
+  const fallbackMime =
+    ext === "mp4" ? "video/mp4" :
+    ext === "webm" ? "video/webm" :
+    ext === "gif" ? "image/gif" :
+    ext === "png" ? "image/png" :
+    ext === "jpg" ? "image/jpeg" :
+    "image/webp";
+  const r2Key = `announcements/${safeName}`;
+  const rangeHeader = String(request.headers.get("Range") || "").trim();
+
+  if (rangeHeader) {
+    const rangeMatch = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
+    if (!rangeMatch || (!rangeMatch[1] && !rangeMatch[2])) {
+      return new Response(null, { status: 416, headers: { ...CORS_HEADERS } });
+    }
+    const now = Date.now();
+    const r2Quota = await getCachedR2QuotaStatus(env.DB, now);
+    if (r2Quota.quotaType === "classB") {
+      return errorResponse(r2Quota.blockedReason, 429, { quotaExceeded: true, quotaType: "classB" });
+    }
+    const headObj = typeof env.NOTE_IMAGES.head === "function"
+      ? await env.NOTE_IMAGES.head(r2Key)
+      : await env.NOTE_IMAGES.get(r2Key);
+    if (!headObj) {
+      return errorResponse("Media not found", 404);
+    }
+    const total = Number(headObj.size);
+    if (!Number.isFinite(total) || total <= 0) {
+      return new Response(null, { status: 416, headers: { "Content-Range": "bytes */0", ...CORS_HEADERS } });
+    }
+    let start;
+    let end;
+    if (rangeMatch[1] === "") {
+      const suffix = Number.parseInt(rangeMatch[2], 10);
+      if (!Number.isFinite(suffix) || suffix <= 0) {
+        return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${total}`, ...CORS_HEADERS } });
+      }
+      start = Math.max(0, total - suffix);
+      end = total - 1;
+    } else {
+      start = Number.parseInt(rangeMatch[1], 10);
+      end = rangeMatch[2] ? Math.min(total - 1, Number.parseInt(rangeMatch[2], 10)) : total - 1;
+    }
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || start > end) {
+      return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${total}`, ...CORS_HEADERS } });
+    }
+    const length = end - start + 1;
+    const obj = await env.NOTE_IMAGES.get(r2Key, { range: { offset: start, length } });
+    if (!obj) {
+      return errorResponse("Media not found", 404);
+    }
+    await queueR2ClassBOp(env.DB, ctx, now);
+    const headers = new Headers({
+      "Content-Type": obj.httpMetadata?.contentType || headObj.httpMetadata?.contentType || fallbackMime,
+      "Content-Range": `bytes ${start}-${end}/${total}`,
+      "Content-Length": String(length),
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+      ...CORS_HEADERS,
+    });
+    return new Response(obj.body, { status: 206, headers });
+  }
+
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const cacheKey = new Request(request.url, { method: "GET" });
+  if (cache) {
+    const cached = await cache.match(cacheKey).catch(() => null);
+    if (cached) {
+      const headers = new Headers(cached.headers);
+      for (const [k, v] of Object.entries(CORS_HEADERS)) {
+        headers.set(k, v);
+      }
+      return new Response(cached.body, { status: cached.status, headers });
+    }
+  }
+
+  const now = Date.now();
+  const r2Quota = await getCachedR2QuotaStatus(env.DB, now);
+  if (r2Quota.quotaType === "classB") {
+    return errorResponse(r2Quota.blockedReason, 429, { quotaExceeded: true, quotaType: "classB" });
+  }
+
+  const obj = await env.NOTE_IMAGES.get(r2Key);
+  if (!obj) {
+    return errorResponse("Media not found", 404);
+  }
+
+  await queueR2ClassBOp(env.DB, ctx, now);
+
+  const headers = new Headers({
+    "Content-Type": obj.httpMetadata?.contentType || fallbackMime,
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+    ...CORS_HEADERS,
+  });
+  const response = new Response(obj.body, { status: 200, headers });
+
+  if (cache && ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(cache.put(cacheKey, response.clone()).catch(() => {}));
+  }
+
+  return response;
+}
+
 async function handleAdminSetAnnouncement(request, env, auth) {
   const body = await readJsonBody(request);
   if (!body) return errorResponse("Invalid JSON", 400);
 
+  const now = Date.now();
+  const prevMeta = await getSyncMetaState(env.DB, now);
+  const prevImageKey = prevMeta.rawAnnouncement?.imageKey || "";
+
   const title = String(body.title || "").trim().slice(0, 120);
   const message = String(body.message || "").trim().slice(0, 1000);
-  if (!message) {
-    return errorResponse("יש להזין תוכן להודעה", 400);
+  const imageAlt = String(body.imageAlt || "").trim().slice(0, 200);
+  const rawImageKey = typeof body.imageKey === "string" ? body.imageKey.trim() : "";
+  const rawImageUrl = typeof body.imageUrl === "string" ? body.imageUrl.trim() : "";
+
+  let imageKey = "";
+  let imageUrl = "";
+  let mediaType = "";
+
+  if (rawImageKey) {
+    imageKey = validateAnnouncementImageKey(rawImageKey);
+    if (!imageKey) {
+      return errorResponse("מזהה קובץ המדיה לא תקין", 400);
+    }
+    if (env.NOTE_IMAGES && typeof env.NOTE_IMAGES.head === "function") {
+      const exists = await env.NOTE_IMAGES.head(imageKey).catch(() => null);
+      if (!exists) {
+        return errorResponse("קובץ המדיה לא נמצא בשרת — נסה להעלות מחדש", 400);
+      }
+    }
+    imageUrl = getAnnouncementMediaUrlForKey(env, imageKey);
+    if (ANNOUNCEMENT_VIDEO_EXT_RE.test(imageKey)) {
+      mediaType = "video";
+    }
+  } else if (rawImageUrl) {
+    imageUrl = validateAnnouncementImageUrl(rawImageUrl);
+    if (!imageUrl) {
+      return errorResponse("קישור המדיה לא תקין — יש להזין קישור https:// מלא", 400);
+    }
+    // If an admin re-submits a relative R2 URL directly without imageKey, keep it clean.
+    const pathMatch = imageUrl.match(ANNOUNCEMENT_MEDIA_PATH_RE);
+    if (pathMatch) {
+      imageKey = `announcements/${pathMatch[1]}`;
+    }
+    if (body.mediaType === "video" || ANNOUNCEMENT_VIDEO_EXT_RE.test(imageKey) || isAnnouncementVideoUrl(imageUrl)) {
+      mediaType = "video";
+    }
+  }
+
+  if (!message && !imageUrl) {
+    return errorResponse("יש להזין תוכן להודעה או לצרף תמונה, GIF או וידאו", 400);
   }
 
   const ttlRaw = Number(body.ttlMinutes);
   const ttlMinutes = Number.isFinite(ttlRaw) && ttlRaw > 0 ? Math.min(43200, Math.round(ttlRaw)) : 0;
-  const now = Date.now();
   const expiresAt = ttlMinutes > 0 ? now + ttlMinutes * 60 * 1000 : 0;
   const id = `ann_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -6960,6 +7319,12 @@ async function handleAdminSetAnnouncement(request, env, auth) {
     createdByName: auth?.userName || "",
     createdByEmoji: auth?.userEmoji || "",
   };
+  if (imageUrl) {
+    announcement.imageUrl = imageUrl;
+    if (mediaType === "video") announcement.mediaType = "video";
+    if (imageAlt) announcement.imageAlt = imageAlt;
+    if (imageKey) announcement.imageKey = imageKey;
+  }
 
   await env.DB
     .prepare(
@@ -6972,12 +7337,26 @@ async function handleAdminSetAnnouncement(request, env, auth) {
     .run();
   invalidateSyncMetaCache();
 
+  if (prevImageKey && prevImageKey !== imageKey) {
+    await deleteR2KeysSafe(env, [prevImageKey]);
+    await purgeAnnouncementMediaCache(request.url, prevImageKey);
+  }
+
   return jsonResponse({ ok: true, serverTime: now, announcement });
 }
 
-async function handleAdminClearAnnouncement(env) {
+async function handleAdminClearAnnouncement(request, env) {
+  const prevMeta = await getSyncMetaState(env.DB, Date.now());
+  const prevImageKey = prevMeta.rawAnnouncement?.imageKey || "";
+
   await env.DB.prepare("UPDATE sync_meta SET announcement_json = '' WHERE id = 1").run();
   invalidateSyncMetaCache();
+
+  if (prevImageKey) {
+    await deleteR2KeysSafe(env, [prevImageKey]);
+    await purgeAnnouncementMediaCache(request.url, prevImageKey);
+  }
+
   return jsonResponse({ ok: true, cleared: true, serverTime: Date.now() });
 }
 
@@ -7704,6 +8083,12 @@ export default {
         return finalize(await handleGetNoteImage(request, trackedEnv, ctx, imageId));
       }
 
+      const announcementMediaGetMatch = path.match(/^\/api\/announcement-media\/([^/]+)$/);
+      if (announcementMediaGetMatch && method === "GET") {
+        const filename = decodeURIComponent(announcementMediaGetMatch[1]);
+        return finalize(await handleGetAnnouncementMedia(request, trackedEnv, ctx, filename));
+      }
+
       const noteMatch = path.match(/^\/api\/notes\/([^/]+)$/);
       if (noteMatch) {
         const qId = decodeURIComponent(noteMatch[1]);
@@ -8014,8 +8399,12 @@ export default {
           return finalize(await handleAdminSetAnnouncement(request, trackedEnv, auth));
         }
 
+        if (method === "POST" && path === "/api/admin/announcement-media") {
+          return finalize(await handleUploadAnnouncementMedia(request, trackedEnv));
+        }
+
         if (method === "DELETE" && path === "/api/admin/announcement") {
-          return finalize(await handleAdminClearAnnouncement(trackedEnv));
+          return finalize(await handleAdminClearAnnouncement(request, trackedEnv));
         }
 
         const adminFeedbackMatch = path.match(/^\/api\/admin\/feedback\/([^/]+)$/);

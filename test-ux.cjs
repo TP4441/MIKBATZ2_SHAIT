@@ -187,16 +187,32 @@ console.log("PASS custom simulation single and multi-year filtering");
       contains(c) { return s.has(c); }
     };
   };
+  let videoPausedCount = 0;
   const modalNodes = {
     siteAnnouncementModal: { classList: makeCls(true) },
     siteAnnouncementTitle: { textContent: "" },
-    siteAnnouncementBody: { textContent: "" },
+    siteAnnouncementMediaWrap: { classList: makeCls(true) },
+    siteAnnouncementImage: { src: "", alt: "", classList: makeCls(false), removeAttribute(name) { this[name] = ""; } },
+    siteAnnouncementVideo: {
+      src: "",
+      attrs: {},
+      classList: makeCls(true),
+      pause() { videoPausedCount++; },
+      load() {},
+      removeAttribute(name) { this[name] = ""; },
+      setAttribute(name, val) { this.attrs[name] = val; },
+    },
+    siteAnnouncementMediaError: { classList: makeCls(true) },
+    siteAnnouncementBody: { textContent: "", classList: makeCls(false) },
     siteAnnouncementMeta: { textContent: "", classList: makeCls(false) },
     btnAckSiteAnnouncement: { textContent: "", focus() {} },
   };
   let blocking = false;
   const annCtx = vm.createContext({
     SITE_ANNOUNCEMENT_DISMISSED_KEY: "dismissed_ann_test",
+    CLOUD_API_BASE: "https://api.example.test",
+    isCloudApiConfigured: () => true,
+    URL,
     activeSiteAnnouncement: null,
     lastKnownAnnouncementId: "",
     pendingSiteAnnouncement: null,
@@ -210,6 +226,7 @@ console.log("PASS custom simulation single and multi-year filtering");
     isAnyBlockingModalOpen: () => blocking,
     formatNoteTime: (ts) => `t:${ts}`,
     setTimeout: () => 0,
+    showToast: () => {},
     el: (id) => modalNodes[id] || null,
   });
   vm.runInContext(app.slice(annStart, annEnd), annCtx);
@@ -236,7 +253,52 @@ console.log("PASS custom simulation single and multi-year filtering");
   assert.equal(modalNodes.siteAnnouncementModal.classList.contains("hidden"), false);
   assert.equal(modalNodes.siteAnnouncementTitle.textContent, "הודעה מהמנהל");
   assert.equal(modalNodes.siteAnnouncementBody.textContent, "הודעה שנייה");
-  console.log("PASS site-wide broadcast popup show, dismiss, and pending queue");
+  assert.equal(modalNodes.siteAnnouncementMediaWrap.classList.contains("hidden"), true);
+  assert.equal(modalNodes.siteAnnouncementBody.classList.contains("hidden"), false);
+
+  // 4. Image-only announcement from Worker R2 fallback URL opens modal with body hidden
+  vm.runInContext(`closeSiteAnnouncementModal()`, annCtx);
+  vm.runInContext(`applyServerAnnouncementUpdate({ id: "ann_img_1", title: "הודעת GIF", message: "", imageUrl: "/api/announcement-media/annm_abc123.gif", imageAlt: "גיף חגיגי", createdAt: 3000, expiresAt: 0 })`, annCtx);
+  assert.equal(modalNodes.siteAnnouncementModal.classList.contains("hidden"), false);
+  assert.equal(modalNodes.siteAnnouncementMediaWrap.classList.contains("hidden"), false);
+  assert.equal(modalNodes.siteAnnouncementImage.src, "https://api.example.test/api/announcement-media/annm_abc123.gif");
+  assert.equal(modalNodes.siteAnnouncementImage.alt, "גיף חגיגי");
+  assert.equal(modalNodes.siteAnnouncementBody.classList.contains("hidden"), true);
+
+  // 5. Unsafe URLs (javascript:, http:, blob:) without message are rejected from server
+  vm.runInContext(`closeSiteAnnouncementModal()`, annCtx);
+  for (const badUrl of ["javascript:alert(1)", "http://example.com/a.gif", "blob:https://example.com/abc"]) {
+    vm.runInContext(`applyServerAnnouncementUpdate(${JSON.stringify({ id: "ann_bad_" + badUrl.length, title: "", message: "", imageUrl: badUrl, createdAt: 4000, expiresAt: 0 })})`, annCtx);
+    assert.equal(modalNodes.siteAnnouncementModal.classList.contains("hidden"), true, `Must reject ${badUrl}`);
+  }
+
+  // 6. Preview mode accepts blob: URL for local file preview
+  vm.runInContext(`openSiteAnnouncementModal({ id: "preview", title: "תצוגה", message: "", imageUrl: "blob:https://example.com/preview-1", createdAt: 5000, expiresAt: 0 }, { preview: true })`, annCtx);
+  assert.equal(modalNodes.siteAnnouncementModal.classList.contains("hidden"), false);
+  assert.equal(modalNodes.siteAnnouncementImage.src, "blob:https://example.com/preview-1");
+
+  // 7. Short video announcement (MP4/WebM) shows <video>, hides <img>, and stops audio on close
+  vm.runInContext(`closeSiteAnnouncementModal()`, annCtx);
+  videoPausedCount = 0;
+  vm.runInContext(`applyServerAnnouncementUpdate({ id: "ann_vid_1", title: "סרטון קצר", message: "", imageUrl: "/api/announcement-media/annm_clip1.mp4", mediaType: "video", imageAlt: "וידאו עם סאונד", createdAt: 6000, expiresAt: 0 })`, annCtx);
+  assert.equal(modalNodes.siteAnnouncementModal.classList.contains("hidden"), false);
+  assert.equal(modalNodes.siteAnnouncementMediaWrap.classList.contains("hidden"), false);
+  assert.equal(modalNodes.siteAnnouncementVideo.classList.contains("hidden"), false);
+  assert.equal(modalNodes.siteAnnouncementImage.classList.contains("hidden"), true);
+  assert.equal(modalNodes.siteAnnouncementBody.classList.contains("hidden"), true);
+  assert.equal(modalNodes.siteAnnouncementVideo.src, "https://api.example.test/api/announcement-media/annm_clip1.mp4");
+  assert.equal(modalNodes.siteAnnouncementVideo.attrs["aria-label"], "וידאו עם סאונד");
+  vm.runInContext(`closeSiteAnnouncementModal()`, annCtx);
+  assert.ok(videoPausedCount >= 1, "Closing modal must pause video/sound immediately");
+  assert.equal(modalNodes.siteAnnouncementVideo.src, "", "Closing modal must release video src");
+
+  // 8. External CDN video URL without .mp4 extension respects mediaType: "video"
+  vm.runInContext(`applyServerAnnouncementUpdate({ id: "ann_vid_2", title: "", message: "תראו את זה", imageUrl: "https://cdn.example.com/media/12345", mediaType: "video", createdAt: 7000, expiresAt: 0 })`, annCtx);
+  assert.equal(modalNodes.siteAnnouncementVideo.classList.contains("hidden"), false);
+  assert.equal(modalNodes.siteAnnouncementImage.classList.contains("hidden"), true);
+  assert.equal(modalNodes.siteAnnouncementVideo.src, "https://cdn.example.com/media/12345");
+  assert.equal(modalNodes.siteAnnouncementBody.classList.contains("hidden"), false);
+  console.log("PASS site-wide broadcast popup show, dismiss, image/GIF/video, and pending queue");
 }
 
 // Verify question & option shuffling is persisted and restored across refreshes
