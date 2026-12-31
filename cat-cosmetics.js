@@ -3065,9 +3065,1162 @@
     )),
   ];
 
+  // ---- Expansion of 2026-12-29 (day 7): turtle, crab & beach/shell set ----
+
+  // Turtle: centered rounded head with glossy green skin (g/G), cute dark
+  // eyes aligned to the glasses line (x=13..15, 24..26; y=12..14), rosy cheeks,
+  // warm cream muzzle/belly (c/C) repainted by fur colors, behind-body scuted
+  // shell dome, and tucked sea-turtle flippers. `plainBack` uses PLAIN_FEET so
+  // whole-body fur colors (e.g., granuloma) paint cleanly.
+  const TURTLE_EYES = [
+    px(13, 12, ["wKK", "gKK", "ggg"]),
+    px(24, 12, ["wKK", "gKK", "ggg"]),
+  ];
+  const TURTLE_EYES_SVG = draw(TURTLE_EYES);
+  const TURTLE_HEAD = draw([
+    sym(5, [
+      "......kkkkkk",
+      "....kkgggggg",
+      "...kggGGgggg",
+      "..kggGGggggg",
+      ".kgggggggggg",
+      "kggggggggggg",
+      "kgGggggggggg",
+      "kggggwKKgggg",
+      "kgggggKKgggg",
+      "kggggggggggg",
+      "kgggppggcccc",
+      ".kggggggcckk",
+      "..kgggggckcc",
+      "...kkgggcccc",
+      "......kkkkkk",
+    ]),
+    // Bright crisp eyes (matching glasses line at x=13..15, 24..26) & subtle brow dots
+    px(13, 12, ["wKK", "wKK"]),
+    px(24, 12, ["wKK", "wKK"]),
+    px(18, 17, ["k..k", ".kk."]),
+  ], { className: "turtle-base-head" });
+  const TURTLE_SHELL_SHAPE = behind(sym(16, [
+    ".......kkkkkkkkkk",
+    ".....kkmmmmmmmmmm",
+    "...kkmmMMmmMMmmMM",
+    "..kmmmmmmmmmmmmmm",
+    ".kmmMMmmMMmmMMmmM",
+    "kmmmmmmmmmmmmmmmm",
+    "kmmMMmmMMmmMMmmMM",
+    "kmmmmmmmmmmmmmmmm",
+    "kmmMMmmMMmmMMmmMM",
+    "kmmmmmmmmmmmmmmmm",
+    ".kmmMMmmMMmmMMmmM",
+    ".kmmmmmmmmmmmmmmm",
+    "..kkmmMMmmMMmmMMm",
+    "...kkmmmmmmmmmmmm",
+    ".....kkkkkkkkkkkk",
+  ]));
+  const turtleBack = (feet, body = px(BODY.x, BODY.y, tint(BODY.rows, { o: "g", O: "G" }))) => draw([
+    box(11, 34, 20, 2, "z"), box(9, 35, 25, 1, "z"),
+    TURTLE_SHELL_SHAPE,
+    ...both(2, 24, [
+      ".kkkk.",
+      "kggggk",
+      "kggGGk",
+      "kgGGgk",
+      ".kggk.",
+      "..kkk.",
+    ]).map(behind),
+    body,
+    feet,
+  ], { className: "turtle-base-back" });
+  const TURTLE_BACK = turtleBack(px(FEET.x, FEET.y, tint(FEET.rows, { c: "a" })));
+  const TURTLE_PLAIN_BACK = turtleBack(PLAIN_FEET);
+
+  const DAILY7_ITEMS = [
+    // fur colors
+    furColor("color-sand-shell", "חול צדפים", "common", 80, 2, (key, x, y) => {
+      if ((key === "o" || key === "O") && (x * 5 + y * 3) % 19 === 0) return "#f594a6";
+      if (key === "o" && (x * 7 + y * 11) % 23 === 0) return "#fff6e0";
+      return solid("#e8c98a", "#c9a35c", "#fff6e0", "#f2ddae")(key);
+    }),
+    furColor("color-deep-ocean", "אוקיינוס עמוק", "epic", 400, 5, (key, x, y) => {
+      if ((key === "o" || key === "O") && (x * 7 + y * 5) % 19 === 0) return "#ffffff";
+      if ((key === "o" || key === "O") && (x * 3 + y * 11) % 29 === 0) return "#a5e8dc";
+      return banded(6, [
+        solid("#7db4e6", "#2f6db2", "#eaf6ff", "#a9d8f7"),
+        solid("#2f6db2", "#214f86", "#dff4ff", "#7db4e6"),
+        solid("#214f86", "#163a5f", "#cfeaff", "#5b93c9"),
+        solid("#163a5f", "#0f1830", "#bfe0f7", "#3f6d9e"),
+        solid("#0f1830", "#0a1122", "#a9d8f7", "#2c4f78"),
+      ])(key, x, y);
+    }),
+
+    // hats (keep cat ears visible on Dr. Cat; stripped for other characters)
+    item("hat-shell", "hat", "כובע צדף", "common", 80, 2, free(
+      sym(-2, [
+        "....kkkk",
+        "..kkHHHH",
+        ".kHHhhhh",
+        "kHHhHHHh",
+        "kHhHHHHH",
+        "kHhhHHHh",
+        ".kHHhhhh",
+        "..kkHHHH",
+      ]),
+      sym(6, [
+        "..kkkkkkkk",
+        ".kHHHHHHHH",
+        "khhhHhhhHh",
+        ".kkkkkkkkk",
+      ]),
+    ) + CAT_EARS_SVG),
+    item("hat-lifeguard", "hat", "כובע מציל", "rare", 150, 3, free(
+      sym(0, [
+        "....kkkkk",
+        "..kkrrrrr",
+        ".krrrrrrw",
+        "krrrrrrrw",
+        "krrrrrwww",
+        "krrrrrrrw",
+        ".krrrrrrw",
+      ]),
+      sym(7, [
+        "kkkkkkkkkkkk",
+        "kRRRRRRRRRRR",
+        ".kkkkkkkkkkk",
+      ]),
+    ) + CAT_EARS_SVG),
+
+    // glasses (symmetrically centered; translucent lenses preserve character eyes)
+    item("glasses-diving", "glasses", "משקפי צלילה", "rare", 150, 3, free(
+      px(31, 0, [
+        ".kkk",
+        "kttk",
+        "ktTk",
+        "ktTk",
+        "ktTk",
+        "ktTk",
+        "ktTk",
+        "ktTk",
+        "ktTk",
+        "ktTk",
+        "ktTk",
+        ".ktk",
+        "..kk",
+      ]),
+      sym(10, [
+        ".kkkkkkkkkkk",
+        "kbbbbbbbbbbb",
+        "kbiiiiiiiiib",
+        "kbiiiiiiiiib",
+        "kbiiiiiiiiiB",
+        "kbbbbbbbbbbb",
+        ".kkkkkkkkkkk",
+      ]),
+      box(19, 12, 2, 3, "b"),
+      px(30, 12, ["kk", "tk", "kk"]),
+    ) + CAT_ROUND_EYES_SVG),
+    item("glasses-shell", "glasses", "משקפי צדף", "common", 80, 2, free(
+      box(18, 14, 4, 1, "H"),
+      sym(11, [
+        "..kkkkkkk..",
+        ".kHHHHHHHk.",
+        "kHHiiiiihHk",
+        "kHiiiiiiiHk",
+        "kHHiiiiihHk",
+        ".kHhhhhhHk.",
+        "..kkkkkkk..",
+      ]),
+    ) + CAT_ROUND_EYES_SVG),
+
+    // shirts (9 rows y=20..28 meeting pants at y=27 seamlessly)
+    item("shirt-surf", "shirt", "חולצת גלישה", "common", 80, 2, worn(
+      torso([
+        "BBBBBBBBBBBBBBBBBBBBBB",
+        "BBBBBBBBBBBBBBBBBBBBBB",
+        "BBBBBBBBBBBBBBBBBBBBBB",
+        "BBBBBBBBBBBBBBBBBBBBBB",
+        "BBBBBBBBBBBBBBBBBBBBBB",
+        "BBBBBBBBBBBBBBBBBBBBBB",
+        "BBBBBBBBBBBBBBBBBBBBBB",
+        "BBBBBBBBBBBBBBBBBBBBBB",
+        "bbbbbbbbbbbbbbbbbbbbbb",
+      ]),
+      px(23, 21, [".yyyy.", "yyllly", "yyyyyy", ".yyyy."]),
+      px(9, 24, [
+        "ww...www...www...www..",
+        ".ww.ww.ww.ww.ww.ww.ww.",
+        "..www...www...www...ww",
+      ]),
+    )),
+    item("shirt-scales", "shirt", "חולצת קשקשים", "rare", 150, 3, worn(
+      torso([
+        "ttttttTTTTTTtttttttttt",
+        "TTTTTTTttttTTTTTTTTTTT",
+        "TtTtTtTtTtTtTtTtTtTtTt",
+        "tTtTtTtTtTtTtTtTtTtTtT",
+        "TtTtTtTtTtTtTtTtTtTtTt",
+        "tTtTtTtTtTtTtTtTtTtTtT",
+        "TtTtTtTtTtTtTtTtTtTtTt",
+        "tTtTtTtTtTtTtTtTtTtTtT",
+        "TTTTTTTTTTTTTTTTTTTTTT",
+      ]),
+      px(12, 22, ["u..u..u..u..u..u"]),
+      px(14, 24, ["u..u..u..u..u"]),
+      px(12, 26, ["u..u..u..u..u..u"]),
+    )),
+
+    // pants (5 rows y=27..31 meeting cuffs at y=32 cleanly)
+    item("pants-surf", "pants", "מכנסי גלישה", "common", 50, 1, worn(
+      torso([
+        "tttttttttttttttttttttt",
+        "tHhttHhttHhttHhttHhttt",
+        "thHhthHhthHhthHhthHhtt",
+        "tHhttHhttHhttHhttHhttt",
+        "ttttttttttkkkktttttttt",
+      ], 27), cuffs("tHtH"))),
+    item("pants-sand", "pants", "מכנסי חול", "rare", 150, 3, worn(
+      torso([
+        "eeeeeeeeeeMMeeeeeeeeee",
+        "eeemeeeemeeeeemeeeemee",
+        "eeeeHeeeeemeeeeeHeeeee",
+        "emeeeeeeememeeeeeeemee",
+        "eeeeeeeeekkkkeeeeeeeee",
+      ], 27), cuffs("eeme"))),
+
+    // coats (shell drawn behind body outline so head/face stay completely clear)
+    item("coat-turtle-shell", "coat", "שריון צב", "epic", 400, 5, worn(
+      TURTLE_SHELL_SHAPE,
+      torso(tint(COAT_ROWS, { b: "G", q: "M", B: "m", k: "M" })),
+      px(11, 27, ["mmmm", "mMMm", "mmmm"]),
+      px(25, 27, ["mmmm", "mMMm", "mmmm"]),
+    )),
+    item("coat-lifeguard", "coat", "חלוק מציל", "common", 80, 2, worn(
+      torso(tint(COAT_ROWS, { b: "r", q: "R", B: "w", k: "R" })),
+      px(11, 24, [".w.", "www", ".w."]),
+      px(25, 24, [".w.", "www", ".w."]),
+      px(10, 29, ["wwwwww"]),
+      px(24, 29, ["wwwwww"]),
+    )),
+
+    // shoes (grounded at y=35 matching existing shoes)
+    item("shoes-flipflops", "shoes", "כפכפי חוף", "common", 80, 2, pair(30, [
+      ".kkkkkk.",
+      "krYrrYrk",
+      "krrYYrrk",
+      "keeeeeek",
+      "keeeeeek",
+      ".kkkkkk.",
+    ])),
+    item("shoes-sandals", "shoes", "סנדלי חוף", "rare", 150, 3, pair(30, [
+      ".kkkkkk.",
+      "kmemmemk",
+      "kmeMMemk",
+      "kmemmemk",
+      "kMMMMMMk",
+      ".kkkkkk.",
+    ])),
+
+    // accessories (anchored cleanly through raised paw ARM at x=3..10, y=20..23)
+    item("item-surfboard", "item", "גלשן", "rare", 150, 3, free(
+      px(2, 3, [
+        "...kk...",
+        "..kttk..",
+        ".kttttk.",
+        ".ktYYtk.",
+        "kttYYttk",
+        "kttYYttk",
+        "khhYYhhk",
+        "khhYYhhk",
+        "kttYYttk",
+        "kttYYttk",
+        "kttYYttk",
+        "khhYYhhk",
+        "khhYYhhk",
+        "kttYYttk",
+        "kttYYttk",
+        "kttYYttk",
+        "kttYYttk",
+        "kttYYttk",
+        "kttYYttk",
+        "kttYYttk",
+        ".kttttk.",
+        ".kttttk.",
+        "..kkkk..",
+      ]),
+      ARM,
+    )),
+    item("item-sand-bucket", "item", "דלי חוף", "common", 50, 1, free(
+      px(1, 14, [
+        "...kkkk...",
+        "..k....k..",
+        ".k..yy..k.",
+        ".k.ylly.k.",
+        ".kkkkkkkk.",
+        "k.eeeeee.k",
+        "krrrrrrrrk",
+        "krRrrrrRrk",
+        "krrrrrrrrk",
+        "krrwrrwrrk",
+        ".krrrrrrk.",
+        "..kkkkkk..",
+      ]),
+      ARM,
+    )),
+
+    // backgrounds (scene frame coordinates: 0..39 x 0..39)
+    item("bg-shell-bay", "bg", "מפרץ צדפים", "common", 80, 2, scene(
+      // Layered bright morning beach sky
+      box(0, 0, 40, 7, "A"), box(0, 7, 40, 7, "E"),
+      // Glowing sun & soft drifting clouds
+      px(31, 2, [".llll.", "llyyyl", "lyllly", "llyyyl", ".llll."]),
+      px(5, 3, [".wwwww.", "wwwwwww"]), px(17, 6, ["..www..", ".wwwww."]),
+      // Distant coastal headland on left
+      px(0, 12, ["gggggg....", "ggggGGGG.."]),
+      // Calm layered turquoise cove water with foaming shoreline
+      box(0, 14, 40, 1, "u"), box(0, 15, 40, 6, "B"), box(0, 21, 40, 4, "b"),
+      px(4, 17, ["w.www"]), px(25, 19, ["www.w"]), px(13, 22, ["u.w"]),
+      // Curving white foam & warm golden sand cove
+      px(0, 24, ["wwwwwwww................................", "........wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"]),
+      px(0, 25, ["eeeeeeee................................"]),
+      box(0, 26, 40, 14, "e"),
+      px(0, 29, ["m..e..m...e..m...e..m...e..m...e..m...e."]),
+      px(0, 35, ["m.m...e...e.m...e...e..m...e...e..m...e."]),
+      // Scallop shells & coral starfish framing left & right sand
+      px(2, 29, [".kkk.", "kHHHk", "khHhk", "kHHHk", ".kkk."]),
+      px(32, 29, [".kkk.", "kHHHk", "khHhk", "kHHHk", ".kkk."]),
+      px(5, 34, ["..f..", ".fYf.", "fYfyf", ".f.f.", "f...f"]),
+      px(29, 34, [".kkk.", "kHwhk", "khHhk", ".kkk."]),
+    )),
+    item("bg-tropical-island", "bg", "אי טרופי", "epic", 400, 5, scene(
+      // Vivid layered tropical sky
+      box(0, 0, 40, 6, "A"), box(0, 6, 40, 7, "E"),
+      // Golden sun & gentle breeze clouds
+      px(3, 2, [".llll.", "llyyyl", "lyllly", "llyyyl", ".llll."]),
+      px(14, 4, [".wwwww."]),
+      // Distant emerald islet on left horizon
+      px(2, 11, ["..gggg..", ".gGGGGg."]),
+      // Deep ocean transitioning to sparkling turquoise lagoon
+      box(0, 13, 40, 2, "u"), box(0, 15, 40, 9, "b"), box(0, 24, 40, 6, "B"),
+      px(5, 17, ["w.www"]), px(17, 20, ["u.w"]), px(24, 25, ["w.u.w"]),
+      // Lush golden island sand mound curving across the bottom
+      px(0, 29, [
+        "........wwwwwwwwwwwwwwwwwwwwwwww........",
+        "......wweeeeeeeeeeeeeeeeeeeeeeeeww......",
+        "...wwweeeeeeeeeeeeeeeeeeeeeeeeeeeewww...",
+        "wweeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeww",
+      ]),
+      box(0, 33, 40, 7, "e"),
+      px(4, 34, ["..h..", ".hyl.", "..h.."]),
+      px(32, 35, [".kkk.", "kHHHk", ".kkk."]),
+      // Sweeping palm tree framing the right edge (leaving center open)
+      px(27, 4, [
+        "ggg...ggg...",
+        ".gggg.ggGG..",
+        "..ggGGGGGGGg",
+        "...gGggGGgg.",
+        "....g..g....",
+      ]),
+      px(32, 9, ["mm", "mm", ".mm", ".mm", "..mm", "..mm", "..mm", "...mm", "...mm", "...mm", "...mm", "...mm", "...mm", "...mm", "...mm", "...mm", "...mm", "...mm", "...mm", "...mm"]),
+      px(30, 8, ["mM", "Mm"]),
+    )),
+
+    // fx (framed neatly in outer perimeter, never obstructing face or pet)
+    item("fx-wave-foam", "fx", "קצף גלים", "common", 50, 1, draw([
+      ...[[1, 3], [34, 3], [1, 20], [34, 19], [2, 32], [33, 33]]
+        .map(([x, y]) => px(x, y, [".www.", "wBuBw", ".www."])),
+      ...[[15, -2], [24, -1], [0, 12], [38, 11], [9, 36], [28, 36]]
+        .map(([x, y]) => px(x, y, ["u"])),
+      glint(19, -2),
+    ], { className: "cat-anim-sparkle" })),
+    item("fx-sand-sparkles", "fx", "נצנוצי חול", "rare", 150, 3, draw([
+      sparkle(2, 4), sparkle(33, 3), sparkle(3, 24), sparkle(32, 23),
+      ...[[15, -1], [24, 0], [2, 14], [36, 13], [8, 35], [30, 35]]
+        .map(([x, y]) => px(x, y, ["e"])),
+      glint(19, -2), glint(5, 33), glint(34, 33),
+    ], { className: "cat-anim-sparkle" })),
+
+    // main character: turtle replaces Dr. Cat on exact same grid & clothes
+    item("character-turtle", "character", "דוקטור צב", "rare", 150, 3,
+      TURTLE_BACK + TURTLE_HEAD),
+
+    // companion: smiling little red beach crab grounded beside the right side
+    item("pet-crab", "pet", "סרטן חוף", "common", 80, 2, free(px(26, 26, [
+      ".kk......kk.",
+      "krrk.kk.krrk",
+      "krRk.wK.kRrk",
+      ".krkkkkkkrk.",
+      "..krrrrrrk..",
+      ".krrppprrrk.",
+      "..krrrrrrk..",
+      ".k.k.kk.k.k.",
+      "k..k....k..k",
+    ]))),
+  ];
+
+  // ---- Expansion of 2026-12-30 (day 8): fox, squirrel & pine forest/campfire set ----
+
+  // Fox: symmetrical pointed orange ears with crisp black tips, fluffy white
+  // cheeks (c/C), tapered cream muzzle, dark fox eyes aligned to glasses line,
+  // and a lush white-tipped tail sweeping cleanly behind the left flank so
+  // companions on the right never hide it. `plainBack` uses PLAIN_FEET so
+  // whole-body fur colors (e.g., granuloma) paint cleanly.
+  const FOX_EYES = [
+    px(13, 13, ["wKK", "fKK"]),
+    px(24, 13, ["wKK", "fKK"]),
+  ];
+  const FOX_EYES_SVG = draw(FOX_EYES);
+  const FOX_HEAD = draw([
+    // Fluffy white cheek tufts extending symmetrically left & right
+    ...both(5, 14, [
+      "kk.....",
+      "kcck...",
+      "kcccck.",
+      ".kCCck.",
+      "..kkk..",
+    ]),
+    sym(5, [
+      "....kk......",
+      "...kKKk.....",
+      "..kKKKKk....",
+      "..kKffppkkkk",
+      ".kffFFffffff",
+      ".kffffffffFf",
+      "kfffffffffff",
+      "kfffffffffff",
+      "kffffwKKffff",
+      "kfffffKKffff",
+      "kffffcccffff",
+      "kffpccccccff",
+      ".kffccccccff",
+      "..kffcccckff",
+      "...kkkkkcccc",
+    ]),
+    // Cute dark nose & smile on cream muzzle
+    px(18, 16, ["kKKk", ".kk."]),
+    px(18, 18, ["k..k", ".kk."]),
+  ], { className: "fox-base-head" });
+  const FOX_TAIL_SHAPE = behind(px(0, 17, [
+    "...kkkkk.....",
+    ".kkwwwwwkk...",
+    "kwwwwwwwwfk..",
+    "kwwffffffffk.",
+    "kfffffffffFFk",
+    "kffFFfffffFFk",
+    "kfffFFffffFFk",
+    ".kffFFffffFFk",
+    "..kfffffffffk",
+    "...kffFFffFk.",
+    "....kffffffk.",
+    ".....kffffk..",
+    "......kkkkk..",
+  ]));
+  const foxBack = (feet, body = px(BODY.x, BODY.y, tint(BODY.rows, { o: "f", O: "F" }))) => draw([
+    box(11, 34, 20, 2, "z"), box(9, 35, 25, 1, "z"),
+    FOX_TAIL_SHAPE,
+    body,
+    feet,
+  ], { className: "fox-base-back" });
+  const FOX_BACK = foxBack(FEET);
+  const FOX_PLAIN_BACK = foxBack(PLAIN_FEET, px(BODY.x, BODY.y, BODY.rows));
+
+  const DAILY8_ITEMS = [
+    // fur colors
+    furColor("color-pine-cone", "חום אצטרובל", "common", 80, 2, (key, x, y) => {
+      if ((key === "o" || key === "O") && (x * 3 + y * 5) % 13 === 0) return "#e8b27c";
+      return solid("#9a5f35", "#643a21", "#fff0dd", "#e8b27c")(key);
+    }),
+    furColor("color-campfire-glow", "זוהר מדורה", "epic", 400, 5, (key, x, y) => {
+      if ((key === "o" || key === "O") && (x * 7 + y * 3) % 17 === 0) return "#ffffff";
+      if ((key === "o" || key === "O") && (x * 5 + y * 11) % 29 === 0) return "#fef3a5";
+      return banded(6, [
+        solid("#fbb414", "#c9850a", "#fff3c4", "#ffdb6b"),
+        solid("#f97b2c", "#b9501a", "#ffe9c4", "#ffb36b"),
+        solid("#e0524d", "#b03236", "#ffe0c2", "#f59a63"),
+        solid("#a9271f", "#771a17", "#fbd2bf", "#dd735c"),
+        solid("#7c1d1d", "#541313", "#f3c9bd", "#b8574a"),
+      ])(key, x, y);
+    }),
+
+    // hats (keep cat ears visible on Dr. Cat; stripped for other characters)
+    item("hat-acorn", "hat", "כובע בלוט", "common", 80, 2, free(
+      px(18, -3, [".kk.", ".kmk", "kmk.", "kk.."]),
+      sym(0, [
+        "....kkkk",
+        "..kkmmmm",
+        ".kmMmMmM",
+        "kmMmMmMm",
+        "kMmMmMmM",
+        "kmmmmmmm",
+      ]),
+      sym(6, [
+        "..kkkkkkkk",
+        ".kMMMMMMMM",
+        "kmmmmmmmmm",
+        ".kkkkkkkkk",
+      ]),
+    ) + CAT_EARS_SVG),
+    item("hat-ranger", "hat", "כובע שומר יער", "rare", 150, 3, free(
+      sym(0, [
+        "....kkkk",
+        "..kkGGGG",
+        ".kGGgggg",
+        "kGggggYY",
+        "kGgggYll",
+        "kGGgggYY",
+        ".kkkkkkk",
+      ]),
+      sym(7, [
+        "kkkkkkkkkkkkk",
+        "kGGGGGGGGGGGG",
+        ".kkkkkkkkkkkk",
+      ]),
+    ) + CAT_EARS_SVG),
+
+    // glasses (symmetrically centered; translucent lenses preserve character eyes)
+    item("glasses-wood-frame", "glasses", "משקפי עץ", "common", 80, 2, free(
+      box(18, 14, 4, 1, "m"),
+      sym(11, [
+        "kkkkkkkkk..",
+        "kmmmmmmmk..",
+        "kmiiiiiimkk",
+        "kmiiiiiim..",
+        "kmiiiiiim..",
+        "kMMMMMMMk..",
+        ".kkkkkkk...",
+      ]),
+    ) + CAT_ROUND_EYES_SVG),
+    item("glasses-fox", "glasses", "משקפי שועל", "rare", 150, 3, free(
+      ...both(9, 9, ["kk.", "kMk", "kmk"]),
+      box(18, 14, 4, 1, "M"),
+      sym(11, [
+        "kkkkkkkkk..",
+        "kMMMMMMMk..",
+        "kMiiiiimk..",
+        "kmiiiiimk..",
+        "kMiiiiimk..",
+        ".kMMMMMk...",
+        "..kkkkk....",
+      ]),
+    ) + CAT_ROUND_EYES_SVG),
+
+    // shirts (9 rows y=20..28 meeting pants at y=27 seamlessly)
+    item("shirt-plaid", "shirt", "חולצת משבצות", "common", 80, 2, worn(
+      torso([
+        "rrRRrrRRrrRRrrRRrrRRrr",
+        "rrRRrrRRrrRRrrRRrrRRrr",
+        "RRrrRRrrRRrrRRrrRRrrRR",
+        "RRrrRRrrRRrrRRrrRRrrRR",
+        "rrRRrrRRrrRRrrRRrrRRrr",
+        "rrRRrrRRrrRRrrRRrrRRrr",
+        "RRrrRRrrRRrrRRrrRRrrRR",
+        "RRrrRRrrRRrrRRrrRRrrRR",
+        "mmmmmmmmmmmmmmmmmmmmmm",
+      ]),
+      px(19, 20, ["mm", "mY", "mm", "mY", "mm", "mY", "mm", "mm"]),
+    )),
+    item("shirt-pine", "shirt", "חולצת אורן", "rare", 150, 3, worn(
+      torso(Array(9).fill("eeeeeeeeeeeeeeeeeeeeee")),
+      px(16, 20, [
+        "...kk...",
+        "..kGGk..",
+        ".kgGGgk.",
+        "kGGGGGGk",
+        ".kgGGgk.",
+        "kGGGGGGk",
+        "...mm...",
+        "..mmmm..",
+      ]),
+      px(11, 28, ["GGGGGGGGGGGGGGGGGGGG"]),
+    )),
+
+    // pants (5 rows y=27..31 meeting cuffs at y=32 cleanly)
+    item("pants-ember", "pants", "מכנסי גחלים", "common", 50, 1, worn(
+      torso([
+        "DDDDDDDDDDDDDDDDDDDDDD",
+        "DDfDDDDyDDDDDfDDDDyDDD",
+        "DDDDDDDDrDDDDDDDDDDfDD",
+        "DDyDDDDDDDDfDDDDyDDDDD",
+        "DDDDDDDDDDDkkkkDDDDDDD",
+      ], 27), cuffs("DfDy"))),
+    item("pants-bark", "pants", "מכנסי קליפת עץ", "rare", 150, 3, worn(
+      torso([
+        "mMmemMmemMmemMmemMmemM",
+        "MmemMmemMmemMmemMmemMm",
+        "memMmemMmemMmemMmemMme",
+        "MmemMmemMmemMmemMmemMm",
+        "mMmemMmemMkkkkmMmemMme",
+      ], 27), cuffs("mMMe"))),
+
+    // coats (giant fox tail drawn behind body outline so head/face stay clear)
+    item("coat-fox-tail", "coat", "זנב שועל ענק", "epic", 400, 5, worn(
+      FOX_TAIL_SHAPE,
+      torso(tint(COAT_ROWS, { b: "f", q: "F", B: "c", k: "F" })),
+      px(10, 29, ["cccccc"]),
+      px(24, 29, ["cccccc"]),
+    )),
+    item("coat-ranger", "coat", "מעיל שומר יער", "common", 80, 2, worn(
+      torso(tint(COAT_ROWS, { b: "G", q: "m", B: "g", k: "M" })),
+      px(11, 22, [".yy.", "ylyy", ".yy."]),
+      px(24, 27, ["mmmm", "mMMm", "mmmm"]),
+      px(11, 27, ["mmmm", "mMMm", "mmmm"]),
+    )),
+
+    // shoes (grounded at y=35 matching existing shoes)
+    item("shoes-acorn", "shoes", "נעלי בלוט", "common", 80, 2, pair(30, [
+      ".kkkkkk.",
+      "kMMMMMMk",
+      "kmMMmmMk",
+      "keeeeeek",
+      "keeeeeek",
+      ".kkkkkk.",
+    ])),
+    item("shoes-fox-paws", "shoes", "כפות שועל", "rare", 150, 3, pair(30, [
+      ".kkkkkk.",
+      "kffffffk",
+      "kFffffFk",
+      "kwwwwwwk",
+      "kwkwwkwk",
+      ".kkkkkk.",
+    ])),
+
+    // accessories (anchored cleanly through raised paw ARM at x=3..10, y=20..23)
+    item("item-marshmallow", "item", "שיפוד מרשמלו", "common", 50, 1, free(
+      px(0, 4, [
+        ".kkkkkk..",
+        "kwwwwwwk.",
+        "kwweeeewk",
+        "kweeeeeek",
+        "kwwwwwwk.",
+        ".kkkkkk..",
+        "...kmk...",
+        "...kmk...",
+        "...kmk...",
+        "...kmk...",
+        "...kmk...",
+        "...kmk...",
+        "...kmk...",
+        "...kmk...",
+        "...kmk...",
+        "...kmk...",
+        "...kmk...",
+        "...kmk...",
+        "...kmk...",
+        "...kmk...",
+        "...kk....",
+      ]),
+      ARM,
+    )),
+    item("item-acorn-basket", "item", "סל בלוטים", "rare", 150, 3, free(
+      px(0, 14, [
+        "...kk....kk...",
+        "..kMMk..kMMk..",
+        ".keeeeMMeeeek.",
+        "kmmmmmmmmmmmmk",
+        "kMmMmMmMmMmMmk",
+        "kmmmmmmmmmmmmk",
+        ".kMmMmMmMmMmk.",
+        ".kmmmmmmmmmmk.",
+        "..kkkkkkkkkk..",
+      ]),
+      ARM,
+    )),
+
+    // backgrounds (scene frame coordinates: 0..39 x 0..39)
+    item("bg-pine-forest", "bg", "יער אורנים", "common", 80, 2, scene(
+      // Crisp morning mountain sky
+      box(0, 0, 40, 8, "A"), box(0, 8, 40, 8, "E"),
+      px(32, 2, [".llll.", "llyyyl", "lyllly", "llyyyl", ".llll."]),
+      px(8, 4, [".wwwww."]),
+      // Distant hazy alpine ridge
+      px(0, 13, ["....JJJJJ...............JJJJJJJ.........", "..JJJJJJJJJ...........JJJJJJJJJJJ......."]),
+      box(0, 15, 40, 15, "g"), box(0, 28, 40, 12, "G"),
+      // Tall layered pine trees framing left & right edges (clear center)
+      px(0, 4, [
+        "...kk...",
+        "..kGGk..",
+        ".kgGGgk.",
+        "kGGGGGGk",
+        "..kGGk..",
+        ".kgGGgk.",
+        "kGGGGGGk",
+        "kgGGGGgk",
+        "kGGGGGGk",
+        "...mm...",
+        "...mm...",
+        "...mm...",
+        "...mm...",
+        "...mm...",
+        "...mm...",
+      ]),
+      px(31, 6, [
+        "...kk...",
+        "..kGGk..",
+        ".kgGGgk.",
+        "kGGGGGGk",
+        "..kGGk..",
+        ".kgGGgk.",
+        "kGGGGGGk",
+        "...mm...",
+        "...mm...",
+        "...mm...",
+        "...mm...",
+        "...mm...",
+      ]),
+      px(2, 22, ["..kk..", ".kGGk.", "kGGGGk", "..mm.."]),
+      px(30, 23, ["..kk..", ".kGGk.", "kGGGGk", "..mm.."]),
+      // Mossy floor tufts, red mushroom & warm cones
+      px(4, 32, [".kk.", "krrk", "kwwk", ".cc."]),
+      px(32, 34, ["m.m", ".M."]),
+      px(10, 36, ["g.g"]), px(27, 36, ["a.a"]),
+    )),
+    item("bg-campfire-night", "bg", "מדורה בלילה", "epic", 400, 5, scene(
+      // Deep starry midnight sky
+      box(0, 0, 40, 14, "N"), box(0, 14, 40, 12, "Q"),
+      // Glowing crescent moon & twinkling stars
+      px(31, 2, [
+        "..lll...",
+        ".lyyl...",
+        "lyyyN...",
+        "lyyyN...",
+        "lyyyy...",
+        ".lyyyl..",
+        "..lll...",
+      ]),
+      glint(6, 3), glint(23, 6),
+      px(3, 9, ["l"]), px(14, 2, ["w"]), px(26, 12, ["l"]), px(36, 10, ["w"]), px(11, 13, ["l"]),
+      // Dark pine silhouette horizon & warm mossy ground
+      px(0, 20, ["..k..k.....k.............k..k.....k.....", ".kkk.kk...kkk...........kkk.kk...kkk....", "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"]),
+      box(0, 23, 40, 17, "Q"),
+      box(0, 29, 40, 11, "G"),
+      // Warm stone-ringed glowing campfire on left (clear of character center)
+      px(1, 20, [
+        "....y.......",
+        "...f..y.....",
+        "....krk.....",
+        "...krfrk....",
+        "..krfyyfrk..",
+        ".krfyyyyfrk.",
+        ".kfyylllyyfk",
+        "kfyyllyyyYfk",
+        ".kkkkkkkkkk.",
+        "kSSdSSdSSdSk",
+        ".kMMMMMMMMk.",
+      ]),
+      // Camp log bench on right + subtle ember glow dots
+      px(29, 30, ["mmmmmmmm", "mMmMmMmM", ".kkkkkk."]),
+      px(5, 35, ["f.y"]), px(33, 36, ["e.f"]),
+    )),
+
+    // fx (framed neatly in outer perimeter, never obstructing face or pet)
+    item("fx-embers", "fx", "גצים עולים", "common", 50, 1, draw([
+      ...[[3, 5], [33, 4], [4, 16], [35, 15], [3, 27], [34, 26], [14, -1], [25, 0]]
+        .map(([x, y]) => px(x, y, ["f"])),
+      ...[[6, 10], [32, 21], [7, 33], [31, 34], [19, -2]]
+        .map(([x, y]) => px(x, y, ["y"])),
+      glint(4, 22), glint(34, 9), glint(19, -2),
+    ], { className: "cat-anim-sparkle" })),
+    item("fx-pine-needles", "fx", "מחטי אורן", "rare", 150, 3, draw([
+      ...[[1, 4], [34, 3], [2, 20], [34, 21], [2, 32], [33, 33]]
+        .map(([x, y]) => px(x, y, ["g.g", ".g.", "g.g"])),
+      ...[[15, -2], [24, -1], [1, 13], [37, 14], [10, 36], [28, 36]]
+        .map(([x, y]) => px(x, y, ["G"])),
+      px(3, 27, [".kk.", "kmmk", ".kk."]),
+      px(34, 11, [".kk.", "kmmk", ".kk."]),
+    ], { className: "cat-anim-sparkle" })),
+
+    // main character: fox replaces Dr. Cat on exact same grid & clothes
+    item("character-fox", "character", "דוקטור שועל", "rare", 150, 3,
+      FOX_BACK + FOX_HEAD),
+
+    // companion: fluffy little squirrel holding an acorn beside the right side
+    item("pet-squirrel", "pet", "סנאי קטן", "common", 80, 2, free(px(25, 22, [
+      ".k.k......kkkk.",
+      "km.mk...kmmMMMk",
+      ".kmmmk.kmmMMMMk",
+      ".kmwKmkmmMMmMMk",
+      ".kmmmmmkmmmmMMk",
+      ".kmppmmkmmMMmMk",
+      ".kmccmmkmmmMMMk",
+      "kmceecmkmmmMMk.",
+      "kmcMMcmkmmmmk..",
+      ".kmmmmmkmmmk...",
+      ".kmm.kkk.kkk...",
+      ".kkk..k........",
+    ]))),
+  ];
+
+  // ---- Expansion of 2026-12-31 (day 9): penguin, seal pup & ice/winter set ----
+
+  // Penguin: symmetrical black-and-white hood (K/D), crisp centered eyes at
+  // (13..15, 24..26; y=12..14), rosy cheeks, tapered orange beak (`beak` layer
+  // drawn over mustaches/beards), orange feet, and behind-body flippers.
+  // `plainBack` uses PLAIN_FEET so whole-body fur colors (e.g., granuloma) work.
+  const PENGUIN_EYES = [
+    px(13, 12, ["wKK", "cKK"]),
+    px(24, 12, ["wKK", "cKK"]),
+  ];
+  const PENGUIN_EYES_SVG = draw(PENGUIN_EYES);
+  const PENGUIN_BEAK = px(18, 15, [
+    "ffff",
+    "fFFf",
+    ".ff.",
+  ]);
+  const PENGUIN_HEAD = draw([
+    sym(5, [
+      "......kkkkkk",
+      "....kkKKKKKK",
+      "..kkKKKKKKKK",
+      ".kKKKccccccc",
+      "kKKKcccccccc",
+      "kKKccccccccc",
+      "kKcccccccccc",
+      "kKcccwKKcccc",
+      "kKcccKKKcccc",
+      "kKcccccccccc",
+      "kKccppcccccc",
+      ".kKKcccccccc",
+      "..kKKccccccc",
+      "...kkKKccccc",
+      "......kkkkkk",
+    ]),
+    PENGUIN_BEAK,
+  ], { className: "penguin-base-head" });
+  const PENGUIN_FLIPPERS_SHAPE = both(5, 21, [
+    ".kkkkkk",
+    "kKKKKKk",
+    "kKKKKKk",
+    "kKKKKKk",
+    "kKKKKk.",
+    ".kKKKk.",
+    "..kkk..",
+  ]).map(behind);
+  const penguinBack = (feet, body = px(BODY.x, BODY.y, tint(BODY.rows, { o: "K", O: "D" }))) => draw([
+    box(11, 34, 20, 2, "z"), box(9, 35, 25, 1, "z"),
+    ...PENGUIN_FLIPPERS_SHAPE,
+    body,
+    feet,
+  ], { className: "penguin-base-back" });
+  const PENGUIN_BACK = penguinBack(px(FEET.x, FEET.y, tint(FEET.rows, { c: "f" })));
+  const PENGUIN_PLAIN_BACK = penguinBack(PLAIN_FEET, px(BODY.x, BODY.y, BODY.rows));
+
+  const DAILY9_ITEMS = [
+    // fur colors
+    furColor("color-glacier", "כחול קרחון", "common", 80, 2, (key, x, y) => {
+      if ((key === "o" || key === "O") && (x * 5 + y * 3) % 13 === 0) return "#ffffff";
+      return solid("#7db4e6", "#2f6db2", "#eef7ff", "#a4c1d6")(key);
+    }),
+    furColor("color-blizzard", "סופת שלגים", "epic", 400, 5, (key, x, y) => {
+      if ((key === "o" || key === "O") && (x * 7 + y * 5) % 11 === 0) return "#ffffff";
+      return banded(6, [
+        solid("#dbeafe", "#93c5fd", "#ffffff", "#bfdbfe"),
+        solid("#bfdbfe", "#60a5fa", "#eff6ff", "#93c5fd"),
+        solid("#93c5fd", "#3b82f6", "#dbeafe", "#60a5fa"),
+        solid("#60a5fa", "#2563eb", "#bfdbfe", "#3b82f6"),
+        solid("#3b82f6", "#1d4ed8", "#93c5fd", "#2563eb"),
+      ])(key, x, y);
+    }),
+
+    // hats (keep cat ears visible on Dr. Cat; stripped for other characters)
+    item("hat-earmuffs", "hat", "מחממי אוזניים", "common", 80, 2, free(
+      sym(2, [
+        "......kkkkkk",
+        "...kkkrrrrrr",
+        "..krrkkkkkkk",
+        ".krrk.......",
+        "krrk........",
+        "krk.........",
+        "krk.........",
+      ]),
+      ...both(4, 9, [
+        ".kkkkk.",
+        "krrrrrk",
+        "krwwwrk",
+        "krwwwrk",
+        "krrrrrk",
+        ".kkkkk.",
+      ]),
+    ) + CAT_EARS_SVG),
+    item("hat-igloo", "hat", "כובע איגלו", "rare", 150, 3, free(
+      sym(-1, [
+        "....kkkkkk",
+        "..kkAAAAAA",
+        ".kAAEEAAEE",
+        "kAAEEAAEEB",
+        "kEEEEEEEEE",
+        "kAAEEAAEEk",
+        "kAAEEAAEkN",
+        ".kkkkkkkkN",
+      ]),
+    ) + CAT_EARS_SVG),
+
+    // glasses (symmetrically centered; translucent lenses preserve character eyes)
+    item("glasses-icicle", "glasses", "משקפי נטיפי קרח", "common", 80, 2, free(
+      box(18, 14, 4, 1, "B"),
+      sym(11, [
+        "kkkkkkkkk..",
+        "kBBBBBBBk..",
+        "kBiiiiiBk..",
+        "kBiiiiiBk..",
+        "kBiiiiiBk..",
+        "kBBBBBBBk..",
+        ".kkkkkkk...",
+      ]),
+      ...both(10, 18, ["B.B", "uBu", ".B.", ".u."]),
+    ) + CAT_ROUND_EYES_SVG),
+    item("glasses-penguin", "glasses", "משקפי פינגווין", "rare", 150, 3, free(
+      ...both(6, 13, ["kk.", "kKk", "kKk"]),
+      box(18, 14, 4, 1, "f"),
+      sym(11, [
+        "kkkkkkkkk..",
+        "kKKKKKKKKk.",
+        "kKiiiiiKKk.",
+        "kKiiiiiKKk.",
+        "kKiiiiiKKk.",
+        "kKKKKKKKKk.",
+        ".kkkkkkkk..",
+      ]),
+    ) + CAT_ROUND_EYES_SVG),
+
+    // shirts (9 rows y=20..28 meeting pants at y=27 seamlessly)
+    item("shirt-penguin", "shirt", "חולצת פינגווין", "common", 80, 2, worn(
+      torso([
+        "KKKKKKKKKKKKKKKKKKKKKK",
+        "KKKKKKKccccccccKKKKKKK",
+        "KKKKKKccccccccccKKKKKK",
+        "KKKKKccccccccccccKKKKK",
+        "KKKKKccccccccccccKKKKK",
+        "KKKKKccccffffccccKKKKK",
+        "KKKKKKccccffccccKKKKKK",
+        "KKKKKKKccccccccKKKKKKK",
+        "KKKKKKKKKKKKKKKKKKKKKK",
+      ]),
+    )),
+    item("shirt-snowman", "shirt", "חולצת איש שלג", "rare", 150, 3, worn(
+      torso(Array(9).fill("BBBBBBBBBBBBBBBBBBBBBB")),
+      px(15, 20, [
+        "...kkkk...",
+        "..kwwwwk..",
+        "..kwKwwk..",
+        ".krrrrrrk.",
+        "..kwwwwkr.",
+        ".kwwwwwwk.",
+        ".kwwKwwwk.",
+        ".kwwwwwwk.",
+        "..kkkkkk..",
+      ]),
+    )),
+
+    // pants (5 rows y=27..31 meeting cuffs at y=32 cleanly)
+    item("pants-ice", "pants", "מכנסי קרח", "common", 50, 1, worn(
+      torso([
+        "EEEEEEEEEEEEEEEEEEEEEE",
+        "EEAEAAABqAAAAEEAEAAqEE",
+        "EAAEqAAAEAAAAqEAAAEAAE",
+        "EEBAAAAAEAAABAAAAqEAAE",
+        "EEAEAAAAEkkkkEEAEAAAAE",
+      ], 27), cuffs("AEBA"))),
+    item("pants-snowboard", "pants", "מכנסי סנובורד", "rare", 150, 3, worn(
+      torso([
+        "tttttttttttttttttttttt",
+        "ttyyttttttttttttyytttt",
+        "ttttyyttttttttyytttttt",
+        "ttttttyyttttyytttttttt",
+        "ttttttyyttttyyttkkkktt",
+      ], 27), cuffs("tTty"))),
+
+    // coats (penguin flippers drawn behind body outline so shoulders stay clear)
+    item("coat-penguin-flippers", "coat", "כנפי פינגווין", "epic", 400, 5, worn(
+      ...PENGUIN_FLIPPERS_SHAPE,
+      torso(tint(COAT_ROWS, { b: "K", q: "D", B: "c", k: "K" })),
+      px(11, 27, ["cccc", "cWWc", "cccc"]),
+      px(25, 27, ["cccc", "cWWc", "cccc"]),
+    )),
+    item("coat-parka", "coat", "מעיל פארקה", "common", 80, 2, worn(
+      torso(tint(COAT_ROWS, { b: "r", q: "R", B: "w", k: "M" })),
+      px(11, 20, ["wwwwwwwwwwwwwwwwww"]),
+      px(11, 27, ["MMMM", "MwwM", "MMMM"]),
+      px(25, 27, ["MMMM", "MwwM", "MMMM"]),
+    )),
+
+    // shoes (grounded at y=35 matching existing shoes)
+    item("shoes-ice-skates", "shoes", "מחליקיים לקרח", "rare", 150, 3, pair(30, [
+      ".kkkkkk.",
+      "kwwwwwwk",
+      "kwBBwwBk",
+      "kwwwwwwk",
+      ".k.k..k.",
+      "sssssWWs",
+    ])),
+    item("shoes-snowshoes", "shoes", "נעלי שלג", "common", 80, 2, pair(30, [
+      ".kkkkkk.",
+      "kmssssmk",
+      "kmsBBsmk",
+      "kmssssmk",
+      "kmmmmmmk",
+      ".kkkkkk.",
+    ])),
+
+    // accessories (anchored cleanly through raised paw ARM at x=3..10, y=20..23)
+    item("item-snowball", "item", "כדור שלג", "common", 50, 1, free(
+      px(0, 11, [
+        "...kkkkk...",
+        ".kkwwwwwkk.",
+        "kwwwwwwwwwk",
+        "kwwBwwwwwwk",
+        "kwwwwwwWWwk",
+        "kwwWWWWWssk",
+        ".kkWWssskk.",
+        "...kkkkk...",
+        "....ksk....",
+        "...ksssk...",
+      ]),
+      ARM,
+    )),
+    item("item-hot-cocoa", "item", "שוקו חם", "rare", 150, 3, free(
+      px(1, 10, [
+        "..s...s...",
+        ".s...s....",
+        "..s...s...",
+        ".kkkkkkk..",
+        "kmmmmmmmk.",
+        "kwwmwwmmk.",
+        "krrrrrrrkk",
+        "krrwwrrrk.",
+        "krrrrrrrkk",
+        "krrrrrrrk.",
+        ".kkkkkkk..",
+      ]),
+      px(11, 17, ["k"]),
+      ARM,
+    )),
+
+    // backgrounds (scene frame coordinates: 0..39 x 0..39)
+    item("bg-igloo", "bg", "איגלו", "common", 80, 2, scene(
+      // Crisp sunlit arctic sky
+      box(0, 0, 40, 10, "B"), box(0, 10, 40, 9, "A"),
+      px(32, 2, [".llll.", "llyyyl", "lyllly", "llyyyl", ".llll."]),
+      // Gentle snowy hills & sparkling snowdrifts
+      px(0, 18, ["..........wwwwwwwwwwwwwwwwww............", "....wwwwwwwwwwwwwwwwwwwwwwwwwwwwww......"]),
+      box(0, 19, 40, 13, "w"), box(0, 32, 40, 8, "E"),
+      // Illustrated shaded igloo on left (leaving center open)
+      px(0, 16, [
+        "....kkkkkkkkkk....",
+        "..kkAAAAAAAAAAkk..",
+        ".kAAEEAAEEAAEEAAk.",
+        "kAAEEAAEEAAEEAAEEk",
+        "kEEEEEEEEEEEEEEEEk",
+        "kAAEEAAEEkkkkEEAAk",
+        "kAAEEAAEkNNNNkEAAk",
+        "kAAEEAAEkNNNNkEAAk",
+      ]),
+      // Tiny distant friendly penguin on the right
+      px(31, 24, [
+        ".kkkk.",
+        "kKKKKk",
+        "kKccKk",
+        "kKffKk",
+        "kKccKk",
+        ".kffk.",
+      ]),
+      px(4, 34, ["B.B"]), px(29, 36, ["B.B"]), px(16, 37, ["u"]),
+    )),
+    item("bg-glacier", "bg", "קרחון", "epic", 400, 5, scene(
+      // Deep polar twilight sky with shimmering aurora ribbon
+      box(0, 0, 40, 14, "N"), box(0, 14, 40, 10, "Q"),
+      px(0, 4, ["......uuuuuuBBBB........................", "...uuuuuBBBBBvvvBBuu....................", "uuuuBBBvvvvvvvvvvBBuuuuuuuu............."]),
+      // Crescent moon & twinkling arctic stars
+      px(31, 2, [
+        "..lll...",
+        ".lyyl...",
+        "lyyyN...",
+        "lyyyN...",
+        "lyyyy...",
+        ".lyyyl..",
+        "..lll...",
+      ]),
+      glint(8, 3), px(16, 2, ["w"]), px(24, 9, ["l"]), px(36, 12, ["w"]), px(4, 12, ["l"]),
+      // Majestic faceted glacier peaks framing left & right
+      px(0, 10, [
+        "......kk........",
+        ".....kAAk.......",
+        "....kAAEEk......",
+        "...kAAEEAAk.....",
+        "..kAAEEBBAAk....",
+        ".kAAEEBBBBAAk...",
+        "kAAEEBBBBBBAAk..",
+        "kEEBBBBBBBBEEk..",
+        "kAAEEAAEEAAEEk..",
+        "kBBBBBBBBBBBBk..",
+        ".kkkkkkkkkkkk...",
+      ]),
+      px(27, 14, [
+        "....kk....",
+        "...kAAk...",
+        "..kAAEEk..",
+        ".kAAEEBAk.",
+        "kAAEEBBAAk",
+        "kBBBBBBBBk",
+        ".kkkkkkkk.",
+      ]),
+      // Reflective deep indigo sea with floating ice floes
+      box(0, 24, 40, 16, "n"),
+      px(2, 27, ["wwwwwww", ".EEEEE."]),
+      px(28, 30, ["wwwwwwww", ".EEEEEE."]),
+      px(6, 35, ["B.u.B"]), px(24, 37, ["u.B"]),
+    )),
+
+    // fx (framed neatly in outer perimeter, never obstructing face or pet)
+    item("fx-icicles", "fx", "נטיפי קרח", "common", 50, 1, draw([
+      px(1, -3, ["BBBBBB", "uBuBuB", ".B.B..", ".u...."]),
+      px(33, -3, ["BBBBBB", "uBuBuB", "..B.B.", "....u."]),
+      px(2, 13, ["B.B", "uBu", ".B."]),
+      px(35, 13, ["B.B", "uBu", ".B."]),
+      px(3, 28, ["B"]), px(36, 28, ["B"]), px(19, -2, ["w"]),
+      glint(5, 24), glint(34, 22),
+    ], { className: "cat-anim-sparkle" })),
+    item("fx-ice-crystals", "fx", "גבישי קרח", "rare", 150, 3, draw([
+      px(2, 25, [
+        "..u...",
+        ".uBu..",
+        "uBEBu.",
+        "uBBBBu",
+        ".kkkk.",
+      ]),
+      px(32, 25, [
+        "...u..",
+        "..uBu.",
+        ".uBEBu",
+        "uBBBBu",
+        ".kkkk.",
+      ]),
+      px(3, 5, [".B.", "BuB", ".B."]),
+      px(34, 5, [".B.", "BuB", ".B."]),
+      px(19, -2, ["w"]), px(7, 15, ["B"]), px(32, 15, ["B"]),
+      glint(19, -1), glint(5, 34), glint(34, 34),
+    ], { className: "cat-anim-sparkle" })),
+
+    // main character: penguin replaces Dr. Cat on exact same grid & clothes
+    item("character-penguin", "character", "דוקטור פינגווין", "rare", 150, 3,
+      PENGUIN_BACK + PENGUIN_HEAD),
+
+    // companion: sweet white-gray seal pup resting beside the right side
+    item("pet-seal-pup", "pet", "גור כלב ים", "common", 80, 2, free(px(25, 25, [
+      "..kkkkkk......",
+      ".kssssssk.....",
+      "kssKssKssk.kk.",
+      "kssppKKsskkssk",
+      ".ksssssskksssk",
+      "ksswwwwsssssk.",
+      "kswwwwwwssssk.",
+      "ksswwwwssssk..",
+      ".kksssskk.kk..",
+      "...k..k..kssk.",
+    ]))),
+  ];
+
   // Shown in the shop from the first level to the last.
   const CATALOG = [...FIRST_ITEMS, ...TIERED_ITEMS, ...DAILY1_ITEMS, ...DAILY2_ITEMS, ...PRESTIGE_ITEMS,
-    ...DAILY3_ITEMS, ...DAILY4_ITEMS, ...SWAG_ITEMS, ...FARM_ITEMS, ...DAILY5_ITEMS, ...DAILY6_ITEMS]
+    ...DAILY3_ITEMS, ...DAILY4_ITEMS, ...SWAG_ITEMS, ...FARM_ITEMS, ...DAILY5_ITEMS, ...DAILY6_ITEMS,
+    ...DAILY7_ITEMS, ...DAILY8_ITEMS, ...DAILY9_ITEMS]
     .sort((a, b) => a.level - b.level || a.price - b.price);
 
   const SLOTS = [
@@ -3228,6 +4381,51 @@
       px(33, 3, ["y.y", ".y.", "y.y"])]),
   };
 
+  // Turtle mood faces, aligned to TURTLE_EYES (13..15, 24..26; y=12..13).
+  const TURTLE_MOOD_FACES = {
+    thinking: dogFace([px(13, 10, ["kkk"]), px(24, 10, ["kkk"]),
+      px(13, 12, ["ggg", "ggg"]), px(24, 12, ["ggg", "ggg"])]),
+    talking: dogFace([px(18, 17, ["kRRk", ".kk."])]),
+    happy: dogFace([px(13, 12, [".kk.", "k..k"]), px(24, 12, [".kk.", "k..k"]),
+      px(12, 15, ["hh"]), px(26, 15, ["hh"]), px(18, 17, ["kRRk", ".kk."])]),
+    sleeping: dogFace([px(13, 12, ["ggg", "kkk"]), px(24, 12, ["ggg", "kkk"]),
+      px(33, 3, ["BBB", "..B", ".B.", "BBB"])]),
+    sad: dogFace([px(13, 10, ["k..", ".k."]), px(24, 10, ["..k", ".k."]),
+      px(13, 14, ["B", "B"])]),
+    confused: dogFace([px(13, 9, ["kkk"]), px(24, 10, ["kkk"]),
+      px(33, 3, ["y.y", ".y.", "y.y"])]),
+  };
+
+  // Fox mood faces, aligned to FOX_EYES (13..15, 24..26; y=13..14).
+  const FOX_MOOD_FACES = {
+    thinking: dogFace([px(13, 11, ["kkk"]), px(24, 11, ["kkk"]),
+      px(13, 13, ["fff", "fff"]), px(24, 13, ["fff", "fff"])]),
+    talking: dogFace([px(18, 18, ["kRRk", ".kk."])]),
+    happy: dogFace([px(13, 13, [".kk.", "k..k"]), px(24, 13, [".kk.", "k..k"]),
+      px(11, 16, ["hh"]), px(27, 16, ["hh"]), px(18, 18, ["kRRk", ".kk."])]),
+    sleeping: dogFace([px(13, 13, ["fff", "kkk"]), px(24, 13, ["fff", "kkk"]),
+      px(33, 3, ["BBB", "..B", ".B.", "BBB"])]),
+    sad: dogFace([px(13, 11, ["k..", ".k."]), px(24, 11, ["..k", ".k."]),
+      px(13, 15, ["B", "B"])]),
+    confused: dogFace([px(13, 10, ["kkk"]), px(24, 11, ["kkk"]),
+      px(33, 3, ["y.y", ".y.", "y.y"])]),
+  };
+
+  // Penguin mood faces, aligned to PENGUIN_EYES (13..15, 24..26; y=12..13).
+  const PENGUIN_MOOD_FACES = {
+    thinking: dogFace([px(13, 10, ["kkk"]), px(24, 10, ["kkk"]),
+      px(13, 12, ["ccc", "ccc"]), px(24, 12, ["ccc", "ccc"])]),
+    talking: dogFace([px(18, 16, ["kRRk", ".kk."])]),
+    happy: dogFace([px(13, 12, [".kk.", "k..k"]), px(24, 12, [".kk.", "k..k"]),
+      px(12, 15, ["hh"]), px(26, 15, ["hh"]), px(18, 16, ["kRRk", ".kk."])]),
+    sleeping: dogFace([px(13, 12, ["ccc", "kkk"]), px(24, 12, ["ccc", "kkk"]),
+      px(33, 3, ["BBB", "..B", ".B.", "BBB"])]),
+    sad: dogFace([px(13, 10, ["k..", ".k."]), px(24, 10, ["..k", ".k."]),
+      px(13, 15, ["B", "B"])]),
+    confused: dogFace([px(13, 9, ["kkk"]), px(24, 10, ["kkk"]),
+      px(33, 3, ["y.y", ".y.", "y.y"])]),
+  };
+
   // Hats that leave the top of the head free, so the rooster keeps its comb,
   // the owl keeps its ear tufts, and the dragonfly keeps its antennae.
   const OPEN_HATS = new Set(["hat-none", "hat-halo"]);
@@ -3279,6 +4477,21 @@
       faces: DRAGONFLY_MOOD_FACES, hasCatFeatures: false,
       natural: solid("#2fb5a5", "#1b7d78", "#d7f7f0", "#7fe0d0"),
       roundEyes: DRAGONFLY_EYES_SVG, monocleEye: draw([DRAGONFLY_EYES[1]]),
+    },
+    "character-turtle": {
+      label: "דוקטור צב", back: TURTLE_BACK, plainBack: TURTLE_PLAIN_BACK, head: TURTLE_HEAD,
+      faces: TURTLE_MOOD_FACES, hasCatFeatures: false,
+      roundEyes: TURTLE_EYES_SVG, monocleEye: draw([TURTLE_EYES[1]]),
+    },
+    "character-fox": {
+      label: "דוקטור שועל", back: FOX_BACK, plainBack: FOX_PLAIN_BACK, head: FOX_HEAD,
+      faces: FOX_MOOD_FACES, hasCatFeatures: false,
+      roundEyes: FOX_EYES_SVG, monocleEye: draw([FOX_EYES[1]]),
+    },
+    "character-penguin": {
+      label: "דוקטור פינגווין", back: PENGUIN_BACK, plainBack: PENGUIN_PLAIN_BACK, head: PENGUIN_HEAD,
+      faces: PENGUIN_MOOD_FACES, hasCatFeatures: false,
+      roundEyes: PENGUIN_EYES_SVG, monocleEye: draw([PENGUIN_EYES[1]]), beak: draw([PENGUIN_BEAK]),
     },
   };
 
@@ -3351,7 +4564,7 @@
   }
 
   const api = {
-    icon, CATALOG, DAILY1_ITEMS, DAILY2_ITEMS, DAILY3_ITEMS, DAILY4_ITEMS, SWAG_ITEMS, FARM_ITEMS, DAILY5_ITEMS, DAILY6_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
+    icon, CATALOG, DAILY1_ITEMS, DAILY2_ITEMS, DAILY3_ITEMS, DAILY4_ITEMS, SWAG_ITEMS, FARM_ITEMS, DAILY5_ITEMS, DAILY6_ITEMS, DAILY7_ITEMS, DAILY8_ITEMS, DAILY9_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
     BASE, BASE_BACK, BASE_HEAD, CHARACTERS, byId, renderCatSvg, renderBackdropSvg, MOOD_FACES,
   };
   if (typeof window !== "undefined") window.CatCosmetics = api;

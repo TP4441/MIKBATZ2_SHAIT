@@ -6987,73 +6987,18 @@ async function handleAdminClearAnnouncement(env) {
 // The catalog below mirrors cat-cosmetics.js; the Worker never trusts the
 // client: every item id must exist and belong to its slot.
 const CAT_CATALOG_BY_SLOT = {
-  character: [
-    "character-cat", "character-dog", "character-panda", "character-amoeba", "character-frog",
-    "character-rooster", "character-goose", "character-owl", "character-dragonfly",
-  ],
-  color: [
-    "color-orange", "color-black", "color-white", "color-granuloma", "color-blue", "color-red", "color-pink",
-    "color-honey-milk", "color-matcha-milk", "color-dewdrop", "color-coffee-cream", "color-reed", "color-turquoise", "color-purple",
-    "color-mint-choco", "color-lava", "color-galaxy", "color-sunset", "color-aurora", "color-jellyfish",
-    "color-firefly-night", "color-moonlit", "color-iridescent", "color-monster", "color-gold", "color-rainbow",
-  ],
-  hat: [
-    "hat-none", "hat-surgical", "hat-headlamp", "hat-santa", "hat-beanie", "hat-chef", "hat-beret",
-    "hat-sailor", "hat-lily-pad", "hat-hair-ribbon", "hat-feather", "hat-reed", "hat-mushroom", "hat-petridish", "hat-tophat",
-    "hat-swag-cap", "hat-nightcap", "hat-antennae", "hat-ears", "hat-crown", "hat-grad", "hat-astronaut", "hat-monster-horns",
-    "hat-knight-helmet", "hat-halo", "hat-wizard",
-  ],
-  glasses: [
-    "glasses-none", "glasses-round", "glasses-safety", "glasses-3d", "glasses-mustache", "glasses-heart",
-    "glasses-infinity", "glasses-aviator", "glasses-mustache-curly", "glasses-beard-goatee", "glasses-moon", "glasses-dew", "glasses-sun",
-    "glasses-pixel", "glasses-cloud", "glasses-xray", "glasses-magnifier", "glasses-frog-eyes",
-    "glasses-mustache-thick", "glasses-swag-gold", "glasses-beard-full", "glasses-owl-eyes", "glasses-compound", "glasses-loupes", "glasses-monocle",
-    "glasses-mustache-gold", "glasses-beard-viking", "glasses-star", "glasses-knight-visor",
-    "glasses-wizard-beard", "glasses-monster-eye",
-  ],
-  shirt: [
-    "shirt-none", "shirt-tee", "shirt-internal", "shirt-scrubs", "shirt-stripes", "shirt-ecg", "shirt-bamboo",
-    "shirt-watermelon", "shirt-pond", "shirt-basketball", "shirt-books", "shirt-dragonfly", "shirt-sweater", "shirt-night", "shirt-sushi",
-    "shirt-icecream", "shirt-dna", "shirt-piano", "shirt-moon", "shirt-wing-veins", "shirt-monster", "shirt-hoodie", "shirt-hawaiian",
-    "shirt-knight-tabard", "shirt-wizard",
-  ],
-  pants: [
-    "pants-none", "pants-jeans", "pants-cargo", "pants-checkered", "pants-corduroy", "pants-khaki",
-    "pants-linen", "pants-stars", "pants-shallows", "pants-scrubs", "pants-sweat", "pants-baggy", "pants-shorts", "pants-pajama",
-    "pants-astronaut", "pants-ski", "pants-bubble", "pants-camo", "pants-tweed", "pants-segmented", "pants-suit", "pants-knight",
-    "pants-monster", "pants-wizard", "pants-rainbow",
-  ],
-  coat: [
-    "coat-none", "coat-white", "coat-blue", "coat-pockets", "coat-pink-lab", "coat-floral", "coat-pond-mist", "coat-teal",
-    "coat-rain", "coat-denim", "coat-tuxedo", "coat-librarian", "coat-long", "coat-black", "coat-neon", "coat-hazmat",
-    "coat-poncho", "coat-fur", "coat-night-cloak", "coat-dragonfly-wings", "coat-cape", "coat-gold", "coat-wizard", "coat-knight-armor",
-    "coat-monster-wings",
-  ],
-  shoes: [
-    "shoes-none", "shoes-sneakers", "shoes-crocs-pink", "shoes-boat", "shoes-soccer", "shoes-crocs",
-    "shoes-ballet", "shoes-rain-boots", "shoes-owl-slippers", "shoes-pond-mud", "shoes-boots", "shoes-socks", "shoes-climbing", "shoes-flippers",
-    "shoes-platform", "shoes-high-tops", "shoes-moon-boots", "shoes-water-strider", "shoes-running", "shoes-slippers", "shoes-roller",
-    "shoes-monster-claws", "shoes-gold", "shoes-wizard", "shoes-knight-sabatons",
-  ],
-  item: [
-    "item-none", "item-stethoscope", "item-backpack", "item-balloon", "item-bamboo", "item-magnet",
-    "item-lantern", "item-teapot", "item-cattail", "item-coffee", "item-hammer", "item-book", "item-umbrella", "item-microscope",
-    "item-flask", "item-guitar", "item-boombox", "item-telescope", "item-pond-net", "item-ivcoffee", "item-syringe", "item-gold-chain",
-    "item-headphones", "item-monster-tail", "item-knight-sword-shield", "item-wizard-staff",
-  ],
-  pet: [
-    "pet-none", "pet-kitten", "pet-tadpole", "pet-dog", "pet-rooster", "pet-goose", "pet-bat",
-  ],
-  bg: [
-    "bg-clinic", "bg-library", "bg-garden", "bg-bamboo-forest", "bg-reef", "bg-pond", "bg-owl-tree", "bg-reed-pond", "bg-or", "bg-lab",
-    "bg-ambulance", "bg-rooftop", "bg-beach", "bg-aquarium", "bg-observatory", "bg-petridish", "bg-jazz-club",
-    "bg-graffiti", "bg-starry-meadow", "bg-dragonfly-dusk", "bg-monster-cave", "bg-space", "bg-knight-castle", "bg-wizard-tower",
-  ],
-  fx: [
-    "fx-none", "fx-bubbles", "fx-rain", "fx-autumn-leaves", "fx-spores", "fx-ripples", "fx-feathers", "fx-water-sparkles", "fx-notes",
-    "fx-sparkles", "fx-confetti", "fx-fireflies", "fx-butterflies", "fx-dna", "fx-snowflakes", "fx-bling", "fx-moon-dust", "fx-wing-glint",
-    "fx-hearts", "fx-monster-toxic", "fx-knight-aura", "fx-wizard-magic", "fx-stars",
-  ],
+  character: ["character-cat", "character-dog", "character-panda", "character-amoeba", "character-frog", "character-rooster", "character-goose", "character-owl", "character-dragonfly", "character-turtle", "character-fox", "character-penguin"],
+  color: ["color-orange", "color-black", "color-white", "color-granuloma", "color-blue", "color-red", "color-pink", "color-honey-milk", "color-matcha-milk", "color-dewdrop", "color-coffee-cream", "color-reed", "color-sand-shell", "color-pine-cone", "color-glacier", "color-turquoise", "color-purple", "color-mint-choco", "color-lava", "color-galaxy", "color-sunset", "color-aurora", "color-jellyfish", "color-firefly-night", "color-moonlit", "color-iridescent", "color-deep-ocean", "color-campfire-glow", "color-blizzard", "color-monster", "color-gold", "color-rainbow"],
+  hat: ["hat-none", "hat-surgical", "hat-headlamp", "hat-santa", "hat-beanie", "hat-chef", "hat-beret", "hat-sailor", "hat-lily-pad", "hat-hair-ribbon", "hat-feather", "hat-reed", "hat-shell", "hat-acorn", "hat-earmuffs", "hat-mushroom", "hat-petridish", "hat-tophat", "hat-swag-cap", "hat-nightcap", "hat-antennae", "hat-lifeguard", "hat-ranger", "hat-igloo", "hat-ears", "hat-crown", "hat-grad", "hat-astronaut", "hat-monster-horns", "hat-knight-helmet", "hat-halo", "hat-wizard"],
+  glasses: ["glasses-none", "glasses-round", "glasses-safety", "glasses-3d", "glasses-mustache", "glasses-heart", "glasses-infinity", "glasses-aviator", "glasses-mustache-curly", "glasses-beard-goatee", "glasses-moon", "glasses-dew", "glasses-shell", "glasses-wood-frame", "glasses-icicle", "glasses-sun", "glasses-pixel", "glasses-cloud", "glasses-xray", "glasses-magnifier", "glasses-frog-eyes", "glasses-mustache-thick", "glasses-swag-gold", "glasses-beard-full", "glasses-owl-eyes", "glasses-compound", "glasses-diving", "glasses-fox", "glasses-penguin", "glasses-loupes", "glasses-monocle", "glasses-mustache-gold", "glasses-beard-viking", "glasses-star", "glasses-knight-visor", "glasses-wizard-beard", "glasses-monster-eye"],
+  shirt: ["shirt-none", "shirt-tee", "shirt-internal", "shirt-scrubs", "shirt-stripes", "shirt-ecg", "shirt-bamboo", "shirt-watermelon", "shirt-pond", "shirt-basketball", "shirt-books", "shirt-dragonfly", "shirt-surf", "shirt-plaid", "shirt-penguin", "shirt-sweater", "shirt-night", "shirt-sushi", "shirt-icecream", "shirt-dna", "shirt-piano", "shirt-moon", "shirt-wing-veins", "shirt-scales", "shirt-pine", "shirt-snowman", "shirt-monster", "shirt-hoodie", "shirt-hawaiian", "shirt-knight-tabard", "shirt-wizard"],
+  pants: ["pants-none", "pants-jeans", "pants-cargo", "pants-checkered", "pants-corduroy", "pants-khaki", "pants-linen", "pants-stars", "pants-shallows", "pants-surf", "pants-ember", "pants-ice", "pants-scrubs", "pants-sweat", "pants-baggy", "pants-shorts", "pants-pajama", "pants-astronaut", "pants-ski", "pants-bubble", "pants-camo", "pants-tweed", "pants-segmented", "pants-sand", "pants-bark", "pants-snowboard", "pants-suit", "pants-knight", "pants-monster", "pants-wizard", "pants-rainbow"],
+  coat: ["coat-none", "coat-white", "coat-blue", "coat-pockets", "coat-pink-lab", "coat-floral", "coat-pond-mist", "coat-lifeguard", "coat-ranger", "coat-parka", "coat-teal", "coat-rain", "coat-denim", "coat-tuxedo", "coat-librarian", "coat-long", "coat-black", "coat-neon", "coat-hazmat", "coat-poncho", "coat-fur", "coat-night-cloak", "coat-dragonfly-wings", "coat-turtle-shell", "coat-fox-tail", "coat-penguin-flippers", "coat-cape", "coat-gold", "coat-wizard", "coat-knight-armor", "coat-monster-wings"],
+  shoes: ["shoes-none", "shoes-sneakers", "shoes-crocs-pink", "shoes-boat", "shoes-soccer", "shoes-crocs", "shoes-ballet", "shoes-rain-boots", "shoes-owl-slippers", "shoes-pond-mud", "shoes-flipflops", "shoes-acorn", "shoes-snowshoes", "shoes-boots", "shoes-socks", "shoes-climbing", "shoes-flippers", "shoes-platform", "shoes-high-tops", "shoes-moon-boots", "shoes-water-strider", "shoes-sandals", "shoes-fox-paws", "shoes-ice-skates", "shoes-running", "shoes-slippers", "shoes-roller", "shoes-monster-claws", "shoes-gold", "shoes-wizard", "shoes-knight-sabatons"],
+  item: ["item-none", "item-stethoscope", "item-backpack", "item-balloon", "item-bamboo", "item-magnet", "item-lantern", "item-teapot", "item-cattail", "item-sand-bucket", "item-marshmallow", "item-snowball", "item-coffee", "item-hammer", "item-book", "item-umbrella", "item-microscope", "item-flask", "item-guitar", "item-boombox", "item-telescope", "item-pond-net", "item-surfboard", "item-acorn-basket", "item-hot-cocoa", "item-ivcoffee", "item-syringe", "item-gold-chain", "item-headphones", "item-monster-tail", "item-knight-sword-shield", "item-wizard-staff"],
+  pet: ["pet-none", "pet-kitten", "pet-tadpole", "pet-crab", "pet-squirrel", "pet-seal-pup", "pet-dog", "pet-rooster", "pet-goose", "pet-bat"],
+  bg: ["bg-clinic", "bg-library", "bg-garden", "bg-bamboo-forest", "bg-reef", "bg-pond", "bg-owl-tree", "bg-reed-pond", "bg-shell-bay", "bg-pine-forest", "bg-igloo", "bg-or", "bg-lab", "bg-ambulance", "bg-rooftop", "bg-beach", "bg-aquarium", "bg-observatory", "bg-petridish", "bg-jazz-club", "bg-graffiti", "bg-starry-meadow", "bg-dragonfly-dusk", "bg-tropical-island", "bg-campfire-night", "bg-glacier", "bg-monster-cave", "bg-space", "bg-knight-castle", "bg-wizard-tower"],
+  fx: ["fx-none", "fx-bubbles", "fx-rain", "fx-autumn-leaves", "fx-spores", "fx-ripples", "fx-feathers", "fx-water-sparkles", "fx-wave-foam", "fx-embers", "fx-icicles", "fx-notes", "fx-sparkles", "fx-confetti", "fx-fireflies", "fx-butterflies", "fx-dna", "fx-snowflakes", "fx-bling", "fx-moon-dust", "fx-wing-glint", "fx-sand-sparkles", "fx-pine-needles", "fx-ice-crystals", "fx-hearts", "fx-monster-toxic", "fx-knight-aura", "fx-wizard-magic", "fx-stars"],
 };
 const CAT_DEFAULT_EQUIPPED = {
   hat: "hat-none", glasses: "glasses-none", shirt: "shirt-none",
@@ -7117,6 +7062,27 @@ const CAT_ITEM_MIN_LEVEL = {
   "shoes-pond-mud": 2, "shoes-water-strider": 3, "item-pond-net": 3,
   "bg-reed-pond": 2, "bg-dragonfly-dusk": 5, "fx-wing-glint": 3,
   "character-dragonfly": 3, "pet-tadpole": 2,
+  // Expansion of 2026-12-29 (day 7: turtle, crab & beach/shell set)
+  "color-sand-shell": 2, "color-deep-ocean": 5, "hat-shell": 2, "hat-lifeguard": 3,
+  "glasses-diving": 3, "glasses-shell": 2, "shirt-surf": 2, "shirt-scales": 3,
+  "pants-sand": 3, "coat-turtle-shell": 5, "coat-lifeguard": 2,
+  "shoes-flipflops": 2, "shoes-sandals": 3, "item-surfboard": 3,
+  "bg-shell-bay": 2, "bg-tropical-island": 5, "fx-sand-sparkles": 3,
+  "character-turtle": 3, "pet-crab": 2,
+  // Expansion of 2026-12-30 (day 8: fox, squirrel & pine forest/campfire set)
+  "color-pine-cone": 2, "color-campfire-glow": 5, "hat-acorn": 2, "hat-ranger": 3,
+  "glasses-wood-frame": 2, "glasses-fox": 3, "shirt-plaid": 2, "shirt-pine": 3,
+  "pants-bark": 3, "coat-fox-tail": 5, "coat-ranger": 2,
+  "shoes-acorn": 2, "shoes-fox-paws": 3, "item-acorn-basket": 3,
+  "bg-pine-forest": 2, "bg-campfire-night": 5, "fx-pine-needles": 3,
+  "character-fox": 3, "pet-squirrel": 2,
+  // Expansion of 2026-12-31 (day 9: penguin, seal pup & ice/winter set)
+  "color-glacier": 2, "color-blizzard": 5, "hat-earmuffs": 2, "hat-igloo": 3,
+  "glasses-icicle": 2, "glasses-penguin": 3, "shirt-penguin": 2, "shirt-snowman": 3,
+  "pants-snowboard": 3, "coat-penguin-flippers": 5, "coat-parka": 2,
+  "shoes-ice-skates": 3, "shoes-snowshoes": 2, "item-hot-cocoa": 3,
+  "bg-igloo": 2, "bg-glacier": 5, "fx-ice-crystals": 3,
+  "character-penguin": 3, "pet-seal-pup": 2,
 };
 const CAT_MAX_LIST_OFFSET = 10000;
 // Mirrors UNDRESSED_AT in cat-shop.js: older cats get their first clothes back.

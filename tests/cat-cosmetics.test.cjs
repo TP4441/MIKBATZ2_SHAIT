@@ -448,7 +448,7 @@ test("app.js initializes the progress limits before it loads saved progress", ()
 });
 
 test("daily expansion: 25 entries, dog & companions integrate cleanly", () => {
-  assert.equal(cosmetics.CATALOG.length, 272);
+  assert.equal(cosmetics.CATALOG.length, 338);
   assert.equal(cosmetics.SLOTS.length, 12);
   assert.equal(cosmetics.DAILY1_ITEMS.length, 25);
   const paid = cosmetics.DAILY1_ITEMS.filter((e) => e.price > 0);
@@ -744,4 +744,55 @@ test("expansion of 2026-12-28 (day 6): dragonfly, tadpole companion & pond/reeds
   const levelBlock = workerSrc.slice(workerSrc.indexOf("const CAT_ITEM_MIN_LEVEL"), workerSrc.indexOf("const CAT_MAX_LIST_OFFSET"));
   const workerLevels = Object.fromEntries([...levelBlock.matchAll(/"([a-z0-9-]+)":\s*(\d+)/g)].map((m) => [m[1], Number(m[2])]));
   for (const entry of daily) assert.equal(workerLevels[entry.id] || 1, entry.level, entry.id);
+});
+
+test("expansions of 2026-12-29 to 2026-12-31 (days 7-9): turtle, fox, penguin & themed sets", () => {
+  const packs = [
+    { key: "DAILY7_ITEMS", char: "character-turtle", pet: "pet-crab", coat: "coat-turtle-shell", color: "color-deep-ocean", bg: "bg-tropical-island", fx: "fx-wave-foam", glasses: ["glasses-diving", "glasses-shell"] },
+    { key: "DAILY8_ITEMS", char: "character-fox", pet: "pet-squirrel", coat: "coat-fox-tail", color: "color-campfire-glow", bg: "bg-campfire-night", fx: "fx-embers", glasses: ["glasses-wood-frame", "glasses-fox"] },
+    { key: "DAILY9_ITEMS", char: "character-penguin", pet: "pet-seal-pup", coat: "coat-penguin-flippers", color: "color-blizzard", bg: "bg-glacier", fx: "fx-ice-crystals", glasses: ["glasses-icicle", "glasses-penguin"] },
+  ];
+  const workerSrc = fs.readFileSync(path.join(__dirname, "..", "worker", "src", "index.js"), "utf8");
+  const levelBlock = workerSrc.slice(workerSrc.indexOf("const CAT_ITEM_MIN_LEVEL"), workerSrc.indexOf("const CAT_MAX_LIST_OFFSET"));
+  const workerLevels = Object.fromEntries([...levelBlock.matchAll(/"([a-z0-9-]+)":\s*(\d+)/g)].map((m) => [m[1], Number(m[2])]));
+  assert.equal(cosmetics.CATALOG.length, 338);
+  assert.equal(new Set(cosmetics.CATALOG.map((e) => e.name)).size, cosmetics.CATALOG.length);
+  for (const pack of packs) {
+    const daily = cosmetics[pack.key];
+    assert.equal(daily.length, 22, pack.key);
+    assert.ok(daily.every((e) => e.price > 0 && !e.tiered && !e.beta), pack.key);
+    for (const slot of cosmetics.SLOTS) {
+      const entries = daily.filter((e) => e.slot === slot.id);
+      const expected = slot.id === "character" || slot.id === "pet" ? 1 : 2;
+      assert.equal(entries.length, expected, `${pack.key} ${slot.id}: ${entries.length}`);
+    }
+    assert.equal(daily.filter((e) => e.rarity === "epic").length, 3, pack.key);
+    assert.equal(daily.filter((e) => e.rarity === "legendary").length, 0, pack.key);
+    assert.equal(cosmetics.byId(pack.coat).slot, "coat");
+    assert.equal(cosmetics.byId(pack.pet).slot, "pet");
+    // Every mood renders cleanly, including under color-granuloma.
+    for (const mood of ["thinking", "talking", "happy", "sleeping", "sad", "confused"]) {
+      const svg = cosmetics.renderCatSvg(
+        { ...shop.DEFAULT_EQUIPPED, character: pack.char, bg: "" }, { mood });
+      assert.match(svg, /cat-face/, `${pack.char} ${mood}`);
+    }
+    const granSvg = cosmetics.renderCatSvg({
+      ...shop.DEFAULT_EQUIPPED, character: pack.char, color: "color-granuloma", bg: "",
+    });
+    assert.ok(granSvg.includes("#ff5fae"), `${pack.char} granuloma pink paw`);
+    // Translucent glasses preserve each character's own eyes.
+    for (const gId of ["glasses-round", "glasses-monocle", ...pack.glasses]) {
+      const onChar = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: pack.char, bg: "", glasses: gId });
+      const onCat = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, bg: "", glasses: gId });
+      assert.notEqual(onChar, onCat, `${pack.char} ${gId}`);
+    }
+    // Worker min-levels mirror every item.
+    for (const entry of daily) assert.equal(workerLevels[entry.id] || 1, entry.level, entry.id);
+  }
+  // Penguin beak draws over all whiskers (mustaches/beards).
+  const penguinBeak = cosmetics.CHARACTERS["character-penguin"].beak;
+  for (const entry of cosmetics.CATALOG.filter((e) => e.whiskers)) {
+    const svg = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: "character-penguin", glasses: entry.id });
+    assert.ok(svg.indexOf(penguinBeak) > svg.indexOf(entry.svg), `penguin beak over ${entry.id}`);
+  }
 });
