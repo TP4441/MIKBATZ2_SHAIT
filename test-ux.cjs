@@ -584,6 +584,7 @@ console.log("PASS custom simulation single and multi-year filtering");
     getSelectedSimSubjects: () => new Set(["ריאות"]),
     isPracticeQuestion: (q) => q.exam === "תרגוליישן",
     simSourceFilter: "all",
+    updateSimFilterFoldsUI() {},
     renderSimTopicChips() {},
     loadSimContinuousPref: () => false,
     loadSimPracticeModePref: () => false,
