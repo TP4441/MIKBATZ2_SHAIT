@@ -5,29 +5,49 @@
 /* Quote no longer floats above the bar, so the bar sticks at the very top. */
 .topbar { top: 0 !important; }
 
-/* --- Primary nav: quiet text, pill only for the active item --- */
+/* Shape and state tokens: soft pills in Classic, square pixel chrome in RPG. */
+:root {
+  --tb-radius: 999px;
+  --tb-row-radius: 10px;
+  --tb-hover: var(--surface-hover);
+  --tb-active-shadow: 0 2px 10px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+:root[data-ui-style="rpg"] {
+  --tb-radius: 0;
+  --tb-row-radius: 0;
+  --tb-hover: var(--hud-quiet);
+  --tb-pixel-frame: 0 0 0 2px var(--hud-line), inset 0 2px 0 var(--hud-quiet-hi), inset 0 -2px 0 var(--hud-quiet-lo);
+  --tb-active-shadow: 0 0 0 2px var(--hud-line), inset 0 2px 0 var(--hud-primary-hi), inset 0 -2px 0 var(--hud-primary-lo);
+}
+
+/* --- Primary nav: quiet text, filled button only for the active item --- */
 .app-nav { gap: 2px; }
 .app-nav .nav-btn,
 :root[data-ui-style="rpg"] .app-nav .nav-btn {
   border: 0;
   background: transparent;
   box-shadow: none;
-  border-radius: 999px;
+  border-radius: var(--tb-radius);
   min-height: 40px;
   padding: 8px 12px;
 }
 .app-nav .nav-btn:hover,
 :root[data-ui-style="rpg"] .app-nav .nav-btn:hover {
-  background: var(--surface-hover);
+  background: var(--tb-hover);
   filter: none;
 }
 .app-nav .nav-btn.active,
 :root[data-ui-style="rpg"] .app-nav .nav-btn.active {
   background: var(--primary);
   color: var(--primary-on-solid, #fff);
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--primary) 35%, transparent);
+  box-shadow: var(--tb-active-shadow);
 }
-:root[data-ui-style="rpg"] .app-nav .nav-btn.active::after { content: none; }
+:root[data-ui-style="rpg"] .app-nav .nav-btn.active { background: var(--hud-primary); }
+/* Narrow desktop windows and tablets: the base sheet's tighter tabs. */
+@media (min-width: 721px) and (max-width: 960px) {
+  .app-nav .nav-btn,
+  :root[data-ui-style="rpg"] .app-nav .nav-btn { padding-inline: 8px; }
+}
 
 /* Mistakes inventory badge is permanent noise; the count stays on the home card. */
 #drillCountBadge { display: none !important; }
@@ -52,12 +72,17 @@
   padding: 10px 10px 4px;
   font-size: 0.72rem;
   font-weight: 800;
-  letter-spacing: 0.04em;
   color: var(--text-muted);
+}
+:root[data-ui-style="rpg"] .nav-menu .nav-group-title {
+  font-family: var(--font-pixel);
+  font-size: 17px;
+  line-height: 1;
+  color: var(--hud-dim);
 }
 .nav-menu .nav-group-title:first-child { padding-top: 4px; }
 .nav-menu .nav-group-title.hidden { display: none; }
-.nav-menu .nav-item { min-height: 44px; border-radius: 10px; }
+.nav-menu .nav-item { min-height: 44px; border-radius: var(--tb-row-radius); }
 .app-nav .nav-btn:focus-visible,
 .nav-menu .nav-item:focus-visible,
 .user-avatar-btn:focus-visible,
@@ -68,16 +93,29 @@
 
 /* --- Left cluster: coin chip + bell + user emoji only --- */
 .topbar-utils { gap: 4px; }
+/* The [data-*] variants outrank the dark and RPG .icon-btn boxes, so the bell
+   stays equally quiet in all four themes. */
 .topbar .notif-bell-btn,
-:root[data-ui-style="rpg"] .topbar .notif-bell-btn {
+[data-theme] .topbar .topbar-utils .notif-bell-btn,
+:root[data-ui-style="rpg"][data-theme] .topbar .topbar-utils .notif-bell-btn {
   border: 0;
   background: transparent;
+  color: var(--shell-text);
   box-shadow: none;
-  border-radius: 999px;
+  border-radius: var(--tb-radius);
   min-width: 40px;
   min-height: 40px;
 }
-.topbar .notif-bell-btn:hover { background: var(--surface-hover); }
+:root[data-ui-style="rpg"][data-theme] .topbar .topbar-utils .notif-bell-btn { color: var(--hud-ink); }
+.topbar .notif-bell-btn:hover,
+[data-theme] .topbar .topbar-utils .notif-bell-btn:hover,
+:root[data-ui-style="rpg"][data-theme] .topbar .topbar-utils .notif-bell-btn:hover {
+  background: var(--tb-hover);
+  filter: none;
+}
+
+/* The bell lost its box, so the count hugs the icon instead of the corner. */
+.topbar .notif-badge { inset-block-start: 1px; inset-inline-end: 0; }
 
 .user-menu-wrap { position: relative; flex-shrink: 0; }
 /* declutter6: emoji pill with online count + save/sync status dot. */
@@ -98,6 +136,21 @@
   cursor: pointer;
   overflow: visible;
   white-space: nowrap;
+}
+:root[data-ui-style="rpg"] .user-avatar-btn {
+  border: 0;
+  border-radius: 0;
+  background: var(--hud-tile);
+  color: var(--hud-ink);
+  box-shadow: var(--tb-pixel-frame);
+  height: 36px;
+  /* Room for the 2px frame, which the scrolling utils row would clip. */
+  margin-inline: 2px;
+}
+:root[data-ui-style="rpg"] .user-avatar-btn:hover { background: var(--hud-tile-soft); }
+:root[data-ui-style="rpg"] .user-avatar-btn .user-online-count {
+  font-family: var(--font-pixel);
+  font-size: 20px;
 }
 .user-avatar-btn .user-emoji { font-size: 20px; line-height: 1; display: block; }
 .user-avatar-btn:hover { background: var(--surface-hover); }
@@ -143,13 +196,17 @@
   gap: 2px;
 }
 .user-menu-panel.hidden { display: none; }
-.user-menu-head {
-  padding: 6px 10px 8px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 6px;
+/* Same pixel window as the "עוד" menu. */
+:root[data-ui-style="rpg"] .user-menu-panel {
+  border: 0;
+  background: var(--hud-win);
+  box-shadow:
+    0 -3px 0 var(--hud-line),
+    0 3px 0 var(--hud-line),
+    -3px 0 0 var(--hud-line),
+    3px 0 0 var(--hud-line),
+    0 8px 0 rgba(10, 6, 32, 0.25);
 }
-.user-menu-head .user-menu-name { font-weight: 800; font-size: 0.95rem; }
-.user-menu-head .user-menu-sub { font-size: 0.78rem; color: var(--text-muted); }
 
 /* Moved utility controls become full-width quiet rows inside the panel:
    one height, one padding, icon column then a clear text label. */
@@ -162,13 +219,13 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 44px;
+  min-height: 44px !important;
   justify-content: flex-start;
   text-align: start;
   border: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
-  border-radius: 10px !important;
+  border-radius: var(--tb-row-radius) !important;
   color: var(--text) !important;
   font-size: 0.9rem;
   padding: 8px 12px;
@@ -182,19 +239,43 @@
 .user-menu-panel .sync-pill:hover,
 .user-menu-panel .online-pill:hover,
 .user-menu-panel .admin-pill-btn:hover,
-.user-menu-panel .theme-picker-wrap > .icon-btn:hover { background: var(--surface-hover) !important; }
+.user-menu-panel .theme-picker-wrap > .icon-btn:hover { background: var(--tb-hover) !important; filter: none; }
 .user-menu-panel .identity-pill-caret { margin-inline-start: auto; }
+.user-menu-panel .identity-pill-static { font-size: 0.95rem; font-weight: 800; }
+/* Row on top, its options underneath. The base inline-flex put them side by
+   side, which pushed the theme picker out of the window. */
 .user-menu-panel .theme-picker-wrap,
-.user-menu-panel .online-users-wrap { position: static; width: 100%; }
+.user-menu-panel .online-users-wrap {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+}
 /* Popovers of moved controls open as in-panel blocks, not floating boxes. */
 .user-menu-panel .theme-popover,
-.user-menu-panel .online-popover {
+.user-menu-panel .online-popover,
+:root[data-ui-style="rpg"] .user-menu-panel .theme-popover,
+:root[data-ui-style="rpg"] .user-menu-panel .online-popover {
   position: static;
   width: auto;
   max-width: none;
   margin: 2px 0 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--tb-row-radius);
+  background: var(--surface-2);
   box-shadow: none;
 }
+:root[data-ui-style="rpg"] .user-menu-panel .theme-popover,
+:root[data-ui-style="rpg"] .user-menu-panel .online-popover {
+  border: 2px solid var(--hud-pip-line);
+  background: var(--hud-tile-soft);
+}
+/* The row above is already the title and the open/close control. */
+.user-menu-panel .theme-popover-head { display: none; }
+.user-menu-panel .theme-choice { background: var(--surface); }
+.user-menu-panel .theme-choice[aria-pressed="true"] { background: var(--primary-soft); }
 .user-menu-panel .sync-text-label { display: inline !important; }
 .user-menu-panel .sync-mobile-ico { display: none !important; }
 
@@ -238,6 +319,41 @@
 }
 .quote-shutter-symbol svg { width: 16px; height: 16px; }
 .quote-shutter-symbol:hover { background: var(--surface-hover); color: var(--text); }
+:root[data-ui-style="rpg"] .quote-shutter-symbol {
+  top: 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--hud-tile);
+  color: var(--hud-ink);
+  box-shadow: var(--tb-pixel-frame);
+}
+:root[data-ui-style="rpg"] .quote-shutter-symbol:hover { background: var(--tb-hover); }
+/* Below this width the page content reaches the window edge, so the floating
+   symbol sat on top of search boxes and buttons. It becomes a small tab hanging
+   from the bar, and the content starts just under it. */
+@media (max-width: 1359px) {
+  .quote-shutter.is-closed .quote-shutter-symbol {
+    top: 0;
+    inset-inline-end: 16px;
+    width: 48px;
+    height: 24px;
+    border-top: 0;
+    border-radius: 0 0 10px 10px;
+    background: var(--shell-bg);
+    color: var(--shell-text);
+    box-shadow: none;
+  }
+  .quote-shutter.is-closed .quote-shutter-symbol:hover { background: var(--surface-hover); }
+  :root[data-ui-style="rpg"] .quote-shutter.is-closed .quote-shutter-symbol {
+    top: 4px; /* under the bar's gold line */
+    border-radius: 0;
+    background: var(--hud-tile);
+    color: var(--hud-ink);
+    box-shadow: var(--tb-pixel-frame);
+  }
+  body:not(.topbar-hidden, .focus-study) .quote-shutter.is-closed ~ .main-container { margin-top: 32px; }
+  :root[data-ui-style="rpg"] body:not(.topbar-hidden, .focus-study) .quote-shutter.is-closed ~ .main-container { margin-top: 38px; }
+}
 .quote-shutter-symbol:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
@@ -254,6 +370,19 @@
   color: var(--primary);
 }
 .quote-shutter.is-open .quote-shutter-symbol:hover { background: var(--surface-hover); }
+:root[data-ui-style="rpg"] .quote-shutter.is-open {
+  /* Clear the bar's 4px gold line. */
+  padding-block: 10px 6px;
+  border-bottom: 3px solid var(--hud-line);
+  background: var(--hud-win);
+}
+:root[data-ui-style="rpg"] .quote-shutter.is-open .quote-shutter-symbol {
+  width: 36px;
+  height: 36px;
+  background: var(--hud-primary);
+  color: #fff;
+  box-shadow: var(--tb-active-shadow);
+}
 /* Smooth shutter: grid-rows 0fr -> 1fr, no height guessing.
    declutter5 leak fix: the old fold button ("הצג ציטוט מהמרצה") stayed
    inside the folded ticker and its padding/text peeked out as a clipped
@@ -276,7 +405,10 @@
   visibility: visible;
   transition: grid-template-rows 0.28s ease;
 }
-.quote-shutter-body > .lecturer-ticker {
+.quote-shutter-body > .lecturer-ticker,
+:root[data-ui-style="rpg"] .quote-shutter-body > .lecturer-ticker {
+  /* One row at every width; the base sheet stacks it on phones. */
+  flex-direction: row;
   overflow: hidden;
   min-height: 0;
   box-sizing: border-box;
@@ -315,10 +447,16 @@
 }
 .quote-shutter .lecturer-ticker-next svg { width: 18px; height: 18px; display: block; }
 .quote-shutter .lecturer-ticker-next:hover { background: var(--surface-hover); }
+:root[data-ui-style="rpg"] .quote-shutter .lecturer-ticker-next {
+  padding: 0;
+  margin: 2px; /* the ticker clips, so keep room for the pixel frame */
+  color: var(--hud-ink);
+  box-shadow: var(--tb-pixel-frame);
+}
 body.topbar-hidden .quote-shutter,
 body.focus-study .quote-shutter { display: none; }
 @media print {
-  .quote-shutter { display: none; }
+  .quote-shutter, .quote-shutter.is-open { display: none; }
 }
 .quote-shutter .lecturer-ticker-next:focus-visible {
   outline: 2px solid var(--primary);
@@ -331,25 +469,32 @@ body.focus-study .quote-shutter { display: none; }
 /* --- Mobile: thin top bar + 5-target bottom dock --- */
 @media (max-width: 720px) {
   .app-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .app-nav .nav-btn { min-height: 52px; border-radius: 12px; }
+  .app-nav .nav-btn,
+  :root[data-ui-style="rpg"] .app-nav .nav-btn { min-height: 50px; padding: 4px 2px; }
+  :root:not([data-ui-style="rpg"]) .app-nav .nav-btn { border-radius: 12px; }
   .nav-menu {
     width: min(92vw, 320px);
     max-height: calc(100vh - var(--app-nav-h, 60px) - 80px);
   }
   .nav-menu .nav-item { min-height: 48px; }
   .user-menu-panel {
+    /* Opens under its button, like the notifications popover. */
     position: fixed;
-    top: auto;
-    bottom: calc(var(--app-nav-h, 60px) + 8px);
+    top: 72px;
+    bottom: auto;
     inset-inline: 12px;
     width: auto;
     max-height: calc(100vh - var(--app-nav-h, 60px) - 90px);
   }
-  .user-avatar-btn { height: 44px; padding: 0 9px; gap: 5px; }
+  .user-avatar-btn,
+  :root[data-ui-style="rpg"] .user-avatar-btn { height: 44px; padding: 0 9px; gap: 5px; }
   .user-avatar-btn .user-emoji { font-size: 19px; }
   .topbar-utils { gap: 2px; }
-  .topbar .notif-bell-btn { min-width: 44px; min-height: 44px; }
-  .quote-shutter-symbol { width: 44px; height: 36px; }
+  .topbar .notif-bell-btn,
+  [data-theme] .topbar .topbar-utils .notif-bell-btn,
+  :root[data-ui-style="rpg"][data-theme] .topbar .topbar-utils .notif-bell-btn { min-width: 44px; min-height: 44px; }
+  .quote-shutter.is-open .quote-shutter-symbol,
+  :root[data-ui-style="rpg"] .quote-shutter.is-open .quote-shutter-symbol { width: 44px; height: 44px; }
   .quote-shutter .lecturer-ticker-next { width: 44px; height: 44px; min-height: 44px; }
   .brand-sub { display: none; }
 }

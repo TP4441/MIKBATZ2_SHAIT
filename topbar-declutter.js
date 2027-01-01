@@ -24,7 +24,6 @@
     avatarBtn.type = "button";
     avatarBtn.className = "user-avatar-btn";
     avatarBtn.id = "btnUserMenu";
-    avatarBtn.setAttribute("aria-haspopup", "menu");
     avatarBtn.setAttribute("aria-expanded", "false");
     avatarBtn.setAttribute("aria-controls", "userMenuPanel");
     avatarBtn.title = "תפריט משתמש";
@@ -44,15 +43,8 @@
     const panel = document.createElement("div");
     panel.className = "user-menu-panel hidden";
     panel.id = "userMenuPanel";
-    panel.setAttribute("role", "menu");
+    panel.setAttribute("role", "group");
     panel.setAttribute("aria-label", "תפריט משתמש");
-
-    const head = document.createElement("div");
-    head.className = "user-menu-head";
-    head.innerHTML =
-      '<div class="user-menu-name" id="userMenuName">המשתמש שלי</div>' +
-      '<div class="user-menu-sub">סנכרון, תצוגה ומחוברים</div>';
-    panel.appendChild(head);
 
     // Move (not clone) the existing controls so every handler keeps working.
     const identity = $("userIdentityPill");
@@ -91,7 +83,7 @@
       panel.classList.toggle("hidden", !open);
       avatarBtn.setAttribute("aria-expanded", String(open));
       if (open) {
-        syncHead();
+        syncEmoji();
       } else {
         // In-panel popovers must not still be expanded on next open.
         for (const [popId, btnId] of [["themePopover", "btnTheme"], ["onlineUsersPopover", "btnOnlineUsers"]]) {
@@ -100,11 +92,9 @@
         }
       }
     };
-    const syncHead = () => {
+    const syncEmoji = () => {
       const badge = $("userIdentityBadge");
-      const name = $("userMenuName");
       const text = badge ? badge.textContent.trim() : "";
-      if (name && text) name.textContent = text;
       // The identity badge is "<emoji> <nickname>"; the button shows the emoji.
       const emojiEl = $("userMenuEmoji");
       const first = text.split(/\s+/)[0] || "";
@@ -112,10 +102,10 @@
         emojiEl.textContent = /\p{Extended_Pictographic}/u.test(first) ? first : "🍎";
       }
     };
-    syncHead();
+    syncEmoji();
     const badgeEl = $("userIdentityBadge");
     if (badgeEl) {
-      new MutationObserver(syncHead).observe(badgeEl, {
+      new MutationObserver(syncEmoji).observe(badgeEl, {
         childList: true, characterData: true, subtree: true,
       });
     }
@@ -135,12 +125,15 @@
     wrap.addEventListener("focusout", (event) => {
       if (event.relatedTarget && !wrap.contains(event.relatedTarget)) setOpen(false);
     });
+    // Capture, like the "עוד" menu: Escape closes this menu only, and does not
+    // also reach the app's handler (drawing board, chat, modals).
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !panel.classList.contains("hidden")) {
         setOpen(false);
         avatarBtn.focus();
+        event.stopImmediatePropagation();
       }
-    });
+    }, true);
 
     // declutter6 chip: online count + status dot beside the emoji,
     // mirrored from the existing online count and sync pill state.
@@ -194,21 +187,27 @@
      sides (raised in declutter6 for the wider emoji+count chip):
        >=1320px  all three in the bar
        1160-1319 analytics + leaderboard in the bar, help in "עוד"
-       <1160px   all three in "עוד" (phones keep the 5-target dock) */
+       <1160px   all three in "עוד" (phones keep the 5-target dock)
+     The breakpoints are only the upper limit: the RPG font is wider and the
+     coin count grows, so whatever still overlaps the left cluster is moved
+     to "עוד" by measurement, last item first. */
   const nav = $("modeTabs");
   const more = $("navMore");
   const menu = $("navMoreMenu");
   if (nav && more && menu) {
-    $("btnNavMore")?.setAttribute("aria-haspopup", "menu");
     const phone = window.matchMedia("(max-width: 720px)");
     const wide = window.matchMedia("(min-width: 1320px)");
     const mid = window.matchMedia("(min-width: 1160px)");
-    const flashcard = $("modeTab-flashcard");
-    const extras = [
-      { el: $("modeTab-analytics"), group: "learn", min: "mid" },
-      { el: $("modeTab-leaderboard"), group: "community", min: "mid" },
-      { el: $("modeTab-help"), group: "system", min: "wide" },
+    // Bar order; the last one is the first to give up its place.
+    const movable = [
+      { el: $("modeTab-flashcard"), group: "learn", allowed: () => true },
+      { el: $("modeTab-analytics"), group: "learn", allowed: () => mid.matches },
+      { el: $("modeTab-leaderboard"), group: "community", allowed: () => mid.matches },
+      { el: $("modeTab-help"), group: "system", allowed: () => wide.matches },
     ].filter((x) => x.el);
+    // nav takes exactly the space left between the brand and the left cluster.
+    const overflows = () =>
+      nav.clientWidth > 0 && more.getBoundingClientRect().left < nav.getBoundingClientRect().left - 0.5;
 
     const toBar = (el) => {
       el.classList.remove("nav-item");
@@ -218,7 +217,7 @@
       // deliberate (declutter4 — without it the three extras vanished
       // from a very wide bar in a real browser).
       el.setAttribute("data-declutter-bar", "1");
-      if (el.parentElement !== nav) nav.insertBefore(el, more);
+      nav.insertBefore(el, more);
     };
     const toMenu = (el, group) => {
       el.classList.remove("nav-btn");
@@ -240,19 +239,14 @@
       }
     };
     const place = () => {
-      if (flashcard) {
-        if (phone.matches) toMenu(flashcard, "learn");
-        else toBar(flashcard);
+      const focused = document.activeElement;
+      const inBar = movable.filter((x) => !phone.matches && x.allowed());
+      for (const { el } of inBar) toBar(el);
+      for (const item of [...movable].reverse()) {
+        if (!inBar.includes(item) || overflows()) toMenu(item.el, item.group);
       }
-      for (const { el, group, min } of extras) {
-        const fits = min === "wide" ? wide.matches : mid.matches;
-        if (fits && !phone.matches) toBar(el);
-        else toMenu(el, group);
-      }
-      // Bar order: ... flashcards, analytics, leaderboard, help, עוד.
-      for (const { el } of extras) {
-        if (el.parentElement === nav) nav.insertBefore(el, more);
-      }
+      // Moving a node drops its focus; give it back when it is still visible.
+      if (focused !== document.activeElement && nav.contains(focused)) focused.focus({ preventScroll: true });
       syncGroupTitles();
       updateDueDot();
       // "עוד" itself reads active when the current screen lives inside it
@@ -278,11 +272,21 @@
     new MutationObserver(() => {
       $("btnNavMore")?.classList.toggle("active", Boolean(menu.querySelector("[data-mode].active")));
     }).observe(menu, { attributes: true, attributeFilter: ["class"], subtree: true });
-    for (const mq of [phone, wide, mid]) mq.addEventListener("change", place);
-    // Belt and braces: re-place after fonts/layout settle and on resize,
-    // in case the first measurement ran before the real width was known.
-    window.addEventListener("resize", place);
-    document.fonts?.ready.then(place);
+    let frame = 0;
+    const schedulePlace = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(place);
+    };
+    // nav's size covers window resizes, a growing coin count and a hidden bar
+    // coming back; the badges and the theme font change the tabs themselves.
+    const sizes = new ResizeObserver(schedulePlace);
+    for (const node of [nav, badge, $("helpCountBadge")]) if (node) sizes.observe(node);
+    new MutationObserver(schedulePlace).observe(document.documentElement, {
+      attributes: true, attributeFilter: ["data-ui-style"],
+    });
+    for (const mq of [phone, wide, mid]) mq.addEventListener("change", schedulePlace);
+    document.fonts?.ready.then(schedulePlace);
+    document.fonts?.addEventListener?.("loadingdone", schedulePlace);
     place();
   }
 
@@ -313,7 +317,6 @@
     symbolBtn.setAttribute("aria-label", "ציטוט מהמרצה — פתיחה וסגירה");
     symbolBtn.innerHTML =
       '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
-      '<path d="M10 8c0-1.1.9-2 2-2h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2V8zm2 0v6h6V8h-6z" opacity=".0"/>' +
       '<path d="M9.6 5C6 6.2 4 8.9 4 12.4V19h6.4v-6.4H6.8c.1-2 1.2-3.4 3.3-4.2L9.6 5zm10 0c-3.6 1.2-5.6 3.9-5.6 7.4V19h6.4v-6.4h-3.6c.1-2 1.2-3.4 3.3-4.2L19.6 5z"/></svg>';
 
     const body = document.createElement("div");
@@ -342,7 +345,7 @@
       nextBtn.setAttribute("aria-label", "ציטוט הבא");
       nextBtn.innerHTML =
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-        'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" ' +
+        'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" ' +
         'aria-hidden="true"><path d="M19 12H5"/><path d="m11 5-7 7 7 7"/></svg>';
     }
     // Respect a saved preference; first time in the decluttered bar: closed.

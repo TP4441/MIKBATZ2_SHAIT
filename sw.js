@@ -7,7 +7,7 @@
 // - Cross-origin requests (Cloudflare Worker API, R2 note images, fonts):
 //   network only. API responses are NEVER cached, so sync, notes and
 //   presence can never serve stale data.
-const VERSION = "2027-01-01-topbar-declutter";
+const VERSION = "2027-01-01-topbar-declutter-2";
 const SHELL_CACHE = `mikbatz2-shell-${VERSION}`;
 const RUNTIME_CACHE = `mikbatz2-runtime-${VERSION}`;
 
@@ -17,8 +17,8 @@ const PRECACHE_URLS = [
   "index.html",
   "manifest.webmanifest",
   "styles.css?v=d6a854ce41",
-  "topbar-declutter.css?v=3494344119",
-  "topbar-declutter.js?v=30478d2409",
+  "topbar-declutter.css?v=3ac9fbce31",
+  "topbar-declutter.js?v=69c814de91",
   "questions_data.js?v=c90e54a05b",
   "dialog-controls.js?v=e5f528d2f0",
   "recall-groups.js?v=a8e1b516be",
@@ -33,7 +33,7 @@ const PRECACHE_URLS = [
   "celebration.js?v=2be9091ceb",
   "flashcards-engine.js?v=fec9a4f1b6",
   "home-dashboard.js?v=8f4733298f",
-  "app.js?v=2fbc568347",
+  "app.js?v=ea67f151db",
   "qr.js?v=2202e513e4",
   "drawboard.js?v=1aac81beb4",
   "export.js?v=51c6649389",

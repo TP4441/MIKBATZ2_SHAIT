@@ -22670,18 +22670,19 @@
             <li><strong>תרגול:</strong> פתרון חופשי עם משוב מיידי, הערות ותצוגה אחת אחת או <strong>ברצף</strong>.</li>
             <li><strong>סימולציית מבחן:</strong> מבחן עבר מלא או מותאם אישית עם טיימר, מפת שאלות, היסטוריית מבחנים וסיכום התקדמות של ד״ר חתול.</li>
             <li><strong>תיקון טעויות:</strong> חזרה ממוקדת עד <strong>2 הצלחות ברצף</strong> לכל שאלה.</li>
-            <li>תחת <strong>עוד</strong>: כרטיסיות, אנליטיקה, <strong>לידרבורד עם דמויות חתול פומביות</strong> וחכמת ההמונים.</li>
+            <li>בסרגל או תחת <strong>עוד</strong>, לפי רוחב המסך: כרטיסיות, אנליטיקה, <strong>לידרבורד עם דמויות חתול פומביות</strong> וחכמת ההמונים.</li>
           </ul>
         `,
       },
       {
-        target: "#btnSyncModal",
+        // The sync button itself sits inside the closed user menu.
+        target: "#btnUserMenu",
         mode: "home",
         title: "☁️ סנכרון ושמירה בין מכשירים",
         html: `
           <ul class="tour-points">
-            <li>מציג את מצב הסנכרון בענן בזמן אמת.</li>
-            <li>לחיצה פותחת <strong>קוד סנכרון בן 12 תווים, קישור קסם ו-QR</strong> כדי להעביר או למזג את ההתקדמות, הסימונים וסימולציות פעילות בין המחשב, האייפד והטלפון.</li>
+            <li>כאן נמצא <strong>תפריט המשתמש</strong>: הכינוי שלך, סנכרון, תצוגה ועיצוב ומחוברים עכשיו. הנקודה הצבעונית מציגה את מצב השמירה בזמן אמת.</li>
+            <li>לחיצה על שורת הסנכרון בתפריט פותחת <strong>קוד סנכרון בן 12 תווים, קישור קסם ו-QR</strong> כדי להעביר או למזג את ההתקדמות, הסימונים וסימולציות פעילות בין המחשב, האייפד והטלפון.</li>
           </ul>
         `,
       },
@@ -22694,7 +22695,7 @@
           <ul class="tour-points">
             <li><strong>הוספת שאלות</strong> לבנק, והמדריך הזה בכל רגע.</li>
             <li><strong>ייצוא</strong> שאלות והערות לפי נושא, שנה וסטטוס (Markdown/ZIP/CSV/JSON) ו<strong>גיבוי ושחזור</strong> מלא לקובץ JSON.</li>
-            <li><strong>הצעות ותלונות</strong>, <strong>קיצורי מקלדת</strong> ו<strong>הסתרת הסרגל</strong> (<span class="tour-tag">H</span>). בסרגל העליון: מצב כהה/בהיר והכינוי שלך (<span class="tour-tag">${identityLabel}</span>).</li>
+            <li><strong>הצעות ותלונות</strong>, <strong>קיצורי מקלדת</strong> ו<strong>הסתרת הסרגל</strong> (<span class="tour-tag">H</span>). בתפריט המשתמש: מצב כהה/בהיר והכינוי שלך (<span class="tour-tag">${identityLabel}</span>).</li>
           </ul>
         `,
       },
