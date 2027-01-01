@@ -29,6 +29,8 @@
   const COMMUNITY_NOTE_REPLIES_CACHE_KEY = "med_exam_cluster2_community_note_replies_cache_v1";
   const COMMUNITY_PROBLEMS_CACHE_KEY = "med_exam_cluster2_community_problems_cache_v1";
   const COMMUNITY_PROBLEM_FLAGS_CACHE_KEY = "med_exam_cluster2_community_problem_flags_cache_v1";
+  const HELP_REQUESTS_CACHE_KEY = "med_exam_cluster2_help_requests_v1";
+  const HELP_MINE_CACHE_KEY = "med_exam_cluster2_help_mine_v1";
   const QUESTION_OVERRIDES_CACHE_KEY = "med_exam_cluster2_question_overrides_cache_v1";
   const CUSTOM_QUESTIONS_CACHE_KEY = "med_exam_cluster2_custom_questions_cache_v1";
   const TAKEN_NAMES_CACHE_KEY = "med_exam_cluster2_taken_names_cache_v1";
@@ -569,6 +571,14 @@
   let communityNoteReplies = loadCommunityNoteRepliesCache(); // { qId: { noteUserId: [ { replyId, parentReplyId, replyToAuthor, userId, author, emoji, category, text, createdAt, updatedAt } ] } }
   let communityProblems = loadCommunityProblemsCache(); // { qId: { userId: { type, text, author, emoji, category, updatedAt } } }
   let communityProblemFlags = loadCommunityProblemFlagsCache(); // { qId: { problemUserId: { flaggerUserId: { author, emoji, category, createdAt } } } }
+  let helpRequests = loadHelpRequestsCache(); // { qId: { requestId: { requestId, text, status, followerCount, createdAt, updatedAt, resolvedAt } } }
+  let helpMine = loadHelpMineCache(); // { owned: { [qId]: requestId }, followed: string[], notifications: [], unreadCount: 0 }
+  let helpMineInitialized = false;
+  let activeHelpDialogQId = null;
+  let activeHelpDialogMode = "create"; // "create" | "edit"
+  const helpBannerExpandedQIds = new Set();
+  const pendingHelpDirtyQIds = new Set();
+  const pendingHelpFollowIds = new Set();
   let questionOverrides = loadQuestionOverridesCache(); // { qId: { hidden, stem, options, correct, allAccepted, appealNote, subject, updatedAt } }
   let customQuestions = []; // [ { id, kind, examName, subject, topic, stem, options, correct, ... } ]
   // Community questions are stored in IndexedDB and downloaded only when their
@@ -594,7 +604,7 @@
   let userIdentity = loadOrInitIdentity();
   // loadProgress() uses these, so they must be initialized before it runs;
   // otherwise it throws and the progress saved on this device is ignored.
-  const VALID_STUDY_MODES = new Set(["practice", "flashcard", "drill"]);
+  const VALID_STUDY_MODES = new Set(["practice", "flashcard", "drill", "help"]);
   const MAX_SESSION_ARRAY_LEN = 2000;
   const MAX_SIM_HISTORY_LEN = 100;
   // Home dashboard state.
@@ -668,6 +678,7 @@
   let shuffleOptionsEnabled = false;
   let shuffledQuestionOrder = null; // null or array of qIds
   let drillShuffledOrder = null;    // null or array of qIds for drill mode
+  let helpShuffledOrder = null;     // null or array of qIds for help mode
   let drillSessionAttempts = new Map(); // qId -> attempt answered during current Drill visit
   let drillSessionStruck = new Map();   // qId -> Set of original option indices struck during current Drill visit
 
@@ -778,17 +789,37 @@
     recalledOnly: false,
   };
 
+  // Separate filter state for Help ("עזרה") with its own sub-filter
+  const helpFilters = {
+    source: "all",
+    exams: new Set(),
+    subjects: new Set(),
+    topics: new Set(),
+    difficulties: new Set(),
+    statuses: new Set(),
+    search: "",
+    recalledOnly: false,
+    mergePathology: true,
+    helpStatus: "all", // 'all' | 'pending' | 'explained' | 'mine'
+  };
+
   function getActiveFilters() {
-    return currentMode === "drill" ? drillFilters : filters;
+    if (currentMode === "drill") return drillFilters;
+    if (currentMode === "help") return helpFilters;
+    return filters;
   }
 
   function getActiveShuffledOrder() {
-    return currentMode === "drill" ? drillShuffledOrder : shuffledQuestionOrder;
+    if (currentMode === "drill") return drillShuffledOrder;
+    if (currentMode === "help") return helpShuffledOrder;
+    return shuffledQuestionOrder;
   }
 
   function setActiveShuffledOrder(order) {
     if (currentMode === "drill") {
       drillShuffledOrder = order;
+    } else if (currentMode === "help") {
+      helpShuffledOrder = order;
     } else {
       shuffledQuestionOrder = order;
     }
@@ -1251,11 +1282,13 @@
     const mode = VALID_STUDY_MODES.has(raw.mode) ? raw.mode : "practice";
     const rawFilters = raw.filters && typeof raw.filters === "object" && !Array.isArray(raw.filters) ? raw.filters : {};
     const rawDrillFilters = raw.drillFilters && typeof raw.drillFilters === "object" && !Array.isArray(raw.drillFilters) ? raw.drillFilters : {};
+    const rawHelpFilters = raw.helpFilters && typeof raw.helpFilters === "object" && !Array.isArray(raw.helpFilters) ? raw.helpFilters : {};
     const toStrArray = (val) =>
       Array.isArray(val)
         ? val.filter((x) => typeof x === "string" && x.length > 0 && x.length <= 120).slice(0, MAX_SESSION_ARRAY_LEN)
         : [];
     const normalizeSource = (val) => (val === "exams" || val === "practice" ? val : "all");
+    const validHelpSub = new Set(["all", "pending", "explained", "mine"]);
 
     const lastQIdByMode = {};
     if (raw.lastQIdByMode && typeof raw.lastQIdByMode === "object" && !Array.isArray(raw.lastQIdByMode)) {
@@ -1303,6 +1336,19 @@
         recalledOnly: rawDrillFilters.recalledOnly === true,
       },
       drillShuffledOrder: Array.isArray(raw.drillShuffledOrder) ? toStrArray(raw.drillShuffledOrder) : null,
+      helpFilters: {
+        source: normalizeSource(rawHelpFilters.source),
+        exams: toStrArray(rawHelpFilters.exams),
+        subjects: toStrArray(rawHelpFilters.subjects),
+        topics: toStrArray(rawHelpFilters.topics),
+        difficulties: toStrArray(rawHelpFilters.difficulties),
+        statuses: toStrArray(rawHelpFilters.statuses),
+        search: typeof rawHelpFilters.search === "string" ? rawHelpFilters.search.slice(0, 500) : "",
+        recalledOnly: rawHelpFilters.recalledOnly === true,
+        mergePathology: rawHelpFilters.mergePathology !== undefined ? Boolean(rawHelpFilters.mergePathology) : true,
+        helpStatus: validHelpSub.has(rawHelpFilters.helpStatus) ? rawHelpFilters.helpStatus : "all",
+      },
+      helpShuffledOrder: Array.isArray(raw.helpShuffledOrder) ? toStrArray(raw.helpShuffledOrder) : null,
       topicsFoldPreference: typeof raw.topicsFoldPreference === "boolean" ? raw.topicsFoldPreference : null,
       lastQIdByMode,
       lastIndexByMode,
@@ -1868,6 +1914,8 @@
     }
     updateDrillBadge();
     updateFlashcardBadge();
+    updateHelpBadge();
+    renderHelpNotificationsUI();
     if (serverOnline) {
       clearTimeout(saveTimeout);
       saveTimeout = setTimeout(() => {
@@ -2024,6 +2072,58 @@
   function saveCommunityProblemsCache() {
     try {
       localStorage.setItem(COMMUNITY_PROBLEMS_CACHE_KEY, JSON.stringify(communityProblems));
+    } catch {}
+  }
+
+  function loadHelpRequestsCache() {
+    try {
+      const raw = localStorage.getItem(HELP_REQUESTS_CACHE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveHelpRequestsCache() {
+    try {
+      localStorage.setItem(HELP_REQUESTS_CACHE_KEY, JSON.stringify(helpRequests));
+    } catch {}
+  }
+
+  function normalizeHelpMine(raw) {
+    const owned = {};
+    if (raw?.owned && typeof raw.owned === "object" && !Array.isArray(raw.owned)) {
+      for (const [qId, reqId] of Object.entries(raw.owned)) {
+        if (typeof qId === "string" && qId && typeof reqId === "string" && reqId) owned[qId] = reqId;
+      }
+    }
+    const followed = Array.isArray(raw?.followed)
+      ? Array.from(new Set(raw.followed.filter((id) => typeof id === "string" && id)))
+      : [];
+    const notifications = Array.isArray(raw?.notifications)
+      ? raw.notifications.filter((n) => n && typeof n.notifId === "string" && n.notifId)
+      : [];
+    const unreadCount = window.ExamHelpRequests
+      ? window.ExamHelpRequests.countUnreadNotifications(notifications)
+      : notifications.filter((n) => !Number(n.readAt)).length;
+    return { owned, followed, notifications, unreadCount };
+  }
+
+  function loadHelpMineCache() {
+    try {
+      const raw = localStorage.getItem(HELP_MINE_CACHE_KEY);
+      if (!raw) return { owned: {}, followed: [], notifications: [], unreadCount: 0 };
+      return normalizeHelpMine(JSON.parse(raw));
+    } catch {
+      return { owned: {}, followed: [], notifications: [], unreadCount: 0 };
+    }
+  }
+
+  function saveHelpMineCache() {
+    try {
+      localStorage.setItem(HELP_MINE_CACHE_KEY, JSON.stringify(helpMine));
     } catch {}
   }
 
@@ -2404,6 +2504,8 @@
       if (!simState.active) initExamSetup();
       updateDrillBadge();
     updateFlashcardBadge();
+    updateHelpBadge();
+    renderHelpNotificationsUI();
       renderCurrentView();
       if (recallView && el("recallDialog").open) renderRecallVariants(recallView.questionId);
     }
@@ -5014,6 +5116,7 @@
             problems: data?.problems && typeof data.problems === "object" ? data.problems : {},
             problemFlags: data?.problemFlags && typeof data.problemFlags === "object" ? data.problemFlags : {},
             overrides: data?.overrides && typeof data.overrides === "object" ? data.overrides : {},
+            helpRequests: data?.helpRequests && typeof data.helpRequests === "object" ? data.helpRequests : {},
             customQuestions: Array.isArray(data?.customQuestions) ? data.customQuestions : null,
             customQuestionsVersion: Number(data?.customQuestionsVersion) || 0,
             takenNames: data?.takenNames && typeof data.takenNames === "object" ? data.takenNames : {},
@@ -5053,6 +5156,7 @@
       problems = null,
       problemFlags = null,
       overrides = null,
+      helpRequests: incomingHelpRequests = null,
       customQuestions: incomingCustomQuestions = null,
       takenNames = null,
       customIdentities = null,
@@ -5076,7 +5180,7 @@
     }
 
     const hasCommunityData = Boolean(
-      notes || noteReplies || problems || problemFlags || overrides || Array.isArray(incomingCustomQuestions) || takenNames
+      notes || noteReplies || problems || problemFlags || overrides || incomingHelpRequests || Array.isArray(incomingCustomQuestions) || takenNames
     );
     if (!hasCommunityData) return;
 
@@ -5093,6 +5197,33 @@
     }
     if (problemFlags && typeof problemFlags === "object") {
       mergeCloudProblemFlagsIntoLocal({ version: 1, problemFlags });
+    }
+    if (incomingHelpRequests && typeof incomingHelpRequests === "object") {
+      const nextHelp = {};
+      for (const [qId, byReq] of Object.entries(incomingHelpRequests)) {
+        if (!byReq || typeof byReq !== "object") continue;
+        for (const [reqId, entry] of Object.entries(byReq)) {
+          if (pendingHelpDirtyQIds.has(qId) && helpMine.owned?.[qId] === reqId) continue;
+          const valid = window.ExamHelpRequests ? window.ExamHelpRequests.isValidHelpRequest(entry) : Boolean(entry && entry.requestId);
+          if (!valid) continue;
+          const copy = { ...entry };
+          if (pendingHelpFollowIds.has(reqId) && helpRequests[qId]?.[reqId]) {
+            copy.followerCount = helpRequests[qId][reqId].followerCount;
+          }
+          if (!nextHelp[qId]) nextHelp[qId] = {};
+          nextHelp[qId][reqId] = copy;
+        }
+      }
+      // Keep optimistic own entries that have not finished syncing yet.
+      for (const qId of pendingHelpDirtyQIds) {
+        const myReqId = helpMine.owned?.[qId];
+        if (myReqId && helpRequests[qId]?.[myReqId]) {
+          if (!nextHelp[qId]) nextHelp[qId] = {};
+          nextHelp[qId][myReqId] = { ...helpRequests[qId][myReqId] };
+        }
+      }
+      helpRequests = nextHelp;
+      saveHelpRequestsCache();
     }
     if (fromCloud) {
       cloudCommunityLoaded = true;
@@ -5214,6 +5345,12 @@
       }
       refreshActiveQuestionProblemViews();
       updateProblemSyncBadge();
+      refreshActiveQuestionHelpViews();
+    }
+    updateHelpBadge();
+    if (currentMode === "help") {
+      renderFilterChips();
+      updateHelpSubFilterChips();
     }
     if (!el("adminDashboardModal")?.classList.contains("hidden")) {
       if (adminActiveTab === "overrides" && canEditQuestions()) {
@@ -5241,6 +5378,7 @@
         problems: communityProblems,
         problemFlags: communityProblemFlags,
         overrides: questionOverrides,
+        helpRequests,
       },
       delta,
       {
@@ -5249,14 +5387,22 @@
         replyOps: pendingReplyDirtyOps,
         problemQIds: pendingProblemDirtyQIds,
         flagKeys: pendingProblemFlagDirtyKeys,
+        helpQIds: pendingHelpDirtyQIds,
+        helpOwnedByQId: helpMine.owned || {},
+        helpFollowIds: pendingHelpFollowIds,
       },
-      { hasNoteContent, isValidProblem: isValidProblemEntry }
+      {
+        hasNoteContent,
+        isValidProblem: isValidProblemEntry,
+        isValidHelpRequest: window.ExamHelpRequests?.isValidHelpRequest,
+      }
     );
     saveCommunityNotesCache();
     saveCommunityNoteRepliesCache();
     saveCommunityProblemsCache();
     saveCommunityProblemFlagsCache();
     saveQuestionOverridesCache();
+    saveHelpRequestsCache();
     cloudCommunityLoaded = true;
 
     // Own content deleted elsewhere also leaves this device's progress.
@@ -5308,6 +5454,7 @@
           problems: data.problems && typeof data.problems === "object" ? data.problems : {},
           problemFlags: data.problemFlags && typeof data.problemFlags === "object" ? data.problemFlags : {},
           overrides: data.overrides && typeof data.overrides === "object" ? data.overrides : {},
+          helpRequests: data.helpRequests && typeof data.helpRequests === "object" ? data.helpRequests : {},
           customQuestions: Array.isArray(data.customQuestions) ? data.customQuestions : null,
           communityVersion: Number(data.communityVersion) || 0,
           mirrorToLocalServer: true,
@@ -5332,6 +5479,7 @@
         problems: data.problems,
         problemFlags: data.problemFlags,
         overrides: data.overrides,
+        helpRequests: data.helpRequests,
         customQuestions: Array.isArray(data.customQuestions) ? data.customQuestions : null,
         takenNames: data.takenNames,
         customIdentities: data.customIdentities,
@@ -5348,6 +5496,9 @@
       }
       // Waited for, so a position synced from another device finds its question.
       await noteCustomQuestionsVersion(data.customQuestionsVersion);
+      if (data.source === "cloud" && hasCloudRegistrationEligibility()) {
+        void fetchMyHelpState();
+      }
       if (showFeedback) showToast("🔄 הנתונים המשותפים רועננו מהענן!");
       return true;
     } catch {
@@ -5488,6 +5639,856 @@
       showToast(syncOk ? "הסימון הוסר מדיווח הבעיה." : "הסימון הוסר מקומית.");
     } else {
       showToast(syncOk ? "⚠️ דיווח הבעיה סומן כלא מדויק." : "⚠️ הדיווח סומן מקומית (יסונכרן בענן).");
+    }
+  }
+
+  // ---- Anonymous Help Requests, Following & Notifications ----
+  function getQuestionHelpSummaryObj(qId) {
+    if (!window.ExamHelpRequests || !qId) {
+      return {
+        qId,
+        items: [],
+        totalCount: 0,
+        openCount: 0,
+        pendingCount: 0,
+        explainedCount: 0,
+        resolvedCount: 0,
+        hasOpen: false,
+        hasPending: false,
+        isOwned: false,
+        isFollowed: false,
+        myRequest: null,
+        status: "none",
+        latestCreatedAt: 0,
+        latestUpdatedAt: 0,
+        searchText: "",
+      };
+    }
+    return window.ExamHelpRequests.getQuestionHelpSummary(
+      qId,
+      helpRequests,
+      communityNotes,
+      communityNoteReplies,
+      helpMine
+    );
+  }
+
+  function getHelpPoolInfo(subFilter = "all") {
+    if (!window.ExamHelpRequests) {
+      return { questions: [], counts: { all: 0, pending: 0, explained: 0, mine: 0 }, badgeCount: 0, summariesByQId: new Map() };
+    }
+    return window.ExamHelpRequests.getHelpPoolQuestions(
+      QUESTIONS,
+      helpRequests,
+      communityNotes,
+      communityNoteReplies,
+      helpMine,
+      subFilter
+    );
+  }
+
+  function updateHelpBadge() {
+    const info = getHelpPoolInfo(helpFilters.helpStatus || "all");
+    const badge = el("helpCountBadge");
+    if (badge) {
+      badge.textContent = String(info.badgeCount);
+      badge.classList.toggle("hidden", info.badgeCount === 0);
+    }
+    updateHelpSubFilterChips(info.counts);
+  }
+
+  function updateHelpSubFilterChips(counts = null) {
+    const wrap = el("helpSubFilterChips");
+    if (!wrap) return;
+    const c = counts || getHelpPoolInfo(helpFilters.helpStatus || "all").counts;
+    const activeSub = helpFilters.helpStatus || "all";
+    wrap.querySelectorAll("[data-help-subfilter]").forEach((btn) => {
+      const key = btn.dataset.helpSubfilter;
+      btn.classList.toggle("active", key === activeSub);
+      const numEl = btn.querySelector("[data-help-count]");
+      if (numEl) numEl.textContent = String(c[key] || 0);
+    });
+  }
+
+  function updateHelpFlagButton(btnEl, countEl, q) {
+    if (!btnEl || !q) return;
+    const summary = getQuestionHelpSummaryObj(q.id);
+    btnEl.classList.toggle("has-help", summary.openCount > 0);
+    btnEl.classList.toggle("active", summary.isOwned || summary.isFollowed);
+    if (countEl) {
+      countEl.textContent = String(summary.openCount);
+      countEl.classList.toggle("hidden", summary.openCount === 0);
+    }
+    if (summary.isOwned) {
+      btnEl.title = "בקשת העזרה שלי — לחץ לעריכה, סימון שנפתר או מחיקה";
+    } else if (summary.openCount > 0) {
+      btnEl.title = `יש ${summary.openCount} בקשות עזרה פתוחות לשאלה זו — לחץ לבקש עזרה או לעקוב`;
+    } else {
+      btnEl.title = "בקשת עזרה אנונימית לשאלה זו";
+    }
+  }
+
+  function isHelpBannerExpandedForQuestion(qId) {
+    if (currentMode === "help") return true;
+    return helpBannerExpandedQIds.has(qId);
+  }
+
+  function updateHelpIndicatorBadge(badgeEl, bannerEl, q, { onToggle = null } = {}) {
+    if (!badgeEl || !q) return;
+    const summary = getQuestionHelpSummaryObj(q.id);
+    const showBadge = summary.openCount > 0 && currentMode !== "help";
+    badgeEl.classList.toggle("hidden", !showBadge);
+    if (!showBadge) {
+      badgeEl.setAttribute("aria-expanded", "false");
+      return;
+    }
+    const expanded = isHelpBannerExpandedForQuestion(q.id);
+    badgeEl.setAttribute("aria-expanded", String(expanded));
+    badgeEl.classList.toggle("is-pending", summary.hasPending);
+    badgeEl.classList.toggle("is-expanded", expanded);
+    const dot = badgeEl.querySelector(".help-indicator-dot");
+    if (dot) dot.classList.toggle("hidden", !summary.hasPending);
+    const label = badgeEl.querySelector(".help-indicator-label");
+    const txt = summary.openCount === 1 ? "מבקשים עזרה" : `מבקשים עזרה · ${summary.openCount}`;
+    if (label) label.textContent = txt;
+    else badgeEl.textContent = txt;
+    badgeEl.title = expanded ? "הסתר פירוט בקשות העזרה" : "הצג פירוט בקשות העזרה";
+    badgeEl.onclick = () => {
+      if (helpBannerExpandedQIds.has(q.id)) helpBannerExpandedQIds.delete(q.id);
+      else helpBannerExpandedQIds.add(q.id);
+      if (typeof onToggle === "function") {
+        onToggle();
+      } else {
+        updateHelpIndicatorBadge(badgeEl, bannerEl, q);
+        renderHelpBanner(bannerEl, q);
+      }
+    };
+  }
+
+  function formatHelpFollowersLabel(count) {
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    if (n === 0) return "";
+    return n === 1 ? "עוקב 1" : `${n} עוקבים`;
+  }
+
+  function openNotesForHelpExplanation(q, { source = "single", continuousIdx = -1 } = {}) {
+    if (!q) return;
+    if (source === "simReview") {
+      simReviewState.notesExpanded = true;
+      renderSimReviewNotesSection(true);
+      requestAnimationFrame(() => {
+        const input = el("simReviewNoteInput");
+        el("simReviewNotesContainer")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        input?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    if (source === "continuous" && continuousIdx >= 0) {
+      practiceContinuousView = false;
+      savePracticeContinuousPref(false);
+      currentIndex = continuousIdx;
+      renderQuestion();
+    }
+    notesExpanded = true;
+    renderNotesSection(q, true);
+    requestAnimationFrame(() => {
+      const input = el("qNoteInput");
+      el("qNotesContainer")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      input?.focus({ preventScroll: true });
+    });
+  }
+
+  function renderHelpBanner(bannerEl, q, { source = "single", continuousIdx = -1 } = {}) {
+    if (!bannerEl || !q) return;
+    const summary = getQuestionHelpSummaryObj(q.id);
+    const shouldShow = summary.totalCount > 0 && isHelpBannerExpandedForQuestion(q.id);
+    if (!shouldShow) {
+      bannerEl.classList.add("hidden");
+      bannerEl.innerHTML = "";
+      return;
+    }
+
+    bannerEl.classList.remove("hidden");
+    bannerEl.innerHTML = "";
+
+    const head = document.createElement("div");
+    head.className = "help-banner-head";
+
+    const title = document.createElement("div");
+    title.className = "help-banner-title";
+    title.textContent = summary.totalCount === 1
+      ? (summary.isOwned ? "בקשת העזרה שלי" : "בקשת עזרה אנונימית")
+      : `בקשות עזרה לשאלה זו (${summary.totalCount})`;
+
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "help-banner-add-btn";
+    addBtn.textContent = summary.isOwned ? "ערוך בקשה" : "+ הוסף בקשה";
+    addBtn.onclick = () => openHelpRequestDialog(q.id);
+
+    head.append(title, addBtn);
+
+    const listWrap = document.createElement("div");
+    listWrap.className = "help-banner-list";
+
+    summary.items.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = `help-banner-item is-${item.displayState}` + (item.isMine ? " is-mine" : "");
+
+      const top = document.createElement("div");
+      top.className = "help-item-top";
+
+      const meta = document.createElement("div");
+      meta.className = "help-item-meta";
+
+      const pill = document.createElement("span");
+      pill.className = `help-status-pill is-${item.displayState}`;
+      pill.textContent = item.displayState === "resolved"
+        ? "נפתר"
+        : item.displayState === "explained"
+          ? "יש הסבר"
+          : "ממתינה להסבר";
+
+      const ownerTag = document.createElement("span");
+      ownerTag.className = "help-owner-label";
+      ownerTag.textContent = item.isMine ? "הבקשה שלי" : "בקשה אנונימית";
+
+      const timeEl = document.createElement("span");
+      timeEl.className = "muted help-item-time";
+      timeEl.textContent = formatNoteTime(item.updatedAt || item.createdAt);
+
+      meta.append(pill, ownerTag, timeEl);
+      if (item.followerCount > 0) {
+        const folEl = document.createElement("span");
+        folEl.className = "help-followers-count tabular-text";
+        folEl.textContent = formatHelpFollowersLabel(item.followerCount);
+        meta.appendChild(folEl);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "help-item-actions";
+
+      if (item.isMine) {
+        const resolveBtn = document.createElement("button");
+        resolveBtn.type = "button";
+        resolveBtn.className = "help-action-btn" + (item.status === "resolved" ? "" : " is-resolve");
+        resolveBtn.textContent = item.status === "resolved" ? "פתח מחדש" : "הסתדרתי ✓";
+        resolveBtn.onclick = () => void toggleHelpRequestResolved(q.id);
+        actions.appendChild(resolveBtn);
+      } else {
+        const followBtn = document.createElement("button");
+        followBtn.type = "button";
+        followBtn.className = "help-follow-btn" + (item.isFollowed ? " active" : "");
+        followBtn.setAttribute("aria-pressed", String(item.isFollowed));
+        followBtn.textContent = item.isFollowed ? "עוקב ✓" : "עקוב";
+        followBtn.onclick = () => void toggleHelpFollow(item.requestId, q.id);
+        actions.appendChild(followBtn);
+      }
+
+      const explainBtn = document.createElement("button");
+      explainBtn.type = "button";
+      explainBtn.className = "help-action-btn is-explain";
+      explainBtn.textContent = "הסבר בהערות";
+      explainBtn.onclick = () => openNotesForHelpExplanation(q, { source, continuousIdx });
+      actions.appendChild(explainBtn);
+
+      top.append(meta, actions);
+      row.appendChild(top);
+
+      if (item.text) {
+        const body = document.createElement("p");
+        body.className = "help-item-text";
+        body.dir = "auto";
+        body.textContent = item.text;
+        row.appendChild(body);
+      } else {
+        const body = document.createElement("p");
+        body.className = "help-item-text is-empty muted";
+        body.textContent = "לא צוין פירוט נוסף — נשמח להסבר ברור על השאלה והמסיחים.";
+        row.appendChild(body);
+      }
+
+      listWrap.appendChild(row);
+    });
+
+    bannerEl.append(head, listWrap);
+  }
+
+  function refreshActiveQuestionHelpViews() {
+    updateHelpBadge();
+    if (currentMode === "exam" && simReviewState.active) {
+      const revItem = simReviewState.items[simReviewState.currentIndex];
+      if (revItem?.q) {
+        const btn = el("simReviewHelpBtn");
+        const cnt = el("simReviewHelpCount");
+        const ind = el("simReviewHelpIndicatorBadge");
+        const ban = el("simReviewHelpBanner");
+        updateHelpFlagButton(btn, cnt, revItem.q);
+        updateHelpIndicatorBadge(ind, ban, revItem.q);
+        renderHelpBanner(ban, revItem.q, { source: "simReview" });
+      }
+      return;
+    }
+    if (isStudyMode(currentMode) && filteredList.length > 0) {
+      if (isPracticeContinuousActive()) {
+        document.querySelectorAll("#practiceContinuousList .practice-continuous-card").forEach((card) => {
+          const idx = Number(card.dataset.practiceIdx);
+          const q = Number.isInteger(idx) ? filteredList[idx] : null;
+          if (!q) return;
+          const btn = card.querySelector('[data-act="help"]');
+          const cnt = card.querySelector('[data-role="helpCount"]');
+          const ind = card.querySelector('[data-role="helpIndicator"]');
+          const ban = card.querySelector('[data-role="helpBanner"]');
+          updateHelpFlagButton(btn, cnt, q);
+          updateHelpIndicatorBadge(ind, ban, q);
+          renderHelpBanner(ban, q, { source: "continuous", continuousIdx: idx });
+        });
+        return;
+      }
+      const q = filteredList[currentIndex];
+      if (q) {
+        const btn = el("btnFlagHelp");
+        const cnt = el("btnFlagHelpCount");
+        const ind = el("qHelpIndicatorBadge");
+        const ban = el("qHelpBanner");
+        updateHelpFlagButton(btn, cnt, q);
+        updateHelpIndicatorBadge(ind, ban, q);
+        renderHelpBanner(ban, q, { source: "single" });
+      }
+    }
+  }
+
+  function applyHelpMinePayload(incoming, { announceNew = false } = {}) {
+    if (!incoming || typeof incoming !== "object") return;
+    const prevNotifs = helpMine.notifications || [];
+    const mergedNotifs = window.ExamHelpRequests
+      ? window.ExamHelpRequests.mergeNotifications(prevNotifs, incoming.notifications || [])
+      : { list: Array.isArray(incoming.notifications) ? incoming.notifications : [], newItems: [] };
+
+    helpMine = normalizeHelpMine({
+      owned: incoming.owned || helpMine.owned || {},
+      followed: Array.isArray(incoming.followed) ? incoming.followed : (helpMine.followed || []),
+      notifications: mergedNotifs.list,
+    });
+    saveHelpMineCache();
+    renderHelpNotificationsUI();
+    refreshActiveQuestionHelpViews();
+    if (currentMode === "help") {
+      renderFilterChips();
+      updateHelpSubFilterChips();
+    }
+
+    if (announceNew && helpMineInitialized && mergedNotifs.newItems.length > 0 && !(currentMode === "exam" && simState.active)) {
+      const n = mergedNotifs.newItems.length;
+      const latest = mergedNotifs.newItems[0];
+      const msg = n === 1
+        ? `${latest.actorEmoji || "💬"} ${latest.actorName || "מישהו"} הוסיף הסבר לשאלה שעקבת אחריה`
+        : `נוספו ${n} הסברים חדשים לשאלות שעקבת אחריהן`;
+      showToast(msg);
+    }
+    helpMineInitialized = true;
+  }
+
+  async function fetchMyHelpState() {
+    if (!isCloudApiConfigured() || !hasCloudRegistrationEligibility()) return false;
+    try {
+      const res = await fetch(`${CLOUD_API_BASE}/api/help/me`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify({
+          userId: userIdentity.userId,
+          clientSecret: userIdentity.clientSecret,
+        }),
+        cache: "no-store",
+      });
+      if (!res.ok) return false;
+      const data = await res.json().catch(() => ({}));
+      if (data?.ok && data.helpMine) {
+        applyHelpMinePayload(data.helpMine, { announceNew: false });
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  function openHelpNotifPopover() {
+    closeOnlineUsersPopover();
+    closeThemePopover({ returnFocus: false });
+    const pop = el("helpNotifPopover");
+    const btn = el("btnHelpNotifications");
+    if (!pop || !btn) return;
+    renderHelpNotificationsUI();
+    pop.classList.remove("hidden");
+    btn.setAttribute("aria-expanded", "true");
+  }
+
+  function closeHelpNotifPopover() {
+    const pop = el("helpNotifPopover");
+    const btn = el("btnHelpNotifications");
+    if (pop) pop.classList.add("hidden");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+
+  function toggleHelpNotifPopover() {
+    const pop = el("helpNotifPopover");
+    if (!pop) return;
+    if (pop.classList.contains("hidden")) openHelpNotifPopover();
+    else closeHelpNotifPopover();
+  }
+
+  function renderHelpNotificationsUI() {
+    const badge = el("helpNotifBadge");
+    const listEl = el("helpNotifList");
+    const markAllBtn = el("btnHelpNotifMarkAll");
+    const notifs = Array.isArray(helpMine.notifications) ? helpMine.notifications : [];
+    const unreadCount = window.ExamHelpRequests
+      ? window.ExamHelpRequests.countUnreadNotifications(notifs)
+      : notifs.filter((n) => !Number(n.readAt)).length;
+    helpMine.unreadCount = unreadCount;
+
+    if (badge) {
+      badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
+      badge.classList.toggle("hidden", unreadCount === 0);
+    }
+    if (markAllBtn) {
+      markAllBtn.classList.toggle("hidden", unreadCount === 0);
+    }
+    if (!listEl) return;
+    listEl.innerHTML = "";
+
+    if (notifs.length === 0) {
+      const empty = document.createElement("li");
+      empty.className = "help-notif-empty muted";
+      empty.textContent = "אין התראות עזרה עדיין. כשמישהו יוסיף הסבר לשאלה שביקשת בה עזרה או עקבת אחריה — ההתראה תופיע כאן.";
+      listEl.appendChild(empty);
+      return;
+    }
+
+    notifs.forEach((n) => {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "help-notif-item" + (!Number(n.readAt) ? " is-unread" : "");
+
+      const q = Q_MAP.get(n.qId);
+      const qLabel = q ? `${q.exam} · שאלה ${q.num}` : n.qId;
+      const actionLabel = n.eventType === "reply" ? "הוסיף תגובה להסבר" : "הוסיף הסבר";
+
+      const line1 = document.createElement("div");
+      line1.className = "help-notif-line";
+      const actorSpan = document.createElement("strong");
+      actorSpan.textContent = `${n.actorEmoji || "💬"} ${n.actorName || "אנונימי"}`;
+      const actSpan = document.createElement("span");
+      actSpan.textContent = ` ${actionLabel}`;
+      line1.append(actorSpan, actSpan);
+
+      const line2 = document.createElement("div");
+      line2.className = "help-notif-meta muted";
+      const qSpan = document.createElement("span");
+      qSpan.textContent = qLabel;
+      const tSpan = document.createElement("span");
+      tSpan.textContent = formatNoteTime(n.createdAt);
+      line2.append(qSpan, tSpan);
+
+      btn.append(line1, line2);
+      btn.onclick = () => void openQuestionFromHelpNotification(n);
+      li.appendChild(btn);
+      listEl.appendChild(li);
+    });
+  }
+
+  async function markHelpNotificationsRead({ all = false, notifId = "", qId = "" } = {}) {
+    const now = Date.now();
+    let changed = false;
+    helpMine.notifications = (helpMine.notifications || []).map((n) => {
+      if (Number(n.readAt)) return n;
+      if (all || (notifId && n.notifId === notifId) || (qId && n.qId === qId)) {
+        changed = true;
+        return { ...n, readAt: now };
+      }
+      return n;
+    });
+    if (changed) {
+      helpMine.unreadCount = window.ExamHelpRequests
+        ? window.ExamHelpRequests.countUnreadNotifications(helpMine.notifications)
+        : helpMine.notifications.filter((n) => !Number(n.readAt)).length;
+      saveHelpMineCache();
+      renderHelpNotificationsUI();
+    }
+    if (!isCloudApiConfigured() || !hasCloudRegistrationEligibility()) return;
+    try {
+      await fetch(`${CLOUD_API_BASE}/api/help/notifications/read`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify({
+          userId: userIdentity.userId,
+          clientSecret: userIdentity.clientSecret,
+          all: Boolean(all),
+          notifId: notifId || undefined,
+          qId: qId || undefined,
+        }),
+      });
+    } catch {}
+  }
+
+  function jumpToHelpQuestion(qId, { openNotes = true } = {}) {
+    const q = Q_MAP.get(qId);
+    if (!q) {
+      showToast("השאלה אינה זמינה כרגע.");
+      return;
+    }
+    const hasHelp = getQuestionHelpSummaryObj(qId).totalCount > 0;
+    const targetMode = hasHelp ? "help" : "practice";
+    const targetFilters = targetMode === "help" ? helpFilters : filters;
+    targetFilters.source = "all";
+    targetFilters.exams.clear();
+    targetFilters.subjects.clear();
+    targetFilters.topics.clear();
+    targetFilters.difficulties.clear();
+    targetFilters.statuses.clear();
+    targetFilters.search = "";
+    targetFilters.recalledOnly = false;
+    if (targetMode === "help") targetFilters.helpStatus = "all";
+    if (el("searchInput")) el("searchInput").value = "";
+    el("clearSearchBtn")?.classList.add("hidden");
+    helpBannerExpandedQIds.add(qId);
+    if (practiceContinuousView) {
+      practiceContinuousView = false;
+      savePracticeContinuousPref(false);
+    }
+    switchMode(targetMode, { persist: false, fromUser: true });
+    applyFilters(qId, { pinnedQId: qId });
+    if (openNotes) {
+      notesExpanded = true;
+      renderNotesSection(q, true);
+      requestAnimationFrame(() => {
+        el("qNotesContainer")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+    persistStudySession();
+  }
+
+  async function openQuestionFromHelpNotification(notif) {
+    if (!notif || !notif.qId) return;
+    closeHelpNotifPopover();
+    void markHelpNotificationsRead({ notifId: notif.notifId });
+    jumpToHelpQuestion(notif.qId, { openNotes: true });
+  }
+
+  function renderHelpDialogExistingList(qId) {
+    const wrap = el("helpDialogExistingWrap");
+    const list = el("helpDialogExistingList");
+    if (!wrap || !list) return;
+    const summary = getQuestionHelpSummaryObj(qId);
+    const othersOpen = summary.items.filter((i) => !i.isMine && i.status === "open");
+    wrap.classList.toggle("hidden", othersOpen.length === 0);
+    list.innerHTML = "";
+    othersOpen.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "help-dialog-existing-item";
+      const copy = document.createElement("div");
+      copy.className = "help-dialog-existing-copy";
+      const txt = document.createElement("span");
+      txt.dir = "auto";
+      txt.textContent = item.text || "בקשת עזרה אנונימית (ללא פירוט נוסף)";
+      const meta = document.createElement("span");
+      meta.className = "muted help-dialog-existing-meta tabular-text";
+      meta.textContent = item.followerCount > 0 ? formatHelpFollowersLabel(item.followerCount) : "";
+      copy.append(txt);
+      if (item.followerCount > 0) copy.append(meta);
+      const followBtn = document.createElement("button");
+      followBtn.type = "button";
+      followBtn.className = "help-follow-btn" + (item.isFollowed ? " active" : "");
+      followBtn.setAttribute("aria-pressed", String(item.isFollowed));
+      followBtn.textContent = item.isFollowed ? "עוקב ✓" : "עקוב";
+      followBtn.onclick = async () => {
+        await toggleHelpFollow(item.requestId, qId);
+        renderHelpDialogExistingList(qId);
+      };
+      row.append(copy, followBtn);
+      list.appendChild(row);
+    });
+  }
+
+  function openHelpRequestDialog(qId) {
+    const q = Q_MAP.get(qId);
+    const dialog = el("helpRequestDialog");
+    if (!q || !dialog) return;
+    if (userBlockedInfo.blocked) {
+      showToast("החשבון חסום זמנית — לא ניתן לשלוח בקשת עזרה.");
+      return;
+    }
+    activeHelpDialogQId = qId;
+    const summary = getQuestionHelpSummaryObj(qId);
+    const mine = summary.myRequest;
+    activeHelpDialogMode = mine ? "edit" : "create";
+
+    el("helpDialogTitle").textContent = mine ? "עריכת בקשת העזרה שלי" : "בקשת עזרה אנונימית";
+    el("helpDialogQLabel").textContent = `${q.exam} · שאלה ${q.num} · ${formatSubject(getSubject(q))}`;
+
+    const input = el("helpRequestInput");
+    input.value = mine ? mine.text : "";
+    el("helpDialogCharCount").textContent = `${input.value.length} / 1000`;
+
+    const statusHint = el("helpDialogStatusHint");
+    if (mine) {
+      statusHint.textContent = mine.status === "resolved" ? "סטטוס: נפתר" : (mine.displayState === "explained" ? "סטטוס: יש הסבר חדש" : "סטטוס: ממתינה להסבר");
+    } else {
+      statusHint.textContent = "";
+    }
+
+    el("btnSubmitHelpRequest").textContent = mine ? "שמור שינויים" : "בקש עזרה";
+    const resolveBtn = el("btnToggleHelpResolved");
+    resolveBtn.classList.toggle("hidden", !mine);
+    if (mine) {
+      resolveBtn.textContent = mine.status === "resolved" ? "פתח מחדש" : "הסתדרתי ✓";
+    }
+    el("btnDeleteHelpRequest").classList.toggle("hidden", !mine);
+
+    renderHelpDialogExistingList(qId);
+    dialog.removeAttribute("data-closing");
+    if (!dialog.open) dialog.showModal();
+    input.focus({ preventScroll: true });
+  }
+
+  function closeHelpRequestDialog() {
+    const dialog = el("helpRequestDialog");
+    if (!dialog || !dialog.open) return;
+    if (window.MikbatzDialogs?.closeAnimated) void window.MikbatzDialogs.closeAnimated(dialog);
+    else dialog.close();
+  }
+
+  async function submitHelpRequest() {
+    const qId = activeHelpDialogQId;
+    if (!qId) return;
+    if (!isCloudApiConfigured()) {
+      showToast("בקשות עזרה דורשות חיבור לענן.");
+      return;
+    }
+    const input = el("helpRequestInput");
+    const text = (input?.value || "").trim().slice(0, 1000);
+    const prevMine = getQuestionHelpSummaryObj(qId).myRequest;
+    const status = prevMine?.status || "open";
+    const submitBtn = el("btnSubmitHelpRequest");
+    if (submitBtn) submitBtn.disabled = true;
+
+    pendingHelpDirtyQIds.add(qId);
+    try {
+      const res = await fetch(`${CLOUD_API_BASE}/api/help-requests/${encodeURIComponent(qId)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: userIdentity.userId,
+          clientSecret: userIdentity.clientSecret,
+          author: userIdentity.name,
+          emoji: userIdentity.emoji,
+          category: userIdentity.category,
+          text,
+          status,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data.conflict) {
+        showToast("הכינוי תפוס כרגע — בחר כינוי אחר ונסה שוב.");
+        return;
+      }
+      if (!res.ok || !data.ok || !data.request) {
+        showToast(data.error || "שליחת בקשת העזרה נכשלה — נסה שוב.");
+        return;
+      }
+      identityRegisteredInCloud = true;
+      if (!helpRequests[qId]) helpRequests[qId] = {};
+      helpRequests[qId][data.request.requestId] = data.request;
+      helpMine.owned[qId] = data.request.requestId;
+      saveHelpRequestsCache();
+      saveHelpMineCache();
+      helpBannerExpandedQIds.add(qId);
+      closeHelpRequestDialog();
+      refreshActiveQuestionHelpViews();
+      if (currentMode === "help") {
+        renderFilterChips();
+        applyFilters(qId, { preserveShuffle: true, pinnedQId: qId });
+      }
+      showToast(prevMine ? "בקשת העזרה עודכנה." : "בקשת העזרה נשלחה באופן אנונימי.");
+    } catch {
+      showToast("לא ניתן להתחבר לענן כרגע — נסה שוב בעוד רגע.");
+    } finally {
+      pendingHelpDirtyQIds.delete(qId);
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  }
+
+  async function toggleHelpRequestResolved(qId) {
+    const mine = getQuestionHelpSummaryObj(qId).myRequest;
+    if (!mine) return;
+    if (!isCloudApiConfigured()) {
+      showToast("עדכון בקשת עזרה דורש חיבור לענן.");
+      return;
+    }
+    const nextStatus = mine.status === "resolved" ? "open" : "resolved";
+    pendingHelpDirtyQIds.add(qId);
+    try {
+      const res = await fetch(`${CLOUD_API_BASE}/api/help-requests/${encodeURIComponent(qId)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: userIdentity.userId,
+          clientSecret: userIdentity.clientSecret,
+          author: userIdentity.name,
+          emoji: userIdentity.emoji,
+          category: userIdentity.category,
+          status: nextStatus,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.request) {
+        showToast(data.error || "עדכון הסטטוס נכשל.");
+        return;
+      }
+      if (!helpRequests[qId]) helpRequests[qId] = {};
+      helpRequests[qId][data.request.requestId] = data.request;
+      saveHelpRequestsCache();
+      if (activeHelpDialogQId === qId && el("helpRequestDialog")?.open) {
+        closeHelpRequestDialog();
+      }
+      refreshActiveQuestionHelpViews();
+      if (currentMode === "help") {
+        renderFilterChips();
+        applyFilters(qId, { preserveShuffle: true, pinnedQId: qId });
+      }
+      showToast(nextStatus === "resolved" ? "הבקשה סומנה כנפתרה." : "הבקשה נפתחה מחדש.");
+    } catch {
+      showToast("לא ניתן להתחבר לענן כרגע.");
+    } finally {
+      pendingHelpDirtyQIds.delete(qId);
+    }
+  }
+
+  async function deleteMyHelpRequest(qId) {
+    const mine = getQuestionHelpSummaryObj(qId).myRequest;
+    if (!mine) return;
+    const confirmed = await uiConfirm({
+      title: "מחיקת בקשת עזרה",
+      message: "למחוק את בקשת העזרה שלך לשאלה זו?",
+      confirmLabel: "מחק",
+      cancelLabel: "ביטול",
+      danger: true,
+    });
+    if (!confirmed) return;
+    if (!isCloudApiConfigured()) {
+      showToast("מחיקת בקשת עזרה דורשת חיבור לענן.");
+      return;
+    }
+    pendingHelpDirtyQIds.add(qId);
+    try {
+      const res = await fetch(`${CLOUD_API_BASE}/api/help-requests/${encodeURIComponent(qId)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: userIdentity.userId,
+          clientSecret: userIdentity.clientSecret,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        showToast(data.error || "מחיקת הבקשה נכשלה.");
+        return;
+      }
+      if (helpRequests[qId]) {
+        delete helpRequests[qId][mine.requestId];
+        if (Object.keys(helpRequests[qId]).length === 0) delete helpRequests[qId];
+      }
+      delete helpMine.owned[qId];
+      saveHelpRequestsCache();
+      saveHelpMineCache();
+      closeHelpRequestDialog();
+      refreshActiveQuestionHelpViews();
+      if (currentMode === "help") {
+        renderFilterChips();
+        applyFilters(null, { preserveShuffle: true });
+      }
+      showToast("בקשת העזרה נמחקה.");
+    } catch {
+      showToast("לא ניתן להתחבר לענן כרגע.");
+    } finally {
+      pendingHelpDirtyQIds.delete(qId);
+    }
+  }
+
+  async function toggleHelpFollow(requestId, qId) {
+    if (!requestId || !qId) return;
+    if (!isCloudApiConfigured()) {
+      showToast("מעקב אחרי בקשות עזרה דורש חיבור לענן.");
+      return;
+    }
+    if (userBlockedInfo.blocked) {
+      showToast("החשבון חסום זמנית.");
+      return;
+    }
+    const isFollowed = (helpMine.followed || []).includes(requestId);
+    const nextFollowed = !isFollowed;
+    pendingHelpFollowIds.add(requestId);
+    try {
+      const res = await fetch(`${CLOUD_API_BASE}/api/help-follows/${encodeURIComponent(requestId)}`, {
+        method: nextFollowed ? "PUT" : "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: userIdentity.userId,
+          clientSecret: userIdentity.clientSecret,
+          author: userIdentity.name,
+          emoji: userIdentity.emoji,
+          category: userIdentity.category,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        showToast(data.error || "עדכון המעקב נכשל.");
+        return;
+      }
+      identityRegisteredInCloud = true;
+      const set = new Set(helpMine.followed || []);
+      if (nextFollowed) set.add(requestId);
+      else set.delete(requestId);
+      helpMine.followed = Array.from(set);
+      if (helpRequests[qId]?.[requestId] && Number.isFinite(Number(data.followerCount))) {
+        helpRequests[qId][requestId].followerCount = Number(data.followerCount);
+      }
+      saveHelpMineCache();
+      saveHelpRequestsCache();
+      refreshActiveQuestionHelpViews();
+      if (currentMode === "help") updateHelpSubFilterChips();
+      showToast(nextFollowed ? "מעקב הופעל — נשלח התראה כשנוסף הסבר." : "המעקב הוסר.");
+    } catch {
+      showToast("לא ניתן להתחבר לענן כרגע.");
+    } finally {
+      pendingHelpFollowIds.delete(requestId);
+    }
+  }
+
+  async function adminDeleteHelpRequest(requestId, qId) {
+    if (!requestId || !canModerate()) return;
+    const ok = await uiConfirm({
+      title: "הסרת בקשת עזרה",
+      message: "להסיר בקשת עזרה זו לצמיתות?",
+      confirmLabel: "הסר",
+      cancelLabel: "ביטול",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await adminFetch(`/api/admin/help-requests/${encodeURIComponent(requestId)}`, { method: "DELETE" });
+      if (qId && helpRequests[qId]) {
+        delete helpRequests[qId][requestId];
+        if (Object.keys(helpRequests[qId]).length === 0) delete helpRequests[qId];
+        saveHelpRequestsCache();
+      }
+      refreshActiveQuestionHelpViews();
+      renderAdminModerationTab();
+      showToast("בקשת העזרה הוסרה.");
+    } catch (err) {
+      showToast(`שגיאה בהסרת בקשת העזרה: ${err.message}`);
     }
   }
 
@@ -5696,6 +6697,14 @@
       if (q) {
         renderProblemBanner(el("qProblemBanner"), q);
         updateProblemFlagButton(el("btnFlagProblem"), el("btnFlagProblemCount"), q);
+        updateHelpFlagButton(el("btnFlagHelp"), el("btnFlagHelpCount"), q);
+        updateHelpIndicatorBadge(el("qHelpIndicatorBadge"), el("qHelpBanner"), q, {
+          onToggle: () => {
+            updateHelpIndicatorBadge(el("qHelpIndicatorBadge"), el("qHelpBanner"), q);
+            renderHelpBanner(el("qHelpBanner"), q, { source: "single" });
+          },
+        });
+        renderHelpBanner(el("qHelpBanner"), q, { source: "single" });
       }
     }
   }
@@ -6503,6 +7512,7 @@
     scale: uiIconSvg('<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>'),
     star: uiIconSvg('<polygon points="12 2.5 15.09 8.76 22 9.77 17 14.64 18.18 21.5 12 18.26 5.82 21.5 7 14.64 2 9.77 8.91 8.76 12 2.5"/>'),
     unsure: uiIconSvg('<circle cx="12" cy="12" r="9"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>'),
+    help: uiIconSvg('<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><line x1="4.93" y1="4.93" x2="9.17" y2="9.17"/><line x1="14.83" y1="14.83" x2="19.07" y2="19.07"/><line x1="14.83" y1="9.17" x2="19.07" y2="4.93"/><line x1="4.93" y1="19.07" x2="9.17" y2="14.83"/>'),
     problem: uiIconSvg('<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>'),
     flag: uiIconSvg('<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>'),
     marker: uiIconSvg('<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>'),
@@ -6549,16 +7559,25 @@
   function renderFilterChips() {
     const activeFilters = getActiveFilters();
     const isDrill = currentMode === "drill";
-    let drillExamCounts = null;
-    let drillSubjCounts = null;
-    if (isDrill) {
-      drillExamCounts = new Map();
-      drillSubjCounts = new Map();
-      for (const q of getDrillQuestions()) {
-        drillExamCounts.set(q.exam, (drillExamCounts.get(q.exam) || 0) + 1);
+    const isHelp = currentMode === "help";
+    const showScopedCounts = isDrill || isHelp;
+    let scopedExamCounts = null;
+    let scopedSubjCounts = null;
+    let helpPoolInfo = null;
+    if (showScopedCounts) {
+      scopedExamCounts = new Map();
+      scopedSubjCounts = new Map();
+      const pool = isDrill
+        ? getDrillQuestions()
+        : (helpPoolInfo = getHelpPoolInfo(helpFilters.helpStatus || "all")).questions;
+      for (const q of pool) {
+        scopedExamCounts.set(q.exam, (scopedExamCounts.get(q.exam) || 0) + 1);
         const s = getSubject(q);
-        drillSubjCounts.set(s, (drillSubjCounts.get(s) || 0) + 1);
+        scopedSubjCounts.set(s, (scopedSubjCounts.get(s) || 0) + 1);
       }
+    }
+    if (isHelp && helpPoolInfo) {
+      updateHelpSubFilterChips(helpPoolInfo.counts);
     }
 
     // Source filter (הכל / מבחני עבר / תרגוליישן)
@@ -6595,10 +7614,10 @@
       const isPractice = Boolean(ex.isPractice || ex.name === PRACTICE_EXAM_NAME);
       if (activeFilters.source === "exams" && isPractice) return;
       if (activeFilters.source === "practice" && !isPractice) return;
-      const count = isDrill ? (drillExamCounts.get(ex.name) || 0) : ex.expectedCount;
+      const count = showScopedCounts ? (scopedExamCounts.get(ex.name) || 0) : ex.expectedCount;
       const isSelected = activeFilters.exams.has(ex.name);
       const btn = document.createElement("button");
-      btn.className = "chip" + (isPractice ? " chip-practice" : "") + (isSelected ? " active" : "") + (isDrill && count === 0 && !isSelected ? " chip-empty" : "");
+      btn.className = "chip" + (isPractice ? " chip-practice" : "") + (isSelected ? " active" : "") + (showScopedCounts && count === 0 && !isSelected ? " chip-empty" : "");
       btn.textContent = `${isPractice ? "🎯 " : ""}${ex.name} (${count})`;
       btn.onclick = () => {
         hasUserInteractedWithNav = true;
@@ -6614,11 +7633,11 @@
     const subjWrap = el("subjectChips");
     subjWrap.innerHTML = "";
     getUniqueSubjects().forEach((subj) => {
-      const count = isDrill ? (drillSubjCounts.get(subj) || 0) : null;
+      const count = showScopedCounts ? (scopedSubjCounts.get(subj) || 0) : null;
       const isSelected = activeFilters.subjects.has(subj);
       const btn = document.createElement("button");
-      btn.className = "chip" + (isSelected ? " active" : "") + (isDrill && count === 0 && !isSelected ? " chip-empty" : "");
-      btn.textContent = isDrill ? `${formatSubject(subj)} (${count})` : formatSubject(subj);
+      btn.className = "chip" + (isSelected ? " active" : "") + (showScopedCounts && count === 0 && !isSelected ? " chip-empty" : "");
+      btn.textContent = showScopedCounts ? `${formatSubject(subj)} (${count})` : formatSubject(subj);
       btn.onclick = () => {
         hasUserInteractedWithNav = true;
         if (activeFilters.subjects.has(subj)) activeFilters.subjects.delete(subj);
@@ -6639,8 +7658,9 @@
     recalledFilter.classList.toggle("active", recalledOnly);
     recalledFilter.setAttribute("aria-pressed", String(recalledOnly));
 
+    const activeStatuses = activeFilters.statuses || filters.statuses;
     el("statusChips").querySelectorAll(".chip[data-status]").forEach((c) => {
-      c.classList.toggle("active", filters.statuses.has(c.dataset.status));
+      c.classList.toggle("active", activeStatuses.has(c.dataset.status));
     });
 
     const diffWrap = el("difficultyFilterChips");
@@ -6684,7 +7704,11 @@
 
     const activeFilters = getActiveFilters();
     const isDrill = currentMode === "drill";
-    const basePool = isDrill ? getDrillQuestions() : QUESTIONS;
+    const basePool = isDrill
+      ? getDrillQuestions()
+      : currentMode === "help"
+        ? getHelpPoolInfo(helpFilters.helpStatus || "all").questions
+        : QUESTIONS;
 
     // Coverage hint while pilot is expanding (< 95% classified)
     if (hint) {
@@ -6808,6 +7832,7 @@
       case "with_image": return q.images.length > 0;
       case "with_note": return !!myNote;
       case "with_any_note": return qCommNotes.length > 0 || !!myNote;
+      case "needs_help": return getQuestionHelpSummaryObj(q.id).hasOpen;
       default: return false;
     }
   }
@@ -6835,7 +7860,8 @@
     document.body.classList.toggle("exam-focus-mode", examFocus);
     if (!simActive) {
       updateDrillBadge();
-    updateFlashcardBadge();
+      updateFlashcardBadge();
+      updateHelpBadge();
     }
     syncDrawBoardAvailability();
     window.MikbatzDrawBoard?.refreshLayout?.();
@@ -6909,6 +7935,19 @@
         recalledOnly: drillFilters.recalledOnly,
       },
       drillShuffledOrder: Array.isArray(drillShuffledOrder) ? drillShuffledOrder.slice(0, MAX_SESSION_ARRAY_LEN) : null,
+      helpFilters: {
+        source: helpFilters.source || "all",
+        exams: Array.from(helpFilters.exams),
+        subjects: Array.from(helpFilters.subjects),
+        topics: Array.from(helpFilters.topics),
+        difficulties: Array.from(helpFilters.difficulties),
+        statuses: Array.from(helpFilters.statuses),
+        search: helpFilters.search,
+        recalledOnly: helpFilters.recalledOnly,
+        mergePathology: Boolean(helpFilters.mergePathology),
+        helpStatus: helpFilters.helpStatus || "all",
+      },
+      helpShuffledOrder: Array.isArray(helpShuffledOrder) ? helpShuffledOrder.slice(0, MAX_SESSION_ARRAY_LEN) : null,
       topicsFoldPreference: typeof topicsFoldPreference === "boolean" ? topicsFoldPreference : null,
       lastQIdByMode: { ...lastQIdByMode },
       lastIndexByMode: { ...lastIndexByMode },
@@ -6920,20 +7959,26 @@
 
   function recomputeFilteredList({ preserveShuffle = false, pinnedQId = null } = {}) {
     const isDrill = currentMode === "drill";
+    const isHelp = currentMode === "help";
     const activeFilters = getActiveFilters();
 
     if (!preserveShuffle) {
       setActiveShuffledOrder(null);
     }
 
-    let basePool = isDrill ? getDrillQuestions() : QUESTIONS;
-    if (isDrill && pinnedQId && !basePool.some((q) => q.id === pinnedQId)) {
+    let basePool = isDrill
+      ? getDrillQuestions()
+      : isHelp
+        ? getHelpPoolInfo(helpFilters.helpStatus || "all").questions
+        : QUESTIONS;
+    if ((isDrill || isHelp) && pinnedQId && !basePool.some((q) => q.id === pinnedQId)) {
       const pinnedQ = Q_MAP.get(pinnedQId);
       if (pinnedQ) basePool = [...basePool, pinnedQ];
     }
     const term = activeFilters.search.trim().toLowerCase();
     const recalledOnly = isRecallFilterActive(activeFilters);
     const isPracticeOnly = activeFilters.source === "practice";
+    const activeStatuses = activeFilters.statuses || new Set();
 
     filteredList = basePool.filter((q) => {
       if (!matchesSourceFilter(q, activeFilters.source)) return false;
@@ -6951,9 +7996,9 @@
       const qProblems = getQuestionProblemsList(q.id);
       const isPinnedCurrent = Boolean(pinnedQId && q.id === pinnedQId);
 
-      if (!isDrill && !isPinnedCurrent && filters.statuses.size > 0) {
+      if (!isDrill && !isPinnedCurrent && activeStatuses.size > 0) {
         let anyStatusMatch = false;
-        for (const st of filters.statuses) {
+        for (const st of activeStatuses) {
           if (matchesQuestionStatus(st, q, att, fl, myNote, qCommNotes, qProblems)) {
             anyStatusMatch = true;
             break;
@@ -6975,12 +8020,14 @@
           const info = PROBLEM_TYPES[p.type];
           return `${info ? info.label : ""} ${p.author} ${p.text}`;
         }).join(" ");
+        const helpText = getQuestionHelpSummaryObj(q.id).searchText;
         const hay = (
           q.stem + " " +
           q.options.map((o) => o.text).join(" ") + " " +
           myNote + " " +
           commText + " " +
           probText + " " +
+          helpText + " " +
           q.exam + " " +
           q.subject + " " +
           (q.topic || "")
@@ -7005,16 +8052,26 @@
 
   function updateFilterCountsUI(totalPoolCount = null) {
     const isDrill = currentMode === "drill";
+    const isHelp = currentMode === "help";
     const activeFilters = getActiveFilters();
+    const activeStatuses = activeFilters.statuses || new Set();
     const poolCount = totalPoolCount !== null
       ? totalPoolCount
-      : (isDrill ? getDrillQuestions().length : QUESTIONS.length);
+      : (isDrill
+        ? getDrillQuestions().length
+        : isHelp
+          ? getHelpPoolInfo(helpFilters.helpStatus || "all").questions.length
+          : QUESTIONS.length);
 
     el("filteredCountText").textContent = isDrill
       ? (poolCount === 0
         ? "אין שאלות שממתינות לתיקון"
         : `מציג ${filteredList.length} מתוך ${poolCount} שאלות לתיקון`)
-      : `מציג ${filteredList.length} מתוך ${poolCount} שאלות`;
+      : isHelp
+        ? (poolCount === 0
+          ? "אין שאלות בקטגוריה זו כרגע"
+          : `מציג ${filteredList.length} מתוך ${poolCount} שאלות עזרה`)
+        : `מציג ${filteredList.length} מתוך ${poolCount} שאלות`;
     el("jumpInput").max = Math.max(1, filteredList.length);
 
     const totalExams = EXAMS.length;
@@ -7024,11 +8081,16 @@
     const hasSubjectFilter = activeFilters.subjects.size > 0 && activeFilters.subjects.size < totalSubjs;
     const hasTopicFilter = activeFilters.topics && activeFilters.topics.size > 0;
     const hasDifficultyFilter = activeFilters.difficulties && activeFilters.difficulties.size > 0;
-    const hasStatusFilter = !isDrill && filters.statuses.size > 0;
+    const hasStatusFilter = !isDrill && activeStatuses.size > 0;
     const recalledOnly = isRecallFilterActive(activeFilters);
-    const hasCustomFilter = hasSourceFilter || hasExamFilter || hasSubjectFilter || hasTopicFilter || hasDifficultyFilter || hasStatusFilter || recalledOnly || !!activeFilters.search.trim();
+    const hasHelpSubFilter = isHelp && helpFilters.helpStatus && helpFilters.helpStatus !== "all";
+    const hasCustomFilter = hasSourceFilter || hasExamFilter || hasSubjectFilter || hasTopicFilter || hasDifficultyFilter || hasStatusFilter || recalledOnly || hasHelpSubFilter || !!activeFilters.search.trim();
 
     const summaryParts = [];
+    if (hasHelpSubFilter) {
+      const labels = { pending: "ממתינות להסבר", explained: "יש הסבר", mine: "שלי ומעקבים" };
+      summaryParts.push(labels[helpFilters.helpStatus] || helpFilters.helpStatus);
+    }
     if (hasSourceFilter) summaryParts.push(activeFilters.source === "practice" ? "תרגוליישן" : "מבחני עבר");
     if (hasExamFilter) summaryParts.push(formatHebrewCount(activeFilters.exams.size, "מועד", "מועדים"));
     if (hasSubjectFilter) summaryParts.push(formatHebrewCount(activeFilters.subjects.size, "מקצוע", "מקצועות"));
@@ -7041,7 +8103,7 @@
         summaryParts.push(formatHebrewCount(activeFilters.difficulties.size, "דרגת קושי", "דרגות קושי"));
       }
     }
-    if (hasStatusFilter) summaryParts.push(filters.statuses.size === 1 ? "מסונן" : `${filters.statuses.size} סטטוסים`);
+    if (hasStatusFilter) summaryParts.push(activeStatuses.size === 1 ? "מסונן" : `${activeStatuses.size} סטטוסים`);
     if (recalledOnly) summaryParts.push("משוחזרות");
     const prefix = summaryParts.length > 0 ? summaryParts.join(" · ") : "הכל";
     el("filterSummaryBadge").textContent = `${prefix} · ${filteredList.length}/${poolCount}`;
@@ -7603,13 +8665,13 @@
   let practiceContinuousLimit = PRACTICE_CONTINUOUS_PAGE_SIZE;
 
   function isPracticeContinuousActive() {
-    return practiceContinuousView && (currentMode === "practice" || currentMode === "drill");
+    return practiceContinuousView && (currentMode === "practice" || currentMode === "drill" || currentMode === "help");
   }
 
   function updatePracticeContinuousBtnUI() {
     const btn = el("btnTogglePracticeContinuous");
     if (!btn) return;
-    const allowed = currentMode === "practice" || currentMode === "drill";
+    const allowed = currentMode === "practice" || currentMode === "drill" || currentMode === "help";
     btn.classList.toggle("hidden", !allowed);
     btn.classList.toggle("active", practiceContinuousView && allowed);
     btn.setAttribute("aria-pressed", practiceContinuousView && allowed ? "true" : "false");
@@ -7944,12 +9006,22 @@
           ${renderDifficultyBadgeHtml(q)}
           ${contribHtml}
           ${hasAppeal ? `<span class="q-badge appeal-badge">${UI_ICONS.scale}<span>שאלת ערעור</span></span>` : ""}
+          <button type="button" class="q-badge help-indicator-badge hidden" data-role="helpIndicator" aria-expanded="false">
+            <span class="help-indicator-dot hidden" aria-hidden="true"></span>
+            ${UI_ICONS.help}
+            <span class="help-indicator-label">מבקשים עזרה</span>
+          </button>
           ${pdfHref ? `<a class="pdf-link" href="${pdfHref}" target="_blank" rel="noopener">${pdfLabel}</a>` : ""}
         </div>
         ${drillBadgeHtml}
         <div class="q-flags">
           <button type="button" class="flag-btn ${fl.star ? "active" : ""}" data-act="star" title="מועדפים / לחזרה" aria-label="סמן כמועדף">${UI_ICONS.star}</button>
           <button type="button" class="flag-btn ${fl.unsure ? "active" : ""}" data-act="unsure" title="ניחשתי / לא בטוח" aria-label="סמן התלבטות">${UI_ICONS.unsure}</button>
+          <button type="button" class="flag-btn help-flag-btn" data-act="help" title="בקשת עזרה אנונימית לשאלה זו" aria-label="בקשת עזרה">
+            ${UI_ICONS.help}
+            <span class="help-flag-label">עזרה</span>
+            <span class="flag-count hidden tabular-text" data-role="helpCount"></span>
+          </button>
           <button type="button" class="flag-btn" data-act="problem" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
             ${UI_ICONS.problem}
             <span class="flag-count hidden" data-role="problemCount"></span>
@@ -7957,6 +9029,7 @@
         </div>
       </div>
       <div class="q-problem-banner hidden" data-role="problemBanner" role="alert"></div>
+      <div class="q-help-banner hidden" data-role="helpBanner" role="region" aria-label="בקשות עזרה לשאלה זו"></div>
       <div class="q-content-grid${q.images.length > 0 ? " has-images" : ""}">
         <div class="q-stem" data-role="stem"></div>
         <div class="q-images" data-role="images"></div>
@@ -7979,6 +9052,16 @@
       toggleQuestionFlag(q.id, "unsure");
       refreshPracticeContinuousCard(idx);
     };
+    const helpBtn = card.querySelector('[data-act="help"]');
+    const helpCount = card.querySelector('[data-role="helpCount"]');
+    const helpIndicator = card.querySelector('[data-role="helpIndicator"]');
+    const helpBanner = card.querySelector('[data-role="helpBanner"]');
+    helpBtn.onclick = () => openHelpRequestDialog(q.id);
+    updateHelpFlagButton(helpBtn, helpCount, q);
+    updateHelpIndicatorBadge(helpIndicator, helpBanner, q, {
+      onToggle: () => refreshPracticeContinuousCard(idx),
+    });
+    renderHelpBanner(helpBanner, q, { source: "continuous", continuousIdx: idx });
     const problemBtn = card.querySelector('[data-act="problem"]');
     const problemCount = card.querySelector('[data-role="problemCount"]');
     problemBtn.onclick = () => openProblemModal(q.id);
@@ -8180,6 +9263,17 @@
           if (descEl) descEl.textContent = "נסה לנקות חלק מהמסננים או לבחור שנה או מקצוע אחרים.";
           resetBtn?.classList.remove("hidden");
         }
+      } else if (currentMode === "help") {
+        const totalHelp = getHelpPoolInfo("all").questions.length;
+        if (totalHelp === 0) {
+          if (titleEl) titleEl.textContent = "אין בקשות עזרה פתוחות כרגע";
+          if (descEl) descEl.textContent = "כשמישהו ילחץ על \"עזרה\" בשאלה כלשהי, השאלה תופיע כאן באופן אנונימי.";
+          resetBtn?.classList.add("hidden");
+        } else {
+          if (titleEl) titleEl.textContent = "לא נמצאו שאלות עזרה התואמות לסינון";
+          if (descEl) descEl.textContent = "נסה להחליף תת-סינון או לנקות חלק מהמסננים.";
+          resetBtn?.classList.remove("hidden");
+        }
       } else {
         if (titleEl) titleEl.textContent = "לא נמצאו שאלות התואמות לסינון";
         if (descEl) descEl.textContent = "נסה לנקות חלק מהמסננים או לשנות את מילת החיפוש.";
@@ -8226,7 +9320,7 @@
     const recallBadge = el("questionRecallBadge");
     recallBadge.hidden = true;
     delete recallBadge.dataset.recallQuestionId;
-    if (currentMode === "practice" || currentMode === "drill") updateRecallBadge(recallBadge, q.id);
+    if (currentMode === "practice" || currentMode === "drill" || currentMode === "help") updateRecallBadge(recallBadge, q.id);
 
     const examBadge = el("qExamBadge");
     const isPracQ = isPracticeQuestion(q);
@@ -8258,6 +9352,7 @@
 
     el("btnFlagStar").classList.toggle("active", !!fl.star);
     el("btnFlagUnsure").classList.toggle("active", !!fl.unsure);
+    updateHelpFlagButton(el("btnFlagHelp"), el("btnFlagHelpCount"), q);
     updateProblemFlagButton(el("btnFlagProblem"), el("btnFlagProblemCount"), q);
     el("adminQuestionActions")?.classList.toggle("hidden", !canEditQuestions());
 
@@ -8279,6 +9374,13 @@
     updateSessionHud();
 
     renderProblemBanner(el("qProblemBanner"), q);
+    updateHelpIndicatorBadge(el("qHelpIndicatorBadge"), el("qHelpBanner"), q, {
+      onToggle: () => {
+        updateHelpIndicatorBadge(el("qHelpIndicatorBadge"), el("qHelpBanner"), q);
+        renderHelpBanner(el("qHelpBanner"), q, { source: "single" });
+      },
+    });
+    renderHelpBanner(el("qHelpBanner"), q, { source: "single" });
 
     renderHighlightedStem(el("qStem"), q.stem, q.id);
     updateMarkerControlsUI(q.id);
@@ -9771,7 +10873,8 @@
 
   function prevQuestion() {
     hasUserInteractedWithNav = true;
-    if (currentMode !== "drill" && filters.statuses.size > 0) {
+    const activeStatuses = getActiveFilters().statuses;
+    if (currentMode !== "drill" && activeStatuses && activeStatuses.size > 0) {
       const prevId = filteredList[currentIndex]?.id;
       const prevIdx = currentIndex;
       recomputeFilteredList({ preserveShuffle: true });
@@ -9911,6 +11014,16 @@
     drillFilters.difficulties.clear();
     drillFilters.search = "";
     drillFilters.recalledOnly = false;
+    helpFilters.source = "all";
+    helpFilters.exams.clear();
+    helpFilters.subjects.clear();
+    helpFilters.topics.clear();
+    helpFilters.difficulties.clear();
+    helpFilters.statuses.clear();
+    helpFilters.search = "";
+    helpFilters.recalledOnly = false;
+    helpFilters.mergePathology = true;
+    helpFilters.helpStatus = "all";
     topicSearchTerm = "";
     topicsFoldPreference = null;
     if (el("topicSearchInput")) el("topicSearchInput").value = "";
@@ -9919,6 +11032,7 @@
     setShuffleOptionsEnabled(false);
     shuffledQuestionOrder = null;
     drillShuffledOrder = null;
+    helpShuffledOrder = null;
     if (el("simShuffleOpts")) el("simShuffleOpts").checked = false;
     clearDrillSessionState();
     lastQIdByMode = {};
@@ -9965,7 +11079,19 @@
       drillFilters.search = typeof df.search === "string" ? df.search : "";
       drillFilters.recalledOnly = df.recalledOnly;
 
-      const activeSearch = clean.mode === "drill" ? drillFilters.search : filters.search;
+      const hf = clean.helpFilters || {};
+      helpFilters.source = hf.source || "all";
+      helpFilters.mergePathology = hf.mergePathology !== undefined ? Boolean(hf.mergePathology) : true;
+      helpFilters.exams = new Set((hf.exams || []).filter((x) => validExamNames.has(x)));
+      helpFilters.subjects = new Set((hf.subjects || []).filter((x) => validSubjects.has(x)));
+      helpFilters.topics = new Set(Array.isArray(hf.topics) ? hf.topics : []);
+      helpFilters.difficulties = new Set((hf.difficulties || []).filter((x) => DIFFICULTY_FILTER_KEYS.has(x)));
+      helpFilters.statuses = new Set((hf.statuses || []).filter((x) => validStatuses.has(x)));
+      helpFilters.search = typeof hf.search === "string" ? hf.search : "";
+      helpFilters.recalledOnly = hf.recalledOnly === true;
+      helpFilters.helpStatus = ["all", "pending", "explained", "mine"].includes(hf.helpStatus) ? hf.helpStatus : "all";
+
+      const activeSearch = clean.mode === "drill" ? drillFilters.search : (clean.mode === "help" ? helpFilters.search : filters.search);
       if (el("searchInput")) el("searchInput").value = activeSearch;
       el("clearSearchBtn")?.classList.toggle("hidden", !activeSearch);
 
@@ -9973,6 +11099,7 @@
       setShuffleOptionsEnabled(Boolean(clean.shuffleOptions));
       shuffledQuestionOrder = Array.isArray(clean.shuffledOrder) && clean.shuffledOrder.length > 0 ? [...clean.shuffledOrder] : null;
       drillShuffledOrder = Array.isArray(clean.drillShuffledOrder) && clean.drillShuffledOrder.length > 0 ? [...clean.drillShuffledOrder] : null;
+      helpShuffledOrder = Array.isArray(clean.helpShuffledOrder) && clean.helpShuffledOrder.length > 0 ? [...clean.helpShuffledOrder] : null;
       topicsFoldPreference = typeof clean.topicsFoldPreference === "boolean" ? clean.topicsFoldPreference : null;
       if (el("simShuffleOpts")) el("simShuffleOpts").checked = false;
       lastQIdByMode = { ...(clean.lastQIdByMode || {}) };
@@ -12414,6 +13541,11 @@
             ${renderDifficultyBadgeHtml(q)}
             ${outcomeBadge}
             ${appealBadgeHtml}
+            <button type="button" class="q-badge help-indicator-badge hidden" id="simReviewHelpIndicatorBadge" aria-expanded="false" aria-controls="simReviewHelpBanner">
+              <span class="help-indicator-dot hidden" aria-hidden="true"></span>
+              ${UI_ICONS.help}
+              <span class="help-indicator-label">מבקשים עזרה</span>
+            </button>
             ${pdfHtml}
           </div>
           <div class="q-flags">
@@ -12431,6 +13563,11 @@
             <button type="button" class="flag-btn marker-clear-btn hidden" id="simReviewClearMarkersBtn" title="נקה את כל המרקור בשאלה זו" aria-label="נקה מרקור בשאלה">${UI_ICONS.eraser}</button>
             <button type="button" class="flag-btn ${fl.star ? "active" : ""}" id="simReviewStarBtn" title="מועדפים / לחזרה" aria-label="סמן כמועדף">${UI_ICONS.star}</button>
             <button type="button" class="flag-btn ${fl.unsure ? "active" : ""}" id="simReviewUnsureBtn" title="התלבטתי" aria-label="סמן התלבטות">${UI_ICONS.unsure}</button>
+            <button type="button" class="flag-btn help-flag-btn" id="simReviewHelpBtn" title="בקשת עזרה אנונימית לשאלה זו" aria-label="בקשת עזרה">
+              ${UI_ICONS.help}
+              <span class="help-flag-label">עזרה</span>
+              <span class="flag-count hidden tabular-text" id="simReviewHelpCount"></span>
+            </button>
             <button type="button" class="flag-btn" id="simReviewProblemBtn" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
               ${UI_ICONS.problem}
               <span class="flag-count hidden" id="simReviewProblemCount"></span>
@@ -12444,6 +13581,7 @@
         </div>
 
         <div class="q-problem-banner hidden" id="simReviewProblemBanner" role="alert"></div>
+        <div class="q-help-banner hidden" id="simReviewHelpBanner" role="region" aria-label="בקשות עזרה לשאלה זו"></div>
 
         <div class="q-content-grid${q.images.length > 0 ? " has-images" : ""}">
           <div class="q-stem" id="simReviewStem"></div>
@@ -12483,6 +13621,15 @@
       toggleQuestionFlag(q.id, "unsure");
       renderSimReviewQuestion();
     };
+    el("simReviewHelpBtn").onclick = () => openHelpRequestDialog(q.id);
+    updateHelpFlagButton(el("simReviewHelpBtn"), el("simReviewHelpCount"), q);
+    updateHelpIndicatorBadge(el("simReviewHelpIndicatorBadge"), el("simReviewHelpBanner"), q, {
+      onToggle: () => {
+        updateHelpIndicatorBadge(el("simReviewHelpIndicatorBadge"), el("simReviewHelpBanner"), q);
+        renderHelpBanner(el("simReviewHelpBanner"), q, { source: "simReview" });
+      },
+    });
+    renderHelpBanner(el("simReviewHelpBanner"), q, { source: "simReview" });
     el("simReviewProblemBtn").onclick = () => openProblemModal(q.id);
     updateProblemFlagButton(el("simReviewProblemBtn"), el("simReviewProblemCount"), q);
     renderProblemBanner(el("simReviewProblemBanner"), q);
@@ -14750,6 +15897,7 @@
     const isStudy = isStudyMode(mode);
     syncFocusModeUI();
     el("filterPanel").classList.toggle("hidden", !isStudy);
+    el("helpSubFilterRow")?.classList.toggle("hidden", mode !== "help");
     el("statusFilterRow")?.classList.toggle("hidden", mode === "drill");
     el("homeView").classList.toggle("hidden", mode !== "home");
     if (mode !== "home") window.MikbatzHome?.exitLayoutEdit();
@@ -15470,14 +16618,15 @@
     });
     el("btnAllStatuses").onclick = () => {
       hasUserInteractedWithNav = true;
-      filters.statuses = new Set(getStatusKeys());
+      const activeFilters = getActiveFilters();
+      if (activeFilters.statuses) activeFilters.statuses = new Set(getStatusKeys());
       renderFilterChips();
       applyFilters();
       persistStudySession();
     };
     el("btnClearStatuses").onclick = () => {
       hasUserInteractedWithNav = true;
-      filters.statuses.clear();
+      getActiveFilters().statuses?.clear();
       renderFilterChips();
       applyFilters();
       persistStudySession();
@@ -15487,13 +16636,26 @@
     el("statusChips").querySelectorAll(".chip[data-status]").forEach((c) => {
       c.onclick = () => {
         hasUserInteractedWithNav = true;
+        const activeFilters = getActiveFilters();
+        if (!activeFilters.statuses) return;
         const st = c.dataset.status;
-        if (filters.statuses.has(st)) filters.statuses.delete(st);
-        else filters.statuses.add(st);
+        if (activeFilters.statuses.has(st)) activeFilters.statuses.delete(st);
+        else activeFilters.statuses.add(st);
         renderFilterChips();
         applyFilters();
         persistStudySession();
       };
+    });
+
+    // Help tab sub-filter chips
+    el("helpSubFilterChips")?.querySelectorAll("[data-help-subfilter]").forEach((c) => {
+      c.addEventListener("click", () => {
+        hasUserInteractedWithNav = true;
+        helpFilters.helpStatus = c.dataset.helpSubfilter || "all";
+        renderFilterChips();
+        applyFilters();
+        persistStudySession();
+      });
     });
 
     // Difficulty chips in filter footer (multi-select toggle)
@@ -15526,7 +16688,8 @@
       activeFilters.subjects.clear();
       activeFilters.topics.clear();
       activeFilters.difficulties.clear();
-      if (currentMode !== "drill") filters.statuses.clear();
+      if (currentMode !== "drill") activeFilters.statuses?.clear();
+      if (currentMode === "help") helpFilters.helpStatus = "all";
       activeFilters.recalledOnly = false;
       activeFilters.search = "";
       topicSearchTerm = "";
@@ -15589,10 +16752,43 @@
     initCommandPalette();
     initSessionSummary();
     el("btnFlagUnsure").onclick = () => toggleFlag("unsure");
+    el("btnFlagHelp")?.addEventListener("click", () => {
+      if (filteredList.length === 0) return;
+      openHelpRequestDialog(filteredList[currentIndex].id);
+    });
     el("btnFlagProblem").onclick = () => {
       if (filteredList.length === 0) return;
       openProblemModal(filteredList[currentIndex].id);
     };
+
+    // Help request native <dialog>
+    const helpDialog = el("helpRequestDialog");
+    if (helpDialog) {
+      window.MikbatzDialogs?.installLightDismissFallback?.(helpDialog);
+      helpDialog.addEventListener("cancel", (e) => {
+        e.preventDefault();
+        closeHelpRequestDialog();
+      });
+      helpDialog.addEventListener("close", () => {
+        helpDialog.returnValue = "";
+      });
+    }
+    el("btnCloseHelpDialog")?.addEventListener("click", closeHelpRequestDialog);
+    el("btnCancelHelpDialog")?.addEventListener("click", closeHelpRequestDialog);
+    el("helpRequestForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void submitHelpRequest();
+    });
+    el("helpRequestInput")?.addEventListener("input", (e) => {
+      const len = (e.target.value || "").length;
+      if (el("helpDialogCharCount")) el("helpDialogCharCount").textContent = `${len} / 1000`;
+    });
+    el("btnToggleHelpResolved")?.addEventListener("click", () => {
+      if (activeHelpDialogQId) void toggleHelpRequestResolved(activeHelpDialogQId);
+    });
+    el("btnDeleteHelpRequest")?.addEventListener("click", () => {
+      if (activeHelpDialogQId) void deleteMyHelpRequest(activeHelpDialogQId);
+    });
 
     // Stem highlighter interactions (Practice, Drill, Flashcard & Exam Simulation)
     const handleStemMarkClick = (e) => {
@@ -16151,7 +17347,19 @@
       if (wrap && !wrap.contains(e.target)) {
         closeOnlineUsersPopover();
       }
+      const notifWrap = el("helpNotifWrap");
+      if (notifWrap && !notifWrap.contains(e.target)) {
+        closeHelpNotifPopover();
+      }
     });
+
+    // Help notifications bell & popover
+    el("btnHelpNotifications")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleHelpNotifPopover();
+    });
+    el("btnCloseHelpNotif")?.addEventListener("click", () => closeHelpNotifPopover());
+    el("btnHelpNotifMarkAll")?.addEventListener("click", () => void markHelpNotificationsRead({ all: true }));
 
     // Modals
     el("btnBackupMenu").onclick = () => el("backupModal").classList.remove("hidden");
@@ -16542,7 +17750,7 @@
 
     // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
-      if (el("submissionDialog").open || el("recallDialog").open || el("customFlashcardDialog")?.open) return;
+      if (el("submissionDialog").open || el("recallDialog").open || el("customFlashcardDialog")?.open || el("helpRequestDialog")?.open) return;
       if (tourState.active) {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -16568,7 +17776,8 @@
         const hasOpenModal =
           hasBlockingShortcutModal() ||
           themeOpen ||
-          !el("onlineUsersPopover")?.classList.contains("hidden");
+          !el("onlineUsersPopover")?.classList.contains("hidden") ||
+          !el("helpNotifPopover")?.classList.contains("hidden");
         if (!hasOpenModal && window.MikbatzMedGemmaChat?.isOpen()) {
           window.MikbatzMedGemmaChat.close();
           e.preventDefault();
@@ -16581,6 +17790,7 @@
         closeLightbox();
         closeThemePopover({ returnFocus: themeOpen });
         closeOnlineUsersPopover();
+        closeHelpNotifPopover();
         closeFeedbackModal();
         closeSupportModal();
         closeSiteAnnouncementModal();
@@ -16871,6 +18081,13 @@
       const q = filteredList[currentIndex];
       if (q) {
         renderProblemBanner(el("qProblemBanner"), q);
+        updateHelpIndicatorBadge(el("qHelpIndicatorBadge"), el("qHelpBanner"), q, {
+          onToggle: () => {
+            updateHelpIndicatorBadge(el("qHelpIndicatorBadge"), el("qHelpBanner"), q);
+            renderHelpBanner(el("qHelpBanner"), q, { source: "single" });
+          },
+        });
+        renderHelpBanner(el("qHelpBanner"), q, { source: "single" });
         renderNotesSection(q, true);
       }
     } else if (currentMode === "exam" && simState.active) {
@@ -18621,6 +19838,27 @@
       });
     }
 
+    if (adminModerationFilter === "all" || adminModerationFilter === "help") {
+      Object.entries(helpRequests).forEach(([qId, byReq]) => {
+        if (!byReq || typeof byReq !== "object") return;
+        Object.entries(byReq).forEach(([reqId, entry]) => {
+          if (!entry || typeof entry !== "object") return;
+          feed.push({
+            kind: "help",
+            requestId: entry.requestId || reqId,
+            helpStatus: entry.status === "resolved" ? "resolved" : "open",
+            followerCount: Number(entry.followerCount) || 0,
+            qId,
+            userId: "",
+            author: "בקשה אנונימית",
+            emoji: "",
+            text: (entry.text || "").trim(),
+            updatedAt: Number(entry.updatedAt || entry.createdAt) || 0,
+          });
+        });
+      });
+    }
+
     const filteredFeed = feed
       .filter((item) => {
         if (!term) return true;
@@ -18653,13 +19891,16 @@
       } else if (item.kind === "reply") {
         kindBadge.className = "admin-status-badge";
         kindBadge.textContent = item.replyToAuthor ? `↩️ תגובה ל-${item.replyToAuthor}` : "↩️ תגובה להערה";
+      } else if (item.kind === "help") {
+        kindBadge.className = "admin-status-badge";
+        kindBadge.textContent = item.helpStatus === "resolved" ? "בקשת עזרה · נפתר" : "בקשת עזרה";
       } else {
         kindBadge.className = `problem-type-pill ${item.problemType.id}`;
         kindBadge.textContent = `${item.problemType.emoji} ${item.problemType.label}`;
       }
 
       const authorStrong = document.createElement("strong");
-      authorStrong.textContent = `${item.emoji} ${item.author}`;
+      authorStrong.textContent = item.emoji ? `${item.emoji} ${item.author}` : item.author;
 
       const qRef = document.createElement("span");
       qRef.className = "muted";
@@ -18706,6 +19947,7 @@
       delBtn.onclick = () => {
         if (item.kind === "note") adminDeleteNote(item.qId, item.userId);
         else if (item.kind === "reply") adminDeleteNoteReply(item.qId, item.noteUserId, item.replyId);
+        else if (item.kind === "help") adminDeleteHelpRequest(item.requestId, item.qId);
         else adminDeleteProblem(item.qId, item.userId);
       };
 
@@ -20536,6 +21778,8 @@
     scheduleCatHistorySync();
     updateDrillBadge();
     updateFlashcardBadge();
+    updateHelpBadge();
+    renderHelpNotificationsUI();
 
     const nextActiveSimJson = JSON.stringify(progress.activeSim || null);
     const nextActiveSimTs = Number(progress.activeSimUpdatedAt) || 0;
@@ -20617,6 +21861,8 @@
           // Avoid interrupting an active note/reply draft; refresh on next navigation
           updateDrillBadge();
     updateFlashcardBadge();
+    updateHelpBadge();
+    renderHelpNotificationsUI();
         } else {
           const curId = filteredList[currentIndex]?.id || null;
           applyFilters(curId, { preserveShuffle: true, fallbackIndex: currentIndex, pinnedQId: curId });
@@ -20957,6 +22203,9 @@
           if (data.identity) {
             applyServerIdentityUpdate(data.identity);
           }
+          if (data.helpMine && typeof data.helpMine === "object") {
+            applyHelpMinePayload(data.helpMine, { announceNew: true });
+          }
           if (data.progressChanged && data.progress) {
             applyMergedCloudProgress(data.progress, { rerender: true });
             if (Number(data.progressVersion) > 0) {
@@ -21245,6 +22494,8 @@
       updateIdentityUI();
       updateDrillBadge();
     updateFlashcardBadge();
+    updateHelpBadge();
+    renderHelpNotificationsUI();
       updateSyncStatusUI();
       await bootstrapCloudState(false);
       lastCloudPollAt = Date.now();
@@ -21816,6 +23067,8 @@
     initExamSetup();
     updateDrillBadge();
     updateFlashcardBadge();
+    updateHelpBadge();
+    renderHelpNotificationsUI();
     if (progress.studySession) {
       applyStudySessionState(progress.studySession, { showToastInfo: false, fromOtherDevice: false });
     } else {

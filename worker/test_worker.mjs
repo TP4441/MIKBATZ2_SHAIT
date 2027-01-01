@@ -3195,6 +3195,178 @@ async function run() {
     console.log("✓ Dr. Hatul community note allows admin & supervisor editing and appears on notes leaderboard");
   }
 
+  // 8b. Anonymous Help Requests, Following, Notifications & Moderation
+  {
+    const authHeader = { Authorization: `Bearer ${adminToken}` };
+    const helpQId = "2026_help_test_q01";
+    const userA = {
+      userId: "u_help_a_" + Date.now(),
+      clientSecret: "sec_help_a_1234567890",
+      author: "אלמוני_עזרה_א",
+      emoji: "🦊",
+      category: "בדיקה",
+    };
+    const userB = {
+      userId: "u_help_b_" + Date.now(),
+      clientSecret: "sec_help_b_1234567890",
+      author: "אלמוני_עזרה_ב",
+      emoji: "🐻",
+      category: "בדיקה",
+    };
+    const userC = {
+      userId: "u_help_c_" + Date.now(),
+      clientSecret: "sec_help_c_1234567890",
+      author: "מסביר_עזרה_ג",
+      emoji: "🦉",
+      category: "בדיקה",
+    };
+
+    // Admin delete guard
+    const noAuthDel = await req("/api/admin/help-requests/hr_fake", { method: "DELETE" });
+    assert.equal(noAuthDel.status, 401, "Admin delete help request must require auth");
+
+    // 1. User A creates a help request
+    const createRes = await req(`/api/help-requests/${encodeURIComponent(helpQId)}`, {
+      method: "PUT",
+      body: { ...userA, text: "לא הבנתי למה מסיח ג׳ נפסל" },
+    });
+    assert.equal(createRes.status, 200, `Create help request failed: ${JSON.stringify(createRes.data)}`);
+    assert.equal(createRes.data.ok, true);
+    const reqId = createRes.data.request.requestId;
+    assert.ok(reqId && reqId.startsWith("hr_"));
+    assert.equal(createRes.data.request.status, "open");
+    assert.equal(createRes.data.request.followerCount, 0);
+
+    // 2. Strict anonymity check on /api/bootstrap and /api/poll
+    const bootRes = await req("/api/bootstrap");
+    assert.equal(bootRes.status, 200);
+    const pubEntry = bootRes.data.helpRequests?.[helpQId]?.[reqId];
+    assert.ok(pubEntry, "Help request must appear in bootstrap");
+    for (const forbidden of ["userId", "user_id", "author", "emoji", "category"]) {
+      assert.equal(Object.prototype.hasOwnProperty.call(pubEntry, forbidden), false, `Public helpRequest leaked ${forbidden}`);
+    }
+    const pollAnonRes = await req(`/api/poll?communityVersion=${Math.max(0, bootRes.data.communityVersion - 1)}&cq=1&delta=1`);
+    assert.equal(pollAnonRes.status, 200);
+    if (pollAnonRes.data.communityDelta?.helpRequests?.[helpQId]?.[reqId]) {
+      const dEntry = pollAnonRes.data.communityDelta.helpRequests[helpQId][reqId];
+      for (const forbidden of ["userId", "user_id", "author", "emoji", "category"]) {
+        assert.equal(Object.prototype.hasOwnProperty.call(dEntry, forbidden), false, `Delta helpRequest leaked ${forbidden}`);
+      }
+    }
+
+    // 3. Self-follow rejected (400), User B follow accepted (200)
+    const selfFollow = await req(`/api/help-follows/${encodeURIComponent(reqId)}`, {
+      method: "PUT",
+      body: userA,
+    });
+    assert.equal(selfFollow.status, 400, "Owner must not follow own help request");
+
+    const verBeforeFollow = bootRes.data.communityVersion;
+    const followRes = await req(`/api/help-follows/${encodeURIComponent(reqId)}`, {
+      method: "PUT",
+      body: userB,
+    });
+    assert.equal(followRes.status, 200, `Follow failed: ${JSON.stringify(followRes.data)}`);
+    assert.equal(followRes.data.followerCount, 1);
+
+    // Check communityDelta reports followerCount=1
+    const pollDeltaFollow = await req(`/api/poll?communityVersion=${verBeforeFollow}&cq=1&delta=1`);
+    assert.equal(pollDeltaFollow.status, 200);
+    assert.equal(pollDeltaFollow.data.communityDelta?.helpRequests?.[helpQId]?.[reqId]?.followerCount, 1);
+
+    // 4. User C writes a community note -> A & B notified, C NOT notified
+    const noteRes = await req(`/api/notes/${encodeURIComponent(helpQId)}`, {
+      method: "PUT",
+      body: { ...userC, text: "הסבר מלא למסיחים" },
+    });
+    assert.equal(noteRes.status, 200);
+
+    // Immediate edit by User C must NOT duplicate notifications
+    const noteEditRes = await req(`/api/notes/${encodeURIComponent(helpQId)}`, {
+      method: "PUT",
+      body: { ...userC, text: "הסבר מלא למסיחים (תיקון הקלדה)" },
+    });
+    assert.equal(noteEditRes.status, 200);
+
+    const pollA = await req("/api/poll", {
+      method: "POST",
+      body: { userId: userA.userId, clientSecret: userA.clientSecret, communityVersion: 0, cq: 1, delta: 1 },
+    });
+    assert.equal(pollA.status, 200);
+    assert.equal(pollA.data.helpMine?.owned?.[helpQId], reqId);
+    assert.equal(pollA.data.helpMine?.unreadCount, 1, "Owner A should have 1 notification (no edit dup)");
+    assert.equal(pollA.data.helpMine?.notifications?.[0]?.eventType, "note");
+    assert.equal(pollA.data.helpMine?.notifications?.[0]?.actorName, userC.author);
+
+    const pollB = await req("/api/poll", {
+      method: "POST",
+      body: { userId: userB.userId, clientSecret: userB.clientSecret, communityVersion: 0, cq: 1, delta: 1 },
+    });
+    assert.equal(pollB.status, 200);
+    assert.ok((pollB.data.helpMine?.followed || []).includes(reqId));
+    assert.equal(pollB.data.helpMine?.unreadCount, 1, "Follower B should have 1 notification");
+
+    const pollC = await req("/api/poll", {
+      method: "POST",
+      body: { userId: userC.userId, clientSecret: userC.clientSecret, communityVersion: 0, cq: 1, delta: 1 },
+    });
+    assert.equal(pollC.status, 200);
+    assert.equal(pollC.data.helpMine?.unreadCount, 0, "Actor C must not receive self-notification");
+
+    // 5. User C replies to own note -> A & B get reply notification
+    const replyRes = await req(`/api/note-replies/${encodeURIComponent(helpQId)}/${encodeURIComponent(userC.userId)}`, {
+      method: "POST",
+      body: { ...userC, text: "עוד הבהרה קטנה" },
+    });
+    assert.equal(replyRes.status, 200);
+    const meA2 = await req("/api/help/me", { method: "POST", body: { userId: userA.userId, clientSecret: userA.clientSecret } });
+    assert.equal(meA2.status, 200);
+    assert.equal(meA2.data.helpMine?.unreadCount, 2);
+
+    // 6. Mark all read -> unreadCount becomes 0
+    const readRes = await req("/api/help/notifications/read", {
+      method: "POST",
+      body: { userId: userA.userId, clientSecret: userA.clientSecret, all: true },
+    });
+    assert.equal(readRes.status, 200);
+    assert.equal(readRes.data.unreadCount, 0);
+
+    // 7. User A marks resolved and reopens
+    const resolveRes = await req(`/api/help-requests/${encodeURIComponent(helpQId)}`, {
+      method: "PUT",
+      body: { ...userA, status: "resolved" },
+    });
+    assert.equal(resolveRes.status, 200);
+    assert.equal(resolveRes.data.request.status, "resolved");
+    assert.ok(resolveRes.data.request.resolvedAt > 0);
+
+    // 8. User B unfollows
+    const unfollowRes = await req(`/api/help-follows/${encodeURIComponent(reqId)}`, {
+      method: "DELETE",
+      body: { userId: userB.userId, clientSecret: userB.clientSecret },
+    });
+    assert.equal(unfollowRes.status, 200);
+    assert.equal(unfollowRes.data.followerCount, 0);
+
+    // 9. Admin moderation delete succeeds
+    const modDel = await req(`/api/admin/help-requests/${encodeURIComponent(reqId)}`, {
+      method: "DELETE",
+      headers: authHeader,
+    });
+    assert.equal(modDel.status, 200);
+    assert.equal(modDel.data.deleted, true);
+
+    // Cleanup test note and users
+    await req(`/api/notes/${encodeURIComponent(helpQId)}`, {
+      method: "DELETE",
+      body: { userId: userC.userId, clientSecret: userC.clientSecret },
+    });
+    for (const u of [userA, userB, userC]) {
+      await req(`/api/admin/users/${u.userId}`, { method: "DELETE", headers: authHeader });
+    }
+    console.log("✓ Anonymous help requests, follow, notifications, dedup, read, resolve, and moderation OK");
+  }
+
   // 9. Rate-limit lockout after 5 consecutive wrong password attempts
   {
     for (let i = 0; i < 4; i++) {

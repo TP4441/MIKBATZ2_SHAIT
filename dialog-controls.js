@@ -82,7 +82,7 @@
       frame = requestAnimationFrame(fit);
     };
     const sizes = new ResizeObserver(scheduleFit);
-    for (const node of [row, row.querySelector(".topbar-utils"), nav.querySelector("#drillCountBadge")]) {
+    for (const node of [row, row.querySelector(".topbar-utils"), nav.querySelector("#drillCountBadge"), document.getElementById("helpCountBadge")]) {
       if (node) sizes.observe(node);
     }
     // Items the app shows or hides later, and modes that hide toolbar buttons.

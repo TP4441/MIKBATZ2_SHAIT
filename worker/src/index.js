@@ -28,8 +28,13 @@ const VALID_USER_ROLES = new Set(["user", "supervisor"]);
 // Bump on every Worker deploy (YYYY.MM.DD.N).
 import catLedger from "../../cat-ledger.js";
 
-const WORKER_VERSION = "2026.12.30.1";
-const WORKER_SCHEMA_VERSION = 14;
+const WORKER_VERSION = "2027.01.01.1";
+const WORKER_SCHEMA_VERSION = 15;
+const MAX_HELP_REQUEST_CHARS = 1000;
+const HELP_EDIT_DEDUP_WINDOW_MS = 10 * 60 * 1000;
+const MAX_HELP_NOTIFICATIONS_PER_USER = 40;
+const VALID_HELP_STATUSES = new Set(["open", "resolved"]);
+const VALID_HELP_SUBFILTERS = new Set(["all", "pending", "explained", "mine"]);
 const DELTA_MAX_CHANGES = 200; // above this a full payload is cheaper and safer
 const CHANGE_LOG_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const CHANGE_LOG_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -585,7 +590,7 @@ function summarizeProgress(prog) {
   return { solvedCount, notesCount, flagsCount };
 }
 
-const VALID_STUDY_MODES = new Set(["practice", "flashcard", "drill"]);
+const VALID_STUDY_MODES = new Set(["practice", "flashcard", "drill", "help"]);
 const MAX_SESSION_ARRAY_LEN = 2000;
 const MAX_SIM_HISTORY_LEN = 100;
 
@@ -594,11 +599,13 @@ function sanitizeStudySession(raw) {
   const mode = VALID_STUDY_MODES.has(raw.mode) ? raw.mode : "practice";
   const rawFilters = raw.filters && typeof raw.filters === "object" && !Array.isArray(raw.filters) ? raw.filters : {};
   const rawDrillFilters = raw.drillFilters && typeof raw.drillFilters === "object" && !Array.isArray(raw.drillFilters) ? raw.drillFilters : {};
+  const rawHelpFilters = raw.helpFilters && typeof raw.helpFilters === "object" && !Array.isArray(raw.helpFilters) ? raw.helpFilters : {};
   const toStrArray = (val) =>
     Array.isArray(val)
       ? val.filter((x) => typeof x === "string" && x.length > 0 && x.length <= 120).slice(0, MAX_SESSION_ARRAY_LEN)
       : [];
   const normalizeSource = (val) => (val === "exams" || val === "practice" ? val : "all");
+  const normalizeHelpStatus = (val) => (VALID_HELP_SUBFILTERS.has(val) ? val : "all");
 
   const lastQIdByMode = {};
   if (raw.lastQIdByMode && typeof raw.lastQIdByMode === "object" && !Array.isArray(raw.lastQIdByMode)) {
@@ -646,6 +653,19 @@ function sanitizeStudySession(raw) {
       recalledOnly: rawDrillFilters.recalledOnly === true,
     },
     drillShuffledOrder: Array.isArray(raw.drillShuffledOrder) ? toStrArray(raw.drillShuffledOrder) : null,
+    helpFilters: {
+      source: normalizeSource(rawHelpFilters.source),
+      exams: toStrArray(rawHelpFilters.exams),
+      subjects: toStrArray(rawHelpFilters.subjects),
+      topics: toStrArray(rawHelpFilters.topics),
+      difficulties: toStrArray(rawHelpFilters.difficulties),
+      statuses: toStrArray(rawHelpFilters.statuses),
+      search: typeof rawHelpFilters.search === "string" ? rawHelpFilters.search.slice(0, 500) : "",
+      recalledOnly: rawHelpFilters.recalledOnly === true,
+      mergePathology: rawHelpFilters.mergePathology !== undefined ? Boolean(rawHelpFilters.mergePathology) : true,
+      helpStatus: normalizeHelpStatus(rawHelpFilters.helpStatus),
+    },
+    helpShuffledOrder: Array.isArray(raw.helpShuffledOrder) ? toStrArray(raw.helpShuffledOrder) : null,
     topicsFoldPreference: typeof raw.topicsFoldPreference === "boolean" ? raw.topicsFoldPreference : null,
     lastQIdByMode,
     lastIndexByMode,
@@ -1655,6 +1675,7 @@ async function bumpCustomQuestionsVersion(db, qIds, now = Date.now()) {
 const noteChange = (qId, owner) => [{ kind: "note", qId, owner }];
 const problemChange = (qId, owner) => [{ kind: "problem", qId, owner }];
 const overrideChange = (qId) => [{ kind: "override", qId }];
+const helpChange = (qId, requestId) => [{ kind: "help", qId, owner: requestId }];
 
 async function syncDeletionToUserProgress(db, userId, qId, kind, now = Date.now()) {
   if (!userId || !qId) return;
@@ -2102,14 +2123,37 @@ const flagFromRow = (r) => ({
 });
 const customFromRow = (r) => formatCustomQuestionRow(r, { publicOnly: true });
 
+const HELP_PUBLIC_COLUMNS = "request_id, q_id, text, status, created_at, updated_at, resolved_at";
+const helpRequestPublicFromRow = (r, followerCount = 0) => ({
+  requestId: r.request_id,
+  text: typeof r.text === "string" ? r.text : "",
+  status: r.status === "resolved" ? "resolved" : "open",
+  followerCount: Math.max(0, Number(followerCount) || 0),
+  createdAt: Number(r.created_at) || 0,
+  updatedAt: Number(r.updated_at) || 0,
+  resolvedAt: Number(r.resolved_at) || 0,
+});
+const helpNotificationFromRow = (r) => ({
+  notifId: r.notif_id,
+  qId: r.q_id,
+  requestId: r.request_id || "",
+  eventType: r.event_type === "reply" ? "reply" : "note",
+  actorName: r.actor_name || "אנונימי",
+  actorEmoji: r.actor_emoji || "💬",
+  createdAt: Number(r.created_at) || 0,
+  readAt: Number(r.read_at) || 0,
+});
+
 // Everything except community questions, which have their own version and cache.
 async function fetchCommunityData(db) {
-  const [notesRes, noteRepliesRes, probsRes, problemFlagsRes, overridesRes] = await Promise.all([
+  const [notesRes, noteRepliesRes, probsRes, problemFlagsRes, overridesRes, helpReqsRes, helpFollowsRes] = await Promise.all([
     db.prepare(`SELECT ${NOTE_COLUMNS} FROM community_notes`).all(),
     db.prepare(`SELECT ${REPLY_COLUMNS} FROM note_replies ORDER BY created_at ASC`).all(),
     db.prepare(`SELECT ${PROBLEM_COLUMNS} FROM community_problems`).all(),
     db.prepare(`SELECT ${FLAG_COLUMNS} FROM problem_flags`).all(),
     db.prepare(`SELECT ${OVERRIDE_COLUMNS} FROM question_overrides`).all(),
+    db.prepare(`SELECT ${HELP_PUBLIC_COLUMNS} FROM help_requests`).all().catch(() => ({ results: [] })),
+    db.prepare("SELECT request_id, COUNT(*) AS cnt FROM help_follows GROUP BY request_id").all().catch(() => ({ results: [] })),
   ]);
 
   const notes = {};
@@ -2145,7 +2189,18 @@ async function fetchCommunityData(db) {
     overrides[r.q_id] = formatOverrideRow(r);
   }
 
-  return { notes, noteReplies, problems, problemFlags, overrides };
+  const followerCounts = new Map();
+  for (const r of helpFollowsRes.results || []) {
+    followerCounts.set(r.request_id, Number(r.cnt) || 0);
+  }
+  const helpRequests = {};
+  for (const r of helpReqsRes.results || []) {
+    if (!helpRequests[r.q_id]) helpRequests[r.q_id] = {};
+    // Strictly anonymous: never expose user_id, author, or emoji in public helpRequests.
+    helpRequests[r.q_id][r.request_id] = helpRequestPublicFromRow(r, followerCounts.get(r.request_id) || 0);
+  }
+
+  return { notes, noteReplies, problems, problemFlags, overrides, helpRequests };
 }
 
 async function getCachedCustomQuestions(db, version) {
@@ -2227,6 +2282,8 @@ async function buildCommunityDelta(db, since, current) {
   ];
   const notePairs = pairs("note");
   const problemPairs = pairs("problem");
+  const helpPairs = pairs("help");
+  const helpRequestIds = [...new Set(helpPairs.map(([, reqId]) => reqId).filter(Boolean))];
   const overrideIds = [...new Set(rows.filter((r) => r.kind === "override").map((r) => r.q_id))];
   const byPair = (table, columns, ownerColumn, list, order = "") =>
     list.length === 0
@@ -2240,7 +2297,7 @@ async function buildCommunityDelta(db, since, current) {
           .all()
           .then((res) => res.results || []);
 
-  const [noteRows, replyRows, problemRows, flagRows, overrideRows] = await Promise.all([
+  const [noteRows, replyRows, problemRows, flagRows, overrideRows, helpRows, helpFollowCountRows] = await Promise.all([
     byPair("community_notes", NOTE_COLUMNS, "user_id", notePairs),
     byPair("note_replies", REPLY_COLUMNS, "note_user_id", notePairs, " ORDER BY created_at ASC"),
     byPair("community_problems", PROBLEM_COLUMNS, "user_id", problemPairs),
@@ -2252,9 +2309,23 @@ async function buildCommunityDelta(db, since, current) {
           .bind(JSON.stringify(overrideIds))
           .all()
           .then((res) => res.results || []),
+    helpRequestIds.length === 0
+      ? Promise.resolve([])
+      : db
+          .prepare(`SELECT ${HELP_PUBLIC_COLUMNS} FROM help_requests WHERE request_id IN (SELECT value FROM json_each(?))`)
+          .bind(JSON.stringify(helpRequestIds))
+          .all()
+          .then((res) => res.results || []),
+    helpRequestIds.length === 0
+      ? Promise.resolve([])
+      : db
+          .prepare("SELECT request_id, COUNT(*) AS cnt FROM help_follows WHERE request_id IN (SELECT value FROM json_each(?)) GROUP BY request_id")
+          .bind(JSON.stringify(helpRequestIds))
+          .all()
+          .then((res) => res.results || []),
   ]);
 
-  const delta = { since, notes: {}, noteReplies: {}, problems: {}, problemFlags: {}, overrides: {} };
+  const delta = { since, notes: {}, noteReplies: {}, problems: {}, problemFlags: {}, overrides: {}, helpRequests: {} };
   const put = (target, qId, owner, value) => {
     (target[qId] || (target[qId] = {}))[owner] = value;
   };
@@ -2278,6 +2349,12 @@ async function buildCommunityDelta(db, since, current) {
   for (const qId of overrideIds) {
     const row = overrideRows.find((r) => r.q_id === qId);
     delta.overrides[qId] = row ? formatOverrideRow(row) : null;
+  }
+  const helpFollowCounts = new Map(helpFollowCountRows.map((r) => [r.request_id, Number(r.cnt) || 0]));
+  for (const [qId, requestId] of helpPairs) {
+    const row = helpRows.find((r) => r.request_id === requestId && r.q_id === qId);
+    // Strictly anonymous public shape.
+    put(delta.helpRequests, qId, requestId, row ? helpRequestPublicFromRow(row, helpFollowCounts.get(requestId) || 0) : null);
   }
   return delta;
 }
@@ -2424,7 +2501,7 @@ async function handlePoll(request, env) {
     hasAdminAuthHeader ? verifyAdminToken(request, env, { touchPresence }) : Promise.resolve(null),
   ]);
 
-  const [payload, progressRow] = await Promise.all([
+  const [payload, progressRow, helpMine] = await Promise.all([
     buildSyncPayload(env, syncMeta, client, now),
     auth && auth.ok
       ? env.DB
@@ -2438,6 +2515,9 @@ async function handlePoll(request, env) {
           )
           .bind(clientProgressVersion, userId)
           .first()
+      : Promise.resolve(null),
+    auth && auth.ok
+      ? fetchUserHelpState(env.DB, userId).catch(() => ({ owned: {}, followed: [], notifications: [], unreadCount: 0 }))
       : Promise.resolve(null),
   ]);
 
@@ -2471,6 +2551,9 @@ async function handlePoll(request, env) {
     } else {
       if (auth.identity) {
         payload.identity = formatPollIdentity(auth.identity);
+      }
+      if (helpMine) {
+        payload.helpMine = helpMine;
       }
       if (!progressRow) {
         payload.progressStatus = 200;
@@ -3327,11 +3410,12 @@ async function handlePutNote(request, env, qId) {
   }
 
   const existingNoteRow = await env.DB
-    .prepare("SELECT text, images_json FROM community_notes WHERE q_id = ? AND user_id = ?")
+    .prepare("SELECT text, images_json, updated_at FROM community_notes WHERE q_id = ? AND user_id = ?")
     .bind(qId, userId)
     .first();
   const existingImages = parseNoteImagesJson(existingNoteRow?.images_json);
   const wasCounted = noteRowCountsForLeaderboard(existingNoteRow);
+  const prevNoteUpdatedAt = Number(existingNoteRow?.updated_at) || 0;
 
   const trimmed = text.trim();
   if (!trimmed && requestedIds.length === 0) {
@@ -3436,6 +3520,18 @@ async function handlePutNote(request, env, qId) {
       { name: author || "אנונימי", emoji, category },
       updatedAt
     );
+  }
+  if (willCount) {
+    await createHelpNotificationsForExplanation(env.DB, {
+      qId,
+      eventType: "note",
+      actorUserId: userId,
+      actorName: author || "אנונימי",
+      actorEmoji: emoji,
+      now: updatedAt,
+      isEdit: wasCounted,
+      prevNoteUpdatedAt,
+    }).catch(() => {});
   }
 
   return jsonResponse({
@@ -3577,6 +3673,15 @@ async function handleCreateNoteReply(request, env, qId, noteUserId) {
     .bind(replyId, qId, noteUserId, parentReplyId, replyToAuthor, userId, finalAuthor, emoji, category, text, now, now)
     .run();
   await bumpCommunityVersion(env.DB, noteChange(qId, noteUserId), now);
+  await createHelpNotificationsForExplanation(env.DB, {
+    qId,
+    eventType: "reply",
+    actorUserId: userId,
+    actorName: finalAuthor,
+    actorEmoji: emoji,
+    now,
+    isEdit: false,
+  }).catch(() => {});
 
   return jsonResponse({
     ok: true,
@@ -4483,9 +4588,14 @@ async function handleSyncLink(request, env) {
           await bumpCommunityVersion(env.DB, null, now);
           invalidateLeaderboardCache();
         }
+
+        const helpMerged = await mergeGuestHelpDataIntoTarget(env.DB, guestUserId, target.user_id, now).catch(() => false);
+        if (helpMerged) {
+          await bumpCommunityVersion(env.DB, null, now);
+        }
       }
 
-      const [remNotes, remProbs, remProbFlags, remReplies] = await Promise.all([
+      const [remNotes, remProbs, remProbFlags, remReplies, remHelpReqs, remHelpFollows, remHelpNotifs] = await Promise.all([
         env.DB.prepare("SELECT COUNT(*) AS cnt FROM community_notes WHERE user_id = ?").bind(guestUserId).first(),
         env.DB.prepare("SELECT COUNT(*) AS cnt FROM community_problems WHERE user_id = ?").bind(guestUserId).first(),
         env.DB
@@ -4496,12 +4606,18 @@ async function handleSyncLink(request, env) {
           .prepare("SELECT COUNT(*) AS cnt FROM note_replies WHERE user_id = ? OR note_user_id = ?")
           .bind(guestUserId, guestUserId)
           .first(),
+        env.DB.prepare("SELECT COUNT(*) AS cnt FROM help_requests WHERE user_id = ?").bind(guestUserId).first().catch(() => ({ cnt: 0 })),
+        env.DB.prepare("SELECT COUNT(*) AS cnt FROM help_follows WHERE user_id = ?").bind(guestUserId).first().catch(() => ({ cnt: 0 })),
+        env.DB.prepare("SELECT COUNT(*) AS cnt FROM help_notifications WHERE recipient_user_id = ?").bind(guestUserId).first().catch(() => ({ cnt: 0 })),
       ]);
       const remainingCount =
         (Number(remNotes?.cnt) || 0) +
         (Number(remProbs?.cnt) || 0) +
         (Number(remProbFlags?.cnt) || 0) +
-        (Number(remReplies?.cnt) || 0);
+        (Number(remReplies?.cnt) || 0) +
+        (Number(remHelpReqs?.cnt) || 0) +
+        (Number(remHelpFollows?.cnt) || 0) +
+        (Number(remHelpNotifs?.cnt) || 0);
       if (remainingCount === 0) {
         await env.DB.batch([
           env.DB.prepare("DELETE FROM identities WHERE user_id = ?").bind(guestUserId),
@@ -5075,7 +5191,10 @@ async function handleAdminBlockUser(request, env, userId) {
       env.DB.prepare("DELETE FROM community_notes WHERE user_id = ?").bind(userId),
       env.DB.prepare("DELETE FROM problem_flags WHERE flagger_user_id = ? OR problem_user_id = ?").bind(userId, userId),
       env.DB.prepare("DELETE FROM community_problems WHERE user_id = ?").bind(userId),
-      env.DB.prepare("DELETE FROM user_feedback WHERE user_id = ?").bind(userId)
+      env.DB.prepare("DELETE FROM user_feedback WHERE user_id = ?").bind(userId),
+      env.DB.prepare("DELETE FROM help_follows WHERE user_id = ? OR request_id IN (SELECT request_id FROM help_requests WHERE user_id = ?)").bind(userId, userId),
+      env.DB.prepare("DELETE FROM help_requests WHERE user_id = ?").bind(userId),
+      env.DB.prepare("DELETE FROM help_notifications WHERE recipient_user_id = ?").bind(userId)
     );
   }
 
@@ -5173,6 +5292,8 @@ const UNUSED_IDENTITIES_WHERE_SQL = `
   AND user_id NOT IN (SELECT user_id FROM community_problems)
   AND user_id NOT IN (SELECT flagger_user_id FROM problem_flags)
   AND user_id NOT IN (SELECT user_id FROM user_feedback)
+  AND user_id NOT IN (SELECT user_id FROM help_requests)
+  AND user_id NOT IN (SELECT user_id FROM help_follows)
   AND user_id NOT IN (SELECT user_id FROM admin_sessions WHERE user_id != '')
   AND user_id NOT IN (SELECT user_id FROM user_device_secrets)
   AND user_id NOT IN (SELECT user_id FROM blocked_users)
@@ -5512,11 +5633,12 @@ async function handleAdminPutDrHatulNote(request, env, qId) {
   }
 
   const existingRow = await env.DB
-    .prepare("SELECT text, images_json FROM community_notes WHERE q_id = ? AND user_id = ?")
+    .prepare("SELECT text, images_json, updated_at FROM community_notes WHERE q_id = ? AND user_id = ?")
     .bind(safeQId, DR_HATUL_NOTE_USER_ID)
     .first();
   const existingImages = parseNoteImagesJson(existingRow?.images_json);
   const wasCounted = noteRowCountsForLeaderboard(existingRow);
+  const prevNoteUpdatedAt = Number(existingRow?.updated_at) || 0;
 
   const updatedAt = Date.now();
   await env.DB
@@ -5554,6 +5676,16 @@ async function handleAdminPutDrHatulNote(request, env, qId) {
       updatedAt
     );
   }
+  await createHelpNotificationsForExplanation(env.DB, {
+    qId: safeQId,
+    eventType: "note",
+    actorUserId: DR_HATUL_NOTE_USER_ID,
+    actorName: DR_HATUL_NOTE_AUTHOR,
+    actorEmoji: DR_HATUL_NOTE_EMOJI,
+    now: updatedAt,
+    isEdit: wasCounted,
+    prevNoteUpdatedAt,
+  }).catch(() => {});
 
   return jsonResponse({
     ok: true,
@@ -6415,6 +6547,9 @@ function classifyEndpointBucket(path) {
   if (path.startsWith("/api/note-replies/")) return "/api/note-replies/*";
   if (path.startsWith("/api/problems/")) return "/api/problems/*";
   if (path.startsWith("/api/problem-flags/")) return "/api/problem-flags/*";
+  if (path.startsWith("/api/help-requests/")) return "/api/help-requests/*";
+  if (path.startsWith("/api/help-follows/")) return "/api/help-follows/*";
+  if (path.startsWith("/api/help/")) return "/api/help/*";
   if (path.startsWith("/api/custom-questions")) return "/api/custom-questions/*";
   if (path === "/api/cats" || path.startsWith("/api/cats/")) return "/api/cats/*";
   if (path.startsWith("/api/admin/")) return "/api/admin/*";
@@ -7634,6 +7769,536 @@ const CAT_STATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS cat_state (
   version INTEGER NOT NULL DEFAULT 1,
   updated_at INTEGER NOT NULL DEFAULT 0
 )`;
+const HELP_TABLES_SQL = [
+  `CREATE TABLE IF NOT EXISTS help_requests (
+    request_id TEXT PRIMARY KEY,
+    q_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    text TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    resolved_at INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (q_id, user_id)
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_help_requests_q_status ON help_requests(q_id, status, updated_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_help_requests_user ON help_requests(user_id, updated_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_help_requests_updated ON help_requests(updated_at DESC)",
+  `CREATE TABLE IF NOT EXISTS help_follows (
+    request_id TEXT NOT NULL,
+    q_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (request_id, user_id)
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_help_follows_q_req ON help_follows(q_id, request_id)",
+  "CREATE INDEX IF NOT EXISTS idx_help_follows_user ON help_follows(user_id, created_at DESC)",
+  `CREATE TABLE IF NOT EXISTS help_notifications (
+    notif_id TEXT PRIMARY KEY,
+    recipient_user_id TEXT NOT NULL,
+    q_id TEXT NOT NULL,
+    request_id TEXT NOT NULL DEFAULT '',
+    event_type TEXT NOT NULL,
+    actor_user_id TEXT NOT NULL DEFAULT '',
+    actor_name TEXT NOT NULL DEFAULT '',
+    actor_emoji TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    read_at INTEGER NOT NULL DEFAULT 0
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_help_notif_recipient_read ON help_notifications(recipient_user_id, read_at, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_help_notif_recipient_created ON help_notifications(recipient_user_id, created_at DESC)",
+];
+const helpTablesReady = new WeakSet();
+
+// Created on demand so deploying the Worker never breaks even before the SQL migration runs.
+async function ensureHelpTables(db) {
+  if (!db || helpTablesReady.has(db)) return;
+  for (const sql of HELP_TABLES_SQL) {
+    await db.prepare(sql).run();
+  }
+  helpTablesReady.add(db);
+}
+
+function generateRandomId(prefix) {
+  const bytes = new Uint8Array(9);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${prefix}_${Date.now().toString(36)}_${hex}`;
+}
+
+async function fetchUserHelpState(db, userId) {
+  if (!userId) return { owned: {}, followed: [], notifications: [], unreadCount: 0 };
+  const [ownedRes, followedRes, notifsRes, unreadRes] = await Promise.all([
+    db.prepare("SELECT q_id, request_id FROM help_requests WHERE user_id = ?").bind(userId).all(),
+    db.prepare("SELECT request_id FROM help_follows WHERE user_id = ? ORDER BY created_at DESC").bind(userId).all(),
+    db
+      .prepare(
+        `SELECT notif_id, q_id, request_id, event_type, actor_name, actor_emoji, created_at, read_at
+         FROM help_notifications
+         WHERE recipient_user_id = ?
+         ORDER BY created_at DESC
+         LIMIT 30`
+      )
+      .bind(userId)
+      .all(),
+    db
+      .prepare("SELECT COUNT(*) AS cnt FROM help_notifications WHERE recipient_user_id = ? AND read_at = 0")
+      .bind(userId)
+      .first(),
+  ]);
+  const owned = {};
+  for (const r of ownedRes.results || []) {
+    owned[r.q_id] = r.request_id;
+  }
+  const followed = (followedRes.results || []).map((r) => r.request_id).filter(Boolean);
+  const notifications = (notifsRes.results || []).map(helpNotificationFromRow);
+  const unreadCount = Math.max(0, Number(unreadRes?.cnt) || 0);
+  return { owned, followed, notifications, unreadCount };
+}
+
+async function getHelpRequestFollowerCount(db, requestId) {
+  const row = await db
+    .prepare("SELECT COUNT(*) AS cnt FROM help_follows WHERE request_id = ?")
+    .bind(requestId)
+    .first();
+  return Math.max(0, Number(row?.cnt) || 0);
+}
+
+async function createHelpNotificationsForExplanation(
+  db,
+  { qId, eventType, actorUserId, actorName, actorEmoji, now = Date.now(), isEdit = false, prevNoteUpdatedAt = 0 }
+) {
+  if (!qId) return 0;
+  const openReqsRes = await db
+    .prepare("SELECT request_id, user_id, created_at FROM help_requests WHERE q_id = ? AND status = 'open'")
+    .bind(qId)
+    .all();
+  let openReqs = openReqsRes.results || [];
+  if (openReqs.length === 0) return 0;
+
+  // Editing an existing note only notifies for help requests opened after the previous version.
+  if (eventType === "note" && isEdit) {
+    openReqs = openReqs.filter((r) => (Number(r.created_at) || 0) > prevNoteUpdatedAt);
+    if (openReqs.length === 0) return 0;
+  }
+
+  const reqIds = openReqs.map((r) => r.request_id);
+  const followsRes = await db
+    .prepare(
+      `SELECT request_id, user_id FROM help_follows
+       WHERE request_id IN (SELECT value FROM json_each(?))`
+    )
+    .bind(JSON.stringify(reqIds))
+    .all();
+
+  const recipients = new Map(); // recipientUserId -> requestId
+  for (const r of openReqs) {
+    if (r.user_id && r.user_id !== actorUserId && !recipients.has(r.user_id)) {
+      recipients.set(r.user_id, r.request_id);
+    }
+  }
+  for (const f of followsRes.results || []) {
+    if (f.user_id && f.user_id !== actorUserId && !recipients.has(f.user_id)) {
+      recipients.set(f.user_id, f.request_id);
+    }
+  }
+  if (recipients.size === 0) return 0;
+
+  // Deduplicate rapid note edits by the same actor on the same question within 10 minutes.
+  if (eventType === "note" && isEdit) {
+    const cutoff = now - HELP_EDIT_DEDUP_WINDOW_MS;
+    const recentRes = await db
+      .prepare(
+        `SELECT recipient_user_id FROM help_notifications
+         WHERE q_id = ? AND event_type = 'note' AND actor_user_id = ? AND created_at >= ?`
+      )
+      .bind(qId, actorUserId || "", cutoff)
+      .all();
+    for (const r of recentRes.results || []) {
+      recipients.delete(r.recipient_user_id);
+    }
+    if (recipients.size === 0) return 0;
+  }
+
+  const safeType = eventType === "reply" ? "reply" : "note";
+  const safeName = String(actorName || "אנונימי").trim().slice(0, 60);
+  const safeEmoji = String(actorEmoji || "💬").trim().slice(0, 16);
+  const stmts = [];
+  for (const [recipientUserId, requestId] of recipients.entries()) {
+    const notifId = generateRandomId("hn");
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO help_notifications
+             (notif_id, recipient_user_id, q_id, request_id, event_type, actor_user_id, actor_name, actor_emoji, created_at, read_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+        )
+        .bind(notifId, recipientUserId, qId, requestId, safeType, actorUserId || "", safeName, safeEmoji, now),
+      db
+        .prepare(
+          `DELETE FROM help_notifications
+           WHERE recipient_user_id = ? AND read_at > 0
+             AND notif_id NOT IN (
+               SELECT notif_id FROM help_notifications
+               WHERE recipient_user_id = ?
+               ORDER BY created_at DESC
+               LIMIT ?
+             )`
+        )
+        .bind(recipientUserId, recipientUserId, MAX_HELP_NOTIFICATIONS_PER_USER)
+    );
+  }
+  const CHUNK_SIZE = 50;
+  for (let idx = 0; idx < stmts.length; idx += CHUNK_SIZE) {
+    await db.batch(stmts.slice(idx, idx + CHUNK_SIZE));
+  }
+  return recipients.size;
+}
+
+async function mergeGuestHelpDataIntoTarget(db, guestUserId, targetUserId, now = Date.now()) {
+  const [guestReqsRes, targetReqsRes, guestFollowsRes, guestNotifsRes] = await Promise.all([
+    db.prepare("SELECT request_id, q_id, text, status, created_at, updated_at, resolved_at FROM help_requests WHERE user_id = ?").bind(guestUserId).all(),
+    db.prepare("SELECT request_id, q_id FROM help_requests WHERE user_id = ?").bind(targetUserId).all(),
+    db.prepare("SELECT request_id, q_id, created_at FROM help_follows WHERE user_id = ?").bind(guestUserId).all(),
+    db.prepare("SELECT notif_id, actor_user_id FROM help_notifications WHERE recipient_user_id = ?").bind(guestUserId).all(),
+  ]);
+  const targetByQId = new Map((targetReqsRes.results || []).map((r) => [r.q_id, r.request_id]));
+  const targetOwnedReqIds = new Set(targetByQId.values());
+  const stmts = [];
+  let publicChanged = false;
+
+  for (const gr of guestReqsRes.results || []) {
+    if (!targetByQId.has(gr.q_id)) {
+      stmts.push(
+        db.prepare("UPDATE help_requests SET user_id = ? WHERE request_id = ?").bind(targetUserId, gr.request_id),
+        db.prepare("DELETE FROM help_follows WHERE request_id = ? AND user_id = ?").bind(gr.request_id, targetUserId)
+      );
+      targetOwnedReqIds.add(gr.request_id);
+      targetByQId.set(gr.q_id, gr.request_id);
+    } else {
+      stmts.push(
+        db.prepare("DELETE FROM help_follows WHERE request_id = ?").bind(gr.request_id),
+        db.prepare("DELETE FROM help_requests WHERE request_id = ?").bind(gr.request_id)
+      );
+    }
+    publicChanged = true;
+  }
+
+  for (const gf of guestFollowsRes.results || []) {
+    if (!targetOwnedReqIds.has(gf.request_id)) {
+      stmts.push(
+        db
+          .prepare("INSERT OR IGNORE INTO help_follows (request_id, q_id, user_id, created_at) VALUES (?, ?, ?, ?)")
+          .bind(gf.request_id, gf.q_id, targetUserId, Number(gf.created_at) || now)
+      );
+      publicChanged = true;
+    }
+    stmts.push(
+      db.prepare("DELETE FROM help_follows WHERE request_id = ? AND user_id = ?").bind(gf.request_id, guestUserId)
+    );
+  }
+
+  if ((guestNotifsRes.results || []).length > 0) {
+    stmts.push(
+      db.prepare("UPDATE help_notifications SET recipient_user_id = ? WHERE recipient_user_id = ? AND actor_user_id != ?").bind(targetUserId, guestUserId, targetUserId),
+      db.prepare("DELETE FROM help_notifications WHERE recipient_user_id = ?").bind(guestUserId)
+    );
+  }
+
+  if (stmts.length > 0) {
+    const CHUNK_SIZE = 50;
+    for (let idx = 0; idx < stmts.length; idx += CHUNK_SIZE) {
+      await db.batch(stmts.slice(idx, idx + CHUNK_SIZE));
+    }
+  }
+  return publicChanged;
+}
+
+async function handlePutHelpRequest(request, env, qId) {
+  const safeQId = String(qId || "").trim();
+  if (!safeQId || safeQId.length > 120) return errorResponse("Invalid qId", 400);
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse("Invalid JSON", 400);
+
+  const userId = String(body.userId || "").trim();
+  const author = String(body.author || "").trim();
+  const emoji = String(body.emoji || "💬").trim();
+  const category = String(body.category || "").trim();
+  const clientSecret = typeof body.clientSecret === "string" ? body.clientSecret : "";
+
+  const auth = await verifyOrBindClientSecret(env.DB, userId, clientSecret, {
+    name: author,
+    emoji,
+    category,
+  });
+  if (!auth.ok) {
+    if (auth.conflict) {
+      const takenNames = await getTakenNamesMap(env.DB);
+      return jsonResponse({ ok: false, conflict: true, takenNames, error: auth.error }, 409);
+    }
+    return authFailureResponse(auth);
+  }
+
+  const hasText = Object.prototype.hasOwnProperty.call(body, "text");
+  const hasStatus = Object.prototype.hasOwnProperty.call(body, "status");
+  if (hasText && typeof body.text !== "string") return errorResponse("Invalid text", 400);
+  const trimmedText = hasText ? body.text.trim() : "";
+  if (trimmedText.length > MAX_HELP_REQUEST_CHARS) {
+    return errorResponse(`Help request text is too long (max ${MAX_HELP_REQUEST_CHARS} chars)`, 400);
+  }
+  if (hasStatus && !VALID_HELP_STATUSES.has(body.status)) {
+    return errorResponse("Invalid status", 400);
+  }
+
+  const now = Date.now();
+  const existing = await env.DB
+    .prepare(`SELECT ${HELP_PUBLIC_COLUMNS}, user_id FROM help_requests WHERE q_id = ? AND user_id = ?`)
+    .bind(safeQId, userId)
+    .first();
+
+  let row;
+  if (existing) {
+    const nextText = hasText ? trimmedText : (existing.text || "");
+    const nextStatus = hasStatus ? body.status : (existing.status === "resolved" ? "resolved" : "open");
+    const nextResolvedAt =
+      nextStatus === "resolved"
+        ? (existing.status === "resolved" && Number(existing.resolved_at) > 0 ? Number(existing.resolved_at) : now)
+        : 0;
+    await env.DB
+      .prepare(
+        `UPDATE help_requests
+         SET text = ?, status = ?, updated_at = ?, resolved_at = ?
+         WHERE request_id = ?`
+      )
+      .bind(nextText, nextStatus, now, nextResolvedAt, existing.request_id)
+      .run();
+    row = {
+      request_id: existing.request_id,
+      q_id: safeQId,
+      text: nextText,
+      status: nextStatus,
+      created_at: Number(existing.created_at) || now,
+      updated_at: now,
+      resolved_at: nextResolvedAt,
+    };
+  } else {
+    const requestId = generateRandomId("hr");
+    const status = hasStatus ? body.status : "open";
+    const resolvedAt = status === "resolved" ? now : 0;
+    await env.DB
+      .prepare(
+        `INSERT INTO help_requests (request_id, q_id, user_id, text, status, created_at, updated_at, resolved_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(requestId, safeQId, userId, trimmedText, status, now, now, resolvedAt)
+      .run();
+    row = {
+      request_id: requestId,
+      q_id: safeQId,
+      text: trimmedText,
+      status,
+      created_at: now,
+      updated_at: now,
+      resolved_at: resolvedAt,
+    };
+  }
+
+  await bumpCommunityVersion(env.DB, helpChange(safeQId, row.request_id), now);
+  const followerCount = await getHelpRequestFollowerCount(env.DB, row.request_id);
+  return jsonResponse({
+    ok: true,
+    qId: safeQId,
+    request: helpRequestPublicFromRow(row, followerCount),
+  });
+}
+
+async function handleDeleteHelpRequest(request, env, qId) {
+  const safeQId = String(qId || "").trim();
+  if (!safeQId || safeQId.length > 120) return errorResponse("Invalid qId", 400);
+  const body = await readJsonBody(request);
+  if (body === null) return errorResponse("Invalid JSON", 400);
+
+  const userId = String(body.userId || request.headers.get("X-User-Id") || "").trim();
+  const clientSecret = String(body.clientSecret || request.headers.get("X-Client-Secret") || "");
+
+  const auth = await verifyExistingClientSecret(env.DB, userId, clientSecret);
+  if (!auth.ok) {
+    if (auth.status === 404) return jsonResponse({ ok: true, deleted: false, requestId: null });
+    return authFailureResponse(auth);
+  }
+
+  const existing = await env.DB
+    .prepare("SELECT request_id FROM help_requests WHERE q_id = ? AND user_id = ?")
+    .bind(safeQId, userId)
+    .first();
+  if (!existing) return jsonResponse({ ok: true, deleted: false, requestId: null });
+
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM help_follows WHERE request_id = ?").bind(existing.request_id),
+    env.DB.prepare("DELETE FROM help_requests WHERE request_id = ?").bind(existing.request_id),
+  ]);
+  await bumpCommunityVersion(env.DB, helpChange(safeQId, existing.request_id), now);
+  return jsonResponse({ ok: true, deleted: true, requestId: existing.request_id });
+}
+
+async function handlePutHelpFollow(request, env, requestId) {
+  const safeReqId = String(requestId || "").trim();
+  if (!safeReqId || safeReqId.length > 120) return errorResponse("Invalid requestId", 400);
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse("Invalid JSON", 400);
+
+  const userId = String(body.userId || "").trim();
+  const author = String(body.author || "").trim();
+  const emoji = String(body.emoji || "💬").trim();
+  const category = String(body.category || "").trim();
+  const clientSecret = typeof body.clientSecret === "string" ? body.clientSecret : "";
+
+  const auth = await verifyOrBindClientSecret(env.DB, userId, clientSecret, {
+    name: author,
+    emoji,
+    category,
+  });
+  if (!auth.ok) {
+    if (auth.conflict) {
+      const takenNames = await getTakenNamesMap(env.DB);
+      return jsonResponse({ ok: false, conflict: true, takenNames, error: auth.error }, 409);
+    }
+    return authFailureResponse(auth);
+  }
+
+  const target = await env.DB
+    .prepare("SELECT request_id, q_id, user_id FROM help_requests WHERE request_id = ?")
+    .bind(safeReqId)
+    .first();
+  if (!target) return errorResponse("בקשת העזרה לא נמצאה", 404);
+  if (target.user_id === userId) {
+    return errorResponse("לא ניתן לעקוב אחרי בקשת העזרה שלך", 400);
+  }
+
+  const now = Date.now();
+  const insRes = await env.DB
+    .prepare("INSERT OR IGNORE INTO help_follows (request_id, q_id, user_id, created_at) VALUES (?, ?, ?, ?)")
+    .bind(safeReqId, target.q_id, userId, now)
+    .run();
+  if ((insRes?.meta?.changes ?? 0) > 0) {
+    await bumpCommunityVersion(env.DB, helpChange(target.q_id, safeReqId), now);
+  }
+  const followerCount = await getHelpRequestFollowerCount(env.DB, safeReqId);
+  return jsonResponse({ ok: true, requestId: safeReqId, qId: target.q_id, followerCount, followed: true });
+}
+
+async function handleDeleteHelpFollow(request, env, requestId) {
+  const safeReqId = String(requestId || "").trim();
+  if (!safeReqId || safeReqId.length > 120) return errorResponse("Invalid requestId", 400);
+  const body = await readJsonBody(request);
+  if (body === null) return errorResponse("Invalid JSON", 400);
+
+  const userId = String(body.userId || request.headers.get("X-User-Id") || "").trim();
+  const clientSecret = String(body.clientSecret || request.headers.get("X-Client-Secret") || "");
+
+  const auth = await verifyExistingClientSecret(env.DB, userId, clientSecret);
+  if (!auth.ok) {
+    if (auth.status === 404) return jsonResponse({ ok: true, deleted: false, followed: false });
+    return authFailureResponse(auth);
+  }
+
+  const target = await env.DB
+    .prepare("SELECT q_id FROM help_requests WHERE request_id = ?")
+    .bind(safeReqId)
+    .first();
+  const delRes = await env.DB
+    .prepare("DELETE FROM help_follows WHERE request_id = ? AND user_id = ?")
+    .bind(safeReqId, userId)
+    .run();
+  const deleted = (delRes?.meta?.changes ?? 0) > 0;
+  if (deleted && target?.q_id) {
+    await bumpCommunityVersion(env.DB, helpChange(target.q_id, safeReqId), Date.now());
+  }
+  const followerCount = target ? await getHelpRequestFollowerCount(env.DB, safeReqId) : 0;
+  return jsonResponse({ ok: true, requestId: safeReqId, qId: target?.q_id || "", followerCount, deleted, followed: false });
+}
+
+async function handleGetHelpMe(request, env) {
+  const url = new URL(request.url);
+  let body = null;
+  if (request.method.toUpperCase() === "POST") {
+    body = await readJsonBody(request);
+    if (!body) return errorResponse("Invalid JSON", 400);
+  }
+  const userId = String(body?.userId || request.headers.get("X-User-Id") || url.searchParams.get("userId") || "").trim();
+  const clientSecret = String(body?.clientSecret || request.headers.get("X-Client-Secret") || "");
+  if (!userId || !clientSecret) {
+    return jsonResponse({ ok: true, helpMine: { owned: {}, followed: [], notifications: [], unreadCount: 0 } });
+  }
+  const auth = await verifyExistingClientSecret(env.DB, userId, clientSecret, { touchPresence: false });
+  if (!auth.ok) {
+    if (auth.status === 404) {
+      return jsonResponse({ ok: true, helpMine: { owned: {}, followed: [], notifications: [], unreadCount: 0 } });
+    }
+    return authFailureResponse(auth);
+  }
+  const helpMine = await fetchUserHelpState(env.DB, userId);
+  return jsonResponse({ ok: true, helpMine });
+}
+
+async function handleMarkHelpNotificationsRead(request, env) {
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse("Invalid JSON", 400);
+
+  const userId = String(body.userId || request.headers.get("X-User-Id") || "").trim();
+  const clientSecret = String(body.clientSecret || request.headers.get("X-Client-Secret") || "");
+  const auth = await verifyExistingClientSecret(env.DB, userId, clientSecret, { touchPresence: false });
+  if (!auth.ok) {
+    if (auth.status === 404) return jsonResponse({ ok: true, unreadCount: 0 });
+    return authFailureResponse(auth);
+  }
+
+  const now = Date.now();
+  if (body.all === true) {
+    await env.DB
+      .prepare("UPDATE help_notifications SET read_at = ? WHERE recipient_user_id = ? AND read_at = 0")
+      .bind(now, userId)
+      .run();
+  } else if (typeof body.notifId === "string" && body.notifId.trim()) {
+    await env.DB
+      .prepare("UPDATE help_notifications SET read_at = ? WHERE notif_id = ? AND recipient_user_id = ? AND read_at = 0")
+      .bind(now, body.notifId.trim(), userId)
+      .run();
+  } else if (typeof body.qId === "string" && body.qId.trim()) {
+    await env.DB
+      .prepare("UPDATE help_notifications SET read_at = ? WHERE recipient_user_id = ? AND q_id = ? AND read_at = 0")
+      .bind(now, userId, body.qId.trim())
+      .run();
+  } else {
+    return errorResponse("Missing all, notifId, or qId", 400);
+  }
+
+  const unreadRes = await env.DB
+    .prepare("SELECT COUNT(*) AS cnt FROM help_notifications WHERE recipient_user_id = ? AND read_at = 0")
+    .bind(userId)
+    .first();
+  return jsonResponse({ ok: true, unreadCount: Math.max(0, Number(unreadRes?.cnt) || 0) });
+}
+
+async function handleAdminDeleteHelpRequest(env, requestId) {
+  const safeReqId = String(requestId || "").trim();
+  if (!safeReqId || safeReqId.length > 120) return errorResponse("Invalid requestId", 400);
+  const existing = await env.DB
+    .prepare("SELECT request_id, q_id FROM help_requests WHERE request_id = ?")
+    .bind(safeReqId)
+    .first();
+  if (!existing) return jsonResponse({ ok: true, deleted: false, requestId: safeReqId });
+
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM help_follows WHERE request_id = ?").bind(safeReqId),
+    env.DB.prepare("DELETE FROM help_requests WHERE request_id = ?").bind(safeReqId),
+  ]);
+  await bumpCommunityVersion(env.DB, helpChange(existing.q_id, safeReqId), now);
+  return jsonResponse({ ok: true, deleted: true, requestId: safeReqId, qId: existing.q_id });
+}
+
 const MAX_CAT_STATE_BYTES = 400 * 1024;
 const catPointsReady = new WeakSet();
 
@@ -8007,6 +8672,7 @@ export default {
 
     try {
       await ensureCatPointsTable(rawDb).catch(() => {});
+      await ensureHelpTables(rawDb).catch(() => {});
 
       if (method === "GET" && path === "/api/health") {
         return finalize(
@@ -8123,6 +8789,28 @@ export default {
         const problemUserId = decodeURIComponent(problemFlagMatch[2]);
         if (method === "PUT") return finalize(await handlePutProblemFlag(request, trackedEnv, qId, problemUserId));
         if (method === "DELETE") return finalize(await handleDeleteProblemFlag(request, trackedEnv, qId, problemUserId));
+      }
+
+      const helpRequestMatch = path.match(/^\/api\/help-requests\/([^/]+)$/);
+      if (helpRequestMatch) {
+        const qId = decodeURIComponent(helpRequestMatch[1]);
+        if (method === "PUT") return finalize(await handlePutHelpRequest(request, trackedEnv, qId));
+        if (method === "DELETE") return finalize(await handleDeleteHelpRequest(request, trackedEnv, qId));
+      }
+
+      const helpFollowMatch = path.match(/^\/api\/help-follows\/([^/]+)$/);
+      if (helpFollowMatch) {
+        const requestId = decodeURIComponent(helpFollowMatch[1]);
+        if (method === "PUT") return finalize(await handlePutHelpFollow(request, trackedEnv, requestId));
+        if (method === "DELETE") return finalize(await handleDeleteHelpFollow(request, trackedEnv, requestId));
+      }
+
+      if ((method === "GET" || method === "POST") && path === "/api/help/me") {
+        return finalize(await handleGetHelpMe(request, trackedEnv));
+      }
+
+      if (method === "POST" && path === "/api/help/notifications/read") {
+        return finalize(await handleMarkHelpNotificationsRead(request, trackedEnv));
       }
 
       if (method === "GET" && path === "/api/custom-questions/public") {
@@ -8318,6 +9006,16 @@ export default {
         return finalize(await handleAdminPutDrHatulNote(request, trackedEnv, qId));
       }
 
+      const adminHelpReqMatch = path.match(/^\/api\/admin\/help-requests\/([^/]+)$/);
+      if (adminHelpReqMatch && method === "DELETE") {
+        const actorAuth = await verifyAdminOrSupervisor(request, trackedEnv);
+        if (!actorAuth.ok) {
+          return finalize(authFailureResponse(actorAuth));
+        }
+        const requestId = decodeURIComponent(adminHelpReqMatch[1]);
+        return finalize(await handleAdminDeleteHelpRequest(trackedEnv, requestId));
+      }
+
       // All other /api/admin/* endpoints require valid Bearer HMAC token
       if (path.startsWith("/api/admin/")) {
         const auth = await verifyAdminToken(request, trackedEnv);
@@ -8434,14 +9132,29 @@ export default {
           }
           if (method === "DELETE") {
             const now = Date.now();
-            await trackedEnv.DB.batch([
+            const userHelpReqs = await trackedEnv.DB
+              .prepare("SELECT request_id, q_id FROM help_requests WHERE user_id = ?")
+              .bind(userId)
+              .all()
+              .catch(() => ({ results: [] }));
+            const delRes = await trackedEnv.DB.batch([
               trackedEnv.DB.prepare("DELETE FROM identities WHERE user_id = ?").bind(userId),
               trackedEnv.DB.prepare("DELETE FROM user_device_secrets WHERE user_id = ?").bind(userId),
               trackedEnv.DB.prepare("DELETE FROM user_progress WHERE user_id = ?").bind(userId),
               trackedEnv.DB.prepare("DELETE FROM blocked_users WHERE user_id = ?").bind(userId),
               trackedEnv.DB.prepare("UPDATE admin_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at = 0").bind(now, userId),
+              trackedEnv.DB.prepare("DELETE FROM help_follows WHERE user_id = ? OR request_id IN (SELECT request_id FROM help_requests WHERE user_id = ?)").bind(userId, userId),
+              trackedEnv.DB.prepare("DELETE FROM help_requests WHERE user_id = ?").bind(userId),
+              trackedEnv.DB.prepare("DELETE FROM help_notifications WHERE recipient_user_id = ?").bind(userId),
               ...catAccountRemovalStatements(trackedEnv.DB, userId),
             ]);
+            const helpChanged =
+              (userHelpReqs.results || []).length > 0 ||
+              (delRes[5]?.meta?.changes ?? 0) > 0 ||
+              (delRes[6]?.meta?.changes ?? 0) > 0;
+            if (helpChanged) {
+              await bumpCommunityVersion(trackedEnv.DB, null, now);
+            }
             invalidateLeaderboardCache();
             invalidateBlockedUsersCache();
             invalidateOnlineUsersCache();

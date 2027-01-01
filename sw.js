@@ -7,7 +7,7 @@
 // - Cross-origin requests (Cloudflare Worker API, R2 note images, fonts):
 //   network only. API responses are NEVER cached, so sync, notes and
 //   presence can never serve stale data.
-const VERSION = "2026-12-31-cat-daily7-9";
+const VERSION = "2027-01-01-help-feature-1";
 const SHELL_CACHE = `mikbatz2-shell-${VERSION}`;
 const RUNTIME_CACHE = `mikbatz2-runtime-${VERSION}`;
 
@@ -16,21 +16,22 @@ const PRECACHE_URLS = [
   "./",
   "index.html",
   "manifest.webmanifest",
-  "styles.css?v=0254a9818c",
+  "styles.css?v=d6a854ce41",
   "questions_data.js?v=c90e54a05b",
-  "dialog-controls.js?v=6895f3a724",
+  "dialog-controls.js?v=7f514485b7",
   "recall-groups.js?v=a8e1b516be",
   "topics.js?v=cb3ab026a9",
   "custom-questions.js?v=1630a0bf2b",
   "custom-questions-store.js?v=688666ce96",
-  "community-delta.js?v=6480576adc",
+  "community-delta.js?v=0abd56ac17",
+  "help-requests.js?v=a7950bee09",
   "lazy-loader.js?v=1fa096c90e",
   "shared-constants.js?v=7435170808",
   "cat-progression.js?v=0873f1f1e6",
   "celebration.js?v=2be9091ceb",
   "flashcards-engine.js?v=fec9a4f1b6",
   "home-dashboard.js?v=8f4733298f",
-  "app.js?v=cf8d6a394d",
+  "app.js?v=2fbc568347",
   "qr.js?v=2202e513e4",
   "drawboard.js?v=1aac81beb4",
   "export.js?v=51c6649389",

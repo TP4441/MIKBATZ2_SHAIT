@@ -139,6 +139,19 @@ console.log("✓ Offline QR SVG unit checks OK");
       recalledOnly: true,
     },
     drillShuffledOrder: ["2025_q37", "2025_q10"],
+    helpFilters: {
+      source: "exams",
+      exams: ["2026"],
+      subjects: ["המטולוגיה"],
+      topics: ["אנמיה"],
+      difficulties: ["בינוני"],
+      statuses: ["unsolved"],
+      search: "ברזל",
+      recalledOnly: false,
+      mergePathology: true,
+      helpStatus: "pending",
+    },
+    helpShuffledOrder: ["2026_q01"],
     topicsFoldPreference: true,
     lastQIdByMode: { practice: "2025_q37", flashcard: "2024_q12" },
     lastIndexByMode: { practice: 1, flashcard: 5 },
@@ -185,6 +198,19 @@ console.log("✓ Offline QR SVG unit checks OK");
     recalledOnly: true,
   });
   assert.deepEqual(mergedSessNewerDesktop.studySession.drillShuffledOrder, ["2025_q37", "2025_q10"]);
+  assert.deepEqual(mergedSessNewerDesktop.studySession.helpFilters, {
+    source: "exams",
+    exams: ["2026"],
+    subjects: ["המטולוגיה"],
+    topics: ["אנמיה"],
+    difficulties: ["בינוני"],
+    statuses: ["unsolved"],
+    search: "ברזל",
+    recalledOnly: false,
+    mergePathology: true,
+    helpStatus: "pending",
+  });
+  assert.deepEqual(mergedSessNewerDesktop.studySession.helpShuffledOrder, ["2026_q01"]);
   assert.equal(mergedSessNewerDesktop.studySession.topicsFoldPreference, true);
   assert.equal(mergedSessNewerDesktop.studySession.filters.mergePathology, false);
   assert.equal(mergedSessNewerDesktop.studySessionUpdatedAt, 2000);

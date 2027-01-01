@@ -22,6 +22,7 @@ const ASSETS = [
   "custom-questions.js",
   "custom-questions-store.js",
   "community-delta.js",
+  "help-requests.js",
   "lazy-loader.js",
   "shared-constants.js",
   "cat-progression.js",

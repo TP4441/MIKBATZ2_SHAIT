@@ -16,12 +16,21 @@
     (map[outer] || (map[outer] = {}))[inner] = value;
   }
 
-  // state: { notes, noteReplies, problems, problemFlags, overrides }, changed in place.
+  // state: { notes, noteReplies, problems, problemFlags, overrides, helpRequests }, changed in place.
   // pending: edits that have not reached the server yet; they are kept.
   // rules: the same validity checks the app applies to a full payload.
   function apply(state, delta, pending, rules) {
-    const { userId, noteQIds, replyOps, problemQIds, flagKeys } = pending;
-    const { hasNoteContent, isValidProblem } = rules;
+    const {
+      userId,
+      noteQIds,
+      replyOps,
+      problemQIds,
+      flagKeys,
+      helpQIds,
+      helpOwnedByQId,
+      helpFollowIds,
+    } = pending;
+    const { hasNoteContent, isValidProblem, isValidHelpRequest } = rules;
 
     for (const [qId, byUser] of entries(delta.notes)) {
       for (const [uid, note] of entries(byUser)) {
@@ -77,6 +86,27 @@
     for (const [qId, override] of entries(delta.overrides)) {
       if (override === null) delete state.overrides[qId];
       else state.overrides[qId] = override;
+    }
+
+    if (state.helpRequests && delta.helpRequests) {
+      for (const [qId, byReq] of entries(delta.helpRequests)) {
+        for (const [reqId, req] of entries(byReq)) {
+          if (helpQIds?.has(qId) && helpOwnedByQId?.[qId] === reqId) continue;
+          const valid = req && (typeof isValidHelpRequest === "function" ? isValidHelpRequest(req) : true);
+          if (!valid) {
+            put(state.helpRequests, qId, reqId, null);
+            continue;
+          }
+          const copy = { ...req };
+          if (helpFollowIds?.has(reqId)) {
+            const existing = state.helpRequests[qId]?.[reqId];
+            if (existing && Number.isFinite(Number(existing.followerCount))) {
+              copy.followerCount = Number(existing.followerCount);
+            }
+          }
+          put(state.helpRequests, qId, reqId, copy);
+        }
+      }
     }
   }
 

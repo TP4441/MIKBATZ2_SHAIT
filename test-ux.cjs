@@ -368,7 +368,7 @@ console.log("PASS custom simulation single and multi-year filtering");
     { id: "q3", exam: "2026", num: 3, options: [{ text: "a" }, { text: "b" }, { text: "c" }, { text: "d" }] },
   ];
   const shufCtx = vm.createContext({
-    VALID_STUDY_MODES: new Set(["practice", "flashcard", "drill"]),
+    VALID_STUDY_MODES: new Set(["practice", "flashcard", "drill", "help"]),
     MAX_SESSION_ARRAY_LEN: 2000,
     MAX_SIM_HISTORY_LEN: 100,
     EXAMS: [{ name: "2026" }],
@@ -379,6 +379,7 @@ console.log("PASS custom simulation single and multi-year filtering");
     shuffleOptionsEnabled: false,
     shuffledQuestionOrder: null,
     drillShuffledOrder: null,
+    helpShuffledOrder: null,
     lastQIdByMode: {},
     lastIndexByMode: {},
     isRestoringSession: false,
@@ -387,7 +388,8 @@ console.log("PASS custom simulation single and multi-year filtering");
     progress: { studySession: null, studySessionUpdatedAt: 0 },
     filters: { exams: new Set(), subjects: new Set(), statuses: new Set(), search: "", mergePathology: true },
     drillFilters: { exams: new Set(), subjects: new Set(), search: "" },
-    isStudyMode: (m) => m === "practice" || m === "flashcard" || m === "drill",
+    helpFilters: { exams: new Set(), subjects: new Set(), topics: new Set(), difficulties: new Set(), statuses: new Set(), search: "", recalledOnly: false, mergePathology: true, helpStatus: "all" },
+    isStudyMode: (m) => m === "practice" || m === "flashcard" || m === "drill" || m === "help",
     getUniqueSubjects: () => ["Cardio"],
     getStatusKeys: () => [],
     setFilterPanelCollapsed() {},
