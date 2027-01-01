@@ -8970,6 +8970,16 @@
       });
   }
 
+  /** "תרגוליישן 2290" for the practice bank, "2026 · שאלה 42" for past exams. */
+  function formatQuestionRef(q) {
+    return isPracticeQuestion(q) ? `${q.exam} ${q.num}` : `${q.exam} · שאלה ${q.num}`;
+  }
+
+  /** Quiet "subject · source · author" text that follows the question position. */
+  function renderQuestionFactsHtml(facts) {
+    return facts.filter(Boolean).map((fact) => `<span class="q-badge q-fact">${escapeHtml(fact)}</span>`).join("");
+  }
+
   function buildPracticeContinuousCard(q, idx) {
     const att = currentMode === "drill"
       ? (drillSessionAttempts.get(q.id) || null)
@@ -8982,50 +8992,53 @@
     const hasAppeal = q.correct.length > 1 || q.allAccepted;
 
     const card = document.createElement("article");
-    card.className = "question-card card practice-continuous-card";
+    card.className = "question-card card q-tidy practice-continuous-card";
     card.id = `practiceQCard_${idx}`;
     card.dataset.practiceIdx = String(idx);
 
-    const isPracQ = isPracticeQuestion(q);
-    const contribHtml = (q.isCustom && q.submittedBy && q.submittedBy.name)
-      ? `<span class="q-badge contributor-badge">מאת: ${escapeHtml(q.submittedBy.emoji ? q.submittedBy.emoji + " " : "")}${escapeHtml(q.submittedBy.name)}</span>`
-      : "";
+    const author = q.isCustom && q.submittedBy?.name ? `מאת ${q.submittedBy.name}` : "";
     const pdfHref = q.pdf ? (q.pdfPage ? `${encodeURI(q.pdf)}#page=${q.pdfPage}` : encodeURI(q.pdf)) : "";
     const pdfLabel = q.pdfPage
       ? `${UI_ICONS.book}<span>עמ׳ ${q.pdfPage} במבחן</span>`
       : `${UI_ICONS.book}<span>קובץ המבחן</span>`;
     const drillBadgeHtml = currentMode === "drill"
-      ? `<span class="drill-streak">${UI_ICONS.flame}<span>רצף תיקון: ${progress.drillStreak[q.id] || 0}/2</span></span>`
+      ? `<span class="drill-streak">${UI_ICONS.flame}<span>רצף תיקון ${progress.drillStreak[q.id] || 0}/2</span></span>`
       : "";
 
     card.innerHTML = `
       <div class="q-header">
-        <div class="q-meta">
-          <span class="q-badge exam-badge${isPracQ ? " practice-badge" : ""}">${isPracQ ? UI_ICONS.target : ""}<span>${idx + 1}. ${escapeHtml(q.exam)} · שאלה ${q.num}</span></span>
-          <span class="q-badge subject-badge">${escapeHtml(formatSubject(getSubject(q)))}</span>
-          ${renderDifficultyBadgeHtml(q)}
-          ${contribHtml}
-          ${hasAppeal ? `<span class="q-badge appeal-badge">${UI_ICONS.scale}<span>שאלת ערעור</span></span>` : ""}
-          <button type="button" class="q-badge help-indicator-badge hidden" data-role="helpIndicator" aria-expanded="false">
-            <span class="help-indicator-dot hidden" aria-hidden="true"></span>
-            ${UI_ICONS.help}
-            <span class="help-indicator-label">מבקשים עזרה</span>
-          </button>
-          ${pdfHref ? `<a class="pdf-link" href="${pdfHref}" target="_blank" rel="noopener">${pdfLabel}</a>` : ""}
+        <div class="q-info-row">
+          <div class="q-meta">
+            <span class="q-position tabular-text">שאלה ${idx + 1} מתוך ${filteredList.length}</span>
+            ${renderQuestionFactsHtml([getSubject(q), formatQuestionRef(q), author])}
+            ${renderDifficultyBadgeHtml(q)}
+            ${hasAppeal ? `<span class="q-badge appeal-badge">${UI_ICONS.scale}<span>שאלת ערעור</span></span>` : ""}
+            <button type="button" class="q-badge help-indicator-badge hidden" data-role="helpIndicator" aria-expanded="false">
+              <span class="help-indicator-dot hidden" aria-hidden="true"></span>
+              ${UI_ICONS.help}
+              <span class="help-indicator-label">מבקשים עזרה</span>
+            </button>
+            ${pdfHref ? `<a class="pdf-link" href="${pdfHref}" target="_blank" rel="noopener">${pdfLabel}</a>` : ""}
+          </div>
+          ${drillBadgeHtml}
         </div>
-        ${drillBadgeHtml}
-        <div class="q-flags">
-          <button type="button" class="flag-btn ${fl.star ? "active" : ""}" data-act="star" title="מועדפים / לחזרה" aria-label="סמן כמועדף">${UI_ICONS.star}</button>
-          <button type="button" class="flag-btn ${fl.unsure ? "active" : ""}" data-act="unsure" title="ניחשתי / לא בטוח" aria-label="סמן התלבטות">${UI_ICONS.unsure}</button>
-          <button type="button" class="flag-btn help-flag-btn" data-act="help" title="בקשת עזרה אנונימית לשאלה זו" aria-label="בקשת עזרה">
-            ${UI_ICONS.help}
-            <span class="help-flag-label">עזרה</span>
-            <span class="flag-count hidden tabular-text" data-role="helpCount"></span>
-          </button>
-          <button type="button" class="flag-btn" data-act="problem" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
-            ${UI_ICONS.problem}
-            <span class="flag-count hidden" data-role="problemCount"></span>
-          </button>
+        <div class="q-flags-wrap" role="group" aria-label="כלים לשאלה">
+          <div class="q-flags">
+            <button type="button" class="flag-btn ${fl.star ? "active" : ""}" data-act="star" title="מועדפים / לחזרה" aria-label="סמן כמועדף">${UI_ICONS.star}</button>
+            <button type="button" class="flag-btn ${fl.unsure ? "active" : ""}" data-act="unsure" title="ניחשתי / לא בטוח" aria-label="סמן התלבטות">${UI_ICONS.unsure}</button>
+          </div>
+          <div class="q-flags">
+            <button type="button" class="flag-btn help-flag-btn" data-act="help" title="בקשת עזרה אנונימית לשאלה זו" aria-label="בקשת עזרה">
+              ${UI_ICONS.help}
+              <span class="help-flag-label">עזרה</span>
+              <span class="flag-count hidden tabular-text" data-role="helpCount"></span>
+            </button>
+            <button type="button" class="flag-btn" data-act="problem" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
+              ${UI_ICONS.problem}
+              <span class="tool-label">דיווח</span>
+              <span class="flag-count hidden" data-role="problemCount"></span>
+            </button>
+          </div>
         </div>
       </div>
       <div class="q-problem-banner hidden" data-role="problemBanner" role="alert"></div>
@@ -9324,9 +9337,7 @@
     if (currentMode === "practice" || currentMode === "drill" || currentMode === "help") updateRecallBadge(recallBadge, q.id);
 
     const examBadge = el("qExamBadge");
-    const isPracQ = isPracticeQuestion(q);
-    examBadge.textContent = isPracQ ? `${q.exam} ${q.num}` : `${q.exam} · שאלה ${q.num}`;
-    examBadge.classList.toggle("practice-badge", isPracQ);
+    examBadge.textContent = formatQuestionRef(q);
     el("qSubjectBadge").textContent = getSubject(q);
     updateDifficultyBadgeElement(el("qDifficultyBadge"), q);
     const contribBadge = el("qContributorBadge");
@@ -12293,26 +12304,32 @@
     const isRevealed = isSimPracticeRevealed(q);
 
     const card = document.createElement("article");
-    card.className = "question-card card sim-continuous-card" + (selectedOrig !== undefined ? " is-answered" : "") + (isRevealed ? " is-revealed" : "");
+    card.className = "question-card card q-tidy sim-continuous-card" + (selectedOrig !== undefined ? " is-answered" : "") + (isRevealed ? " is-revealed" : "");
     card.id = `simQCard_${idx}`;
     card.dataset.simIdx = String(idx);
 
-    const isPracQ = isPracticeQuestion(q);
     card.innerHTML = `
       <div class="q-header">
-        <div class="q-meta">
-          <span class="q-badge exam-badge${isPracQ ? " practice-badge" : ""}">${isPracQ ? UI_ICONS.target : ""}<span>שאלה ${idx + 1} מתוך ${simState.questions.length}</span></span>
-          <span class="q-badge subject-badge">${escapeHtml(formatSubject(getSubject(q)))} · ${escapeHtml(q.exam)}</span>
-          ${renderDifficultyBadgeHtml(q)}
-          ${simState.practiceMode ? `<span class="q-badge sim-practice-badge">🎯 תרגול סימולציה</span>` : ""}
+        <div class="q-info-row">
+          <div class="q-meta">
+            <span class="q-position tabular-text">שאלה ${idx + 1} מתוך ${simState.questions.length}</span>
+            ${renderQuestionFactsHtml([getSubject(q), q.exam])}
+            ${renderDifficultyBadgeHtml(q)}
+            ${simState.practiceMode ? `<span class="q-badge sim-practice-badge">🎯 תרגול סימולציה</span>` : ""}
+          </div>
         </div>
-        <div class="q-flags">
-          <button type="button" class="flag-btn ${isUnsure ? "active" : ""}" data-act="unsure" title="ניחשתי / התלבטתי — לחזור אחר כך" aria-label="סמן התלבטות" aria-pressed="${isUnsure ? "true" : "false"}">${UI_ICONS.unsure}<span>התלבטתי</span></button>
-          <button type="button" class="flag-btn ${isFlagged ? "active" : ""}" data-act="flag" title="סמן לבדיקה" aria-pressed="${isFlagged ? "true" : "false"}">${UI_ICONS.flag}<span>סמן לבדיקה</span></button>
-          <button type="button" class="flag-btn" data-act="problem" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
-            ${UI_ICONS.problem}
-            <span class="flag-count hidden" data-role="problemCount"></span>
-          </button>
+        <div class="q-flags-wrap" role="group" aria-label="כלים לשאלה">
+          <div class="q-flags">
+            <button type="button" class="flag-btn ${isUnsure ? "active" : ""}" data-act="unsure" title="ניחשתי / התלבטתי — לחזור אחר כך" aria-label="סמן התלבטות" aria-pressed="${isUnsure ? "true" : "false"}">${UI_ICONS.unsure}<span class="tool-label">התלבטתי</span></button>
+            <button type="button" class="flag-btn ${isFlagged ? "active" : ""}" data-act="flag" title="סמן לבדיקה" aria-label="סמן לבדיקה" aria-pressed="${isFlagged ? "true" : "false"}">${UI_ICONS.flag}<span class="tool-label">סמן לבדיקה</span></button>
+          </div>
+          <div class="q-flags">
+            <button type="button" class="flag-btn" data-act="problem" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
+              ${UI_ICONS.problem}
+              <span class="tool-label">דיווח</span>
+              <span class="flag-count hidden" data-role="problemCount"></span>
+            </button>
+          </div>
         </div>
       </div>
       <div class="q-problem-banner hidden" data-role="problemBanner" role="alert"></div>
@@ -12449,35 +12466,40 @@
     const isUnsure = Boolean(progress.flags[q.id]?.unsure);
     const isRevealed = isSimPracticeRevealed(q);
 
-    const isPracQ = isPracticeQuestion(q);
     mount.innerHTML = `
-      <article class="question-card card">
+      <article class="question-card card q-tidy">
         <div class="q-header">
-          <div class="q-meta">
-            <span class="q-badge exam-badge${isPracQ ? " practice-badge" : ""}">${isPracQ ? UI_ICONS.target : ""}<span>שאלה ${simState.currentIndex + 1} מתוך ${simState.questions.length}</span></span>
-            <span class="q-badge subject-badge">${escapeHtml(formatSubject(getSubject(q)))} · ${escapeHtml(q.exam)}</span>
-            ${renderDifficultyBadgeHtml(q)}
-            ${simState.practiceMode ? `<span class="q-badge sim-practice-badge">🎯 תרגול סימולציה</span>` : ""}
+          <div class="q-info-row">
+            <div class="q-meta">
+              <span class="q-position tabular-text">שאלה ${simState.currentIndex + 1} מתוך ${simState.questions.length}</span>
+              ${renderQuestionFactsHtml([getSubject(q), q.exam])}
+              ${renderDifficultyBadgeHtml(q)}
+              ${simState.practiceMode ? `<span class="q-badge sim-practice-badge">🎯 תרגול סימולציה</span>` : ""}
+            </div>
           </div>
-          <div class="q-flags">
-            <button type="button" class="flag-btn drawboard-toggle-btn" id="simDrawBoardBtn" title="לוח ציור אישי לצד השאלה (D)" aria-label="פתח או סגור לוח ציור אישי" aria-pressed="false">
-              <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 19l7-7 3 3-7 7-3-3z" />
-                <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
-                <path d="M2 2l7.586 7.586" />
-                <circle cx="11" cy="11" r="2" />
-              </svg>
-              <span class="drawboard-btn-label">לוח</span>
-              <span class="drawboard-saved-dot hidden" id="simDrawBoardDot" aria-hidden="true"></span>
-            </button>
-            <button type="button" class="flag-btn marker-toggle-btn" id="simMarkerBtn" title="מרקר צהוב — סמן מילות מפתח בשאלה (M)" aria-label="מצב מרקר צהוב" aria-pressed="false">${UI_ICONS.marker}</button>
-            <button type="button" class="flag-btn marker-clear-btn hidden" id="simClearMarkersBtn" title="נקה את כל המרקור בשאלה זו" aria-label="נקה מרקור בשאלה">${UI_ICONS.eraser}</button>
-            <button type="button" class="flag-btn ${isUnsure ? "active" : ""}" id="simUnsureBtn" title="ניחשתי / התלבטתי — לחזור אחר כך" aria-label="סמן התלבטות" aria-pressed="${isUnsure ? "true" : "false"}">${UI_ICONS.unsure}<span>התלבטתי</span></button>
-            <button type="button" class="flag-btn ${isFlagged ? "active" : ""}" id="simFlagBtn" title="סמן לבדיקה" aria-pressed="${isFlagged ? "true" : "false"}">${UI_ICONS.flag}<span>סמן לבדיקה</span></button>
-            <button type="button" class="flag-btn" id="simProblemBtn" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
-              ${UI_ICONS.problem}
-              <span class="flag-count hidden" id="simProblemCount"></span>
-            </button>
+          <div class="q-flags-wrap" role="group" aria-label="כלים לשאלה">
+            <div class="q-flags">
+              <button type="button" class="flag-btn drawboard-toggle-btn" id="simDrawBoardBtn" title="לוח ציור אישי לצד השאלה (D)" aria-label="פתח או סגור לוח ציור אישי" aria-pressed="false">
+                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 19l7-7 3 3-7 7-3-3z" />
+                  <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
+                  <path d="M2 2l7.586 7.586" />
+                  <circle cx="11" cy="11" r="2" />
+                </svg>
+                <span class="drawboard-btn-label">לוח</span>
+                <span class="drawboard-saved-dot hidden" id="simDrawBoardDot" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="flag-btn marker-toggle-btn" id="simMarkerBtn" title="מרקר צהוב — סמן מילות מפתח בשאלה (M)" aria-label="מצב מרקר צהוב" aria-pressed="false">${UI_ICONS.marker}<span class="tool-label">מרקר</span></button>
+              <button type="button" class="flag-btn marker-clear-btn hidden" id="simClearMarkersBtn" title="נקה את כל המרקור בשאלה זו" aria-label="נקה מרקור בשאלה">${UI_ICONS.eraser}</button>
+              <button type="button" class="flag-btn ${isUnsure ? "active" : ""}" id="simUnsureBtn" title="ניחשתי / התלבטתי — לחזור אחר כך" aria-label="סמן התלבטות" aria-pressed="${isUnsure ? "true" : "false"}">${UI_ICONS.unsure}<span class="tool-label">התלבטתי</span></button>
+              <button type="button" class="flag-btn ${isFlagged ? "active" : ""}" id="simFlagBtn" title="סמן לבדיקה" aria-label="סמן לבדיקה" aria-pressed="${isFlagged ? "true" : "false"}">${UI_ICONS.flag}<span class="tool-label">סמן לבדיקה</span></button>
+            </div>
+            <div class="q-flags">
+              <button type="button" class="flag-btn" id="simProblemBtn" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
+                ${UI_ICONS.problem}<span class="tool-label">דיווח</span>
+                <span class="flag-count hidden" id="simProblemCount"></span>
+              </button>
+            </div>
           </div>
         </div>
         <div class="q-problem-banner hidden" id="simProblemBanner" role="alert"></div>
@@ -13532,53 +13554,59 @@
       explanationHtml = `<div class="q-explanation">${topicHtml}${expHtml}</div>`;
     }
 
-    const isPracQ = isPracticeQuestion(q);
     mount.innerHTML = `
-      <article class="question-card card">
+      <article class="question-card card q-tidy">
         <div class="q-header">
-          <div class="q-meta">
-            <span class="q-badge exam-badge${isPracQ ? " practice-badge" : ""}">${isPracQ ? UI_ICONS.target : ""}<span>שאלה ${item.simNum} מתוך ${totalInExam} במבחן</span></span>
-            <span class="q-badge subject-badge">${escapeHtml(formatSubject(item.subject))} · ${escapeHtml(q.exam)} · #${q.num}</span>
-            ${renderDifficultyBadgeHtml(q)}
-            ${outcomeBadge}
-            ${appealBadgeHtml}
-            <button type="button" class="q-badge help-indicator-badge hidden" id="simReviewHelpIndicatorBadge" aria-expanded="false" aria-controls="simReviewHelpBanner">
-              <span class="help-indicator-dot hidden" aria-hidden="true"></span>
-              ${UI_ICONS.help}
-              <span class="help-indicator-label">מבקשים עזרה</span>
-            </button>
-            ${pdfHtml}
+          <div class="q-info-row">
+            <div class="q-meta">
+              <span class="q-position tabular-text">שאלה ${item.simNum} מתוך ${totalInExam} במבחן</span>
+              ${renderQuestionFactsHtml([item.subject, formatQuestionRef(q)])}
+              ${renderDifficultyBadgeHtml(q)}
+              ${outcomeBadge}
+              ${appealBadgeHtml}
+              <button type="button" class="q-badge help-indicator-badge hidden" id="simReviewHelpIndicatorBadge" aria-expanded="false" aria-controls="simReviewHelpBanner">
+                <span class="help-indicator-dot hidden" aria-hidden="true"></span>
+                ${UI_ICONS.help}
+                <span class="help-indicator-label">מבקשים עזרה</span>
+              </button>
+              ${pdfHtml}
+            </div>
           </div>
-          <div class="q-flags">
-            <button type="button" class="flag-btn drawboard-toggle-btn" id="simReviewDrawBoardBtn" title="לוח ציור אישי לצד השאלה (D)" aria-label="פתח או סגור לוח ציור אישי" aria-pressed="false">
-              <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 19l7-7 3 3-7 7-3-3z" />
-                <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
-                <path d="M2 2l7.586 7.586" />
-                <circle cx="11" cy="11" r="2" />
-              </svg>
-              <span class="drawboard-btn-label">לוח</span>
-              <span class="drawboard-saved-dot hidden" id="simReviewDrawBoardDot" aria-hidden="true"></span>
-            </button>
-            <button type="button" class="flag-btn marker-toggle-btn" id="simReviewMarkerBtn" title="מרקר צהוב — סמן מילות מפתח בשאלה (M)" aria-label="מצב מרקר צהוב" aria-pressed="false">${UI_ICONS.marker}</button>
-            <button type="button" class="flag-btn marker-clear-btn hidden" id="simReviewClearMarkersBtn" title="נקה את כל המרקור בשאלה זו" aria-label="נקה מרקור בשאלה">${UI_ICONS.eraser}</button>
-            <button type="button" class="flag-btn ${fl.star ? "active" : ""}" id="simReviewStarBtn" title="מועדפים / לחזרה" aria-label="סמן כמועדף">${UI_ICONS.star}</button>
-            <button type="button" class="flag-btn ${fl.unsure ? "active" : ""}" id="simReviewUnsureBtn" title="התלבטתי" aria-label="סמן התלבטות">${UI_ICONS.unsure}</button>
-            <button type="button" class="flag-btn help-flag-btn" id="simReviewHelpBtn" title="בקשת עזרה אנונימית לשאלה זו" aria-label="בקשת עזרה">
-              ${UI_ICONS.help}
-              <span class="help-flag-label">עזרה</span>
-              <span class="flag-count hidden tabular-text" id="simReviewHelpCount"></span>
-            </button>
-            <button type="button" class="flag-btn" id="simReviewProblemBtn" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
-              ${UI_ICONS.problem}
-              <span class="flag-count hidden" id="simReviewProblemCount"></span>
-            </button>
-          </div>
-        </div>
 
-        <div class="q-progress-strip">
-          <span class="tabular-text">מציג ${simReviewState.currentIndex + 1} מתוך ${simReviewState.items.length} בסינון הנוכחי</span>
-          ${item.isFlagged ? `<span class="sim-review-flagged-note">${UI_ICONS.flag}<span>סומנה לבדיקה בזמן המבחן</span></span>` : ""}
+          <div class="q-progress-strip">
+            <span class="tabular-text">מציג ${simReviewState.currentIndex + 1} מתוך ${simReviewState.items.length} בסינון הנוכחי</span>
+            ${item.isFlagged ? `<span class="sim-review-flagged-note">${UI_ICONS.flag}<span>סומנה לבדיקה בזמן המבחן</span></span>` : ""}
+          </div>
+
+          <div class="q-flags-wrap" role="group" aria-label="כלים לשאלה">
+            <div class="q-flags">
+              <button type="button" class="flag-btn drawboard-toggle-btn" id="simReviewDrawBoardBtn" title="לוח ציור אישי לצד השאלה (D)" aria-label="פתח או סגור לוח ציור אישי" aria-pressed="false">
+                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 19l7-7 3 3-7 7-3-3z" />
+                  <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
+                  <path d="M2 2l7.586 7.586" />
+                  <circle cx="11" cy="11" r="2" />
+                </svg>
+                <span class="drawboard-btn-label">לוח</span>
+                <span class="drawboard-saved-dot hidden" id="simReviewDrawBoardDot" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="flag-btn marker-toggle-btn" id="simReviewMarkerBtn" title="מרקר צהוב — סמן מילות מפתח בשאלה (M)" aria-label="מצב מרקר צהוב" aria-pressed="false">${UI_ICONS.marker}<span class="tool-label">מרקר</span></button>
+              <button type="button" class="flag-btn marker-clear-btn hidden" id="simReviewClearMarkersBtn" title="נקה את כל המרקור בשאלה זו" aria-label="נקה מרקור בשאלה">${UI_ICONS.eraser}</button>
+              <button type="button" class="flag-btn ${fl.star ? "active" : ""}" id="simReviewStarBtn" title="מועדפים / לחזרה" aria-label="סמן כמועדף">${UI_ICONS.star}</button>
+              <button type="button" class="flag-btn ${fl.unsure ? "active" : ""}" id="simReviewUnsureBtn" title="התלבטתי" aria-label="סמן התלבטות">${UI_ICONS.unsure}</button>
+            </div>
+            <div class="q-flags">
+              <button type="button" class="flag-btn help-flag-btn" id="simReviewHelpBtn" title="בקשת עזרה אנונימית לשאלה זו" aria-label="בקשת עזרה">
+                ${UI_ICONS.help}
+                <span class="help-flag-label">עזרה</span>
+                <span class="flag-count hidden tabular-text" id="simReviewHelpCount"></span>
+              </button>
+              <button type="button" class="flag-btn" id="simReviewProblemBtn" title="בעיות בשאלה – דווח או צפה בדיווחים" aria-label="בעיות בשאלה">
+                ${UI_ICONS.problem}<span class="tool-label">דיווח</span>
+                <span class="flag-count hidden" id="simReviewProblemCount"></span>
+              </button>
+            </div>
+          </div>
         </div>
 
         <div class="q-problem-banner hidden" id="simReviewProblemBanner" role="alert"></div>
