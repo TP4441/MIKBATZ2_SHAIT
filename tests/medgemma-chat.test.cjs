@@ -1133,3 +1133,99 @@ test("resolveEffectiveNotebookId prefers a manual choice and can ignore the free
   assert.equal(resolveEffectiveNotebookId({ threadKey: "q3", subjectSkill: { id: "pathology" }, map }), "nb-default");
   assert.equal(resolveEffectiveNotebookId({ threadKey: "q3", subjectSkill: { id: "pathology" }, map: { subjects: {} } }), "");
 });
+
+test("stripTextForTts cleans markdown, citations, emojis, URLs, and flashcard blocks while preserving Hebrew and English medical terms", () => {
+  const { stripTextForTts } = require("../medgemma-chat.js");
+  const raw = [
+    "### 🩺 שורה תחתונה",
+    "מדובר ב-**Hemolytic Anemia** עם `Hb 7.2 g/dL` [1, 2].",
+    "- עלייה ב-LDH וירידה בהפטוגלובין.",
+    "פרטים נוספים: https://example.com/ref",
+    ":::flashcard\n{\"front\":\"q\",\"back\":\"a\"}\n:::",
+  ].join("\n");
+  const cleaned = stripTextForTts(raw);
+  assert.match(cleaned, /שורה תחתונה/);
+  assert.match(cleaned, /Hemolytic Anemia/);
+  assert.match(cleaned, /Hb 7\.2 g\/dL/);
+  assert.match(cleaned, /LDH/);
+  assert.doesNotMatch(cleaned, /###|[*`]|\[1, 2\]|https:\/\/|flashcard|🩺/i);
+});
+
+test("splitTextForTtsChunks keeps short text intact and splits long text cleanly", () => {
+  const { splitTextForTtsChunks } = require("../medgemma-chat.js");
+  assert.deepEqual(splitTextForTtsChunks("שלום עולם.", 120), ["שלום עולם."]);
+
+  const multi = "משפט ראשון קצר יחסית. משפט שני גם קצר יחסית. משפט שלישי שממשיך את ההסבר הרפואי. משפט רביעי לסיום ההסבר הקליני.";
+  const chunks = splitTextForTtsChunks(multi, 80);
+  assert.ok(chunks.length >= 2);
+  chunks.forEach((c) => assert.ok(c.length <= 80));
+  assert.equal(chunks.join(" "), multi);
+
+  const runOn = "מילה ".repeat(50).trim();
+  const runOnChunks = splitTextForTtsChunks(runOn, 80);
+  assert.ok(runOnChunks.length >= 3);
+  runOnChunks.forEach((c) => assert.ok(c.length <= 80));
+});
+
+test("buildGeminiTtsRequestPayload builds valid Gemini 3.8 TTS request and guards invalid voices", () => {
+  const { buildGeminiTtsRequestPayload, TTS_GEMINI_MODEL } = require("../medgemma-chat.js");
+  assert.equal(TTS_GEMINI_MODEL, "gemini-3.8-flash-lite-tts");
+  const payload = buildGeminiTtsRequestPayload({
+    text: "שלום דוקטור חתול",
+    voiceName: "Aoede",
+  });
+  assert.deepEqual(payload.generationConfig.responseModalities, ["AUDIO"]);
+  assert.equal(payload.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, "Aoede");
+  assert.equal(payload.contents[0].parts[0].text, "שלום דוקטור חתול");
+  assert.ok(payload.contents[0].parts[0].speechMetadata.style.length > 0);
+
+  const fallback = buildGeminiTtsRequestPayload({ text: "בדיקה", voiceName: "UnknownVoice" });
+  assert.equal(fallback.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, "Kore");
+});
+
+test("extractGeminiTtsAudio returns audio/wav directly and wraps raw L16 PCM in a valid WAV header", () => {
+  const { extractGeminiTtsAudio } = require("../medgemma-chat.js");
+  const wavSample = Buffer.from("RIFFfakewavdata").toString("base64");
+  const direct = extractGeminiTtsAudio({
+    candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/wav", data: wavSample } }] } }],
+  });
+  assert.equal(direct.mimeType, "audio/wav");
+  assert.equal(Buffer.from(direct.bytes).toString("utf8"), "RIFFfakewavdata");
+
+  const pcmSample = Buffer.alloc(8).toString("base64");
+  const wrapped = extractGeminiTtsAudio({
+    candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/L16;rate=24000", data: pcmSample } }] } }],
+  });
+  assert.equal(wrapped.mimeType, "audio/wav");
+  assert.equal(wrapped.bytes.byteLength, 52);
+  assert.equal(Buffer.from(wrapped.bytes.slice(0, 4)).toString("ascii"), "RIFF");
+  assert.equal(Buffer.from(wrapped.bytes.slice(8, 12)).toString("ascii"), "WAVE");
+});
+
+test("resolveTtsPlan restricts TTS to admins and falls back from Gemini to local BlueTTS", () => {
+  const { resolveTtsPlan } = require("../medgemma-chat.js");
+  assert.deepEqual(
+    resolveTtsPlan({ allowCloudProviders: false, preferredEngine: "hybrid", hasGeminiKey: true, now: 1000 }),
+    []
+  );
+  assert.deepEqual(
+    resolveTtsPlan({ allowCloudProviders: true, preferredEngine: "hybrid", hasGeminiKey: true, geminiCooldownUntil: 0, now: 1000 }),
+    ["gemini", "local"]
+  );
+  assert.deepEqual(
+    resolveTtsPlan({ allowCloudProviders: true, preferredEngine: "hybrid", hasGeminiKey: true, geminiCooldownUntil: 5000, now: 1000 }),
+    ["local"]
+  );
+  assert.deepEqual(
+    resolveTtsPlan({ allowCloudProviders: true, preferredEngine: "hybrid", hasGeminiKey: false, now: 1000 }),
+    ["local"]
+  );
+  assert.deepEqual(
+    resolveTtsPlan({ allowCloudProviders: true, preferredEngine: "local", hasGeminiKey: true, now: 1000 }),
+    ["local"]
+  );
+  assert.deepEqual(
+    resolveTtsPlan({ allowCloudProviders: true, preferredEngine: "gemini", hasGeminiKey: false, now: 1000 }),
+    []
+  );
+});

@@ -10211,6 +10211,78 @@ body.topbar-hidden .lecturer-ticker {
   cursor: wait;
 }
 
+.mg-tts-toggle-btn .mg-tts-icon-off {
+  display: none;
+}
+.mg-tts-toggle-btn[aria-pressed="false"] .mg-tts-icon-on {
+  display: none;
+}
+.mg-tts-toggle-btn[aria-pressed="false"] .mg-tts-icon-off {
+  display: block;
+}
+.mg-tts-toggle-btn[aria-pressed="true"] {
+  color: var(--primary-ink);
+  background: var(--primary-soft);
+}
+.mg-tts-toggle-btn.is-speaking {
+  color: var(--success-ink);
+  background: var(--success-soft, var(--primary-soft));
+  animation: mgTtsPulse 1.3s ease-in-out infinite;
+}
+@keyframes mgTtsPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.08); opacity: 0.82; }
+}
+
+.mg-tts-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-strong);
+}
+.mg-tts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mg-tts-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.mg-tts-checkbox input {
+  margin: 0;
+  accent-color: var(--primary);
+}
+.mg-tts-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.mg-tts-row select {
+  min-width: 0;
+  width: 100%;
+}
+.mg-tts-status {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-inline-start: auto;
+}
+.mg-tts-btn.is-speaking {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+}
+.mg-tts-btn.is-loading {
+  opacity: 0.75;
+  cursor: wait;
+}
+
 .mg-settings-panel {
   padding: 10px 14px;
   background: var(--surface-2);

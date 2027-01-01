@@ -22,6 +22,44 @@
   const DEFAULT_MODE = "fast"; // "fast" (קל) | "deep" (בינוני) | "pivot" (קשה) | "en" (אנגלית)
   const DEFAULT_PROVIDER = "notebooklm"; // Public default: "notebooklm" | "ollama"; Admin adds "hybrid" | "gemini"
   const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+  const TTS_GEMINI_MODEL = "gemini-3.8-flash-lite-tts";
+  const TTS_DEFAULT_GEMINI_VOICE = "Kore";
+  const TTS_DEFAULT_LOCAL_VOICE = "noa";
+  const TTS_DEFAULT_STYLE =
+    "Clear, warm, natural Israeli Hebrew medical tutor speaking at a steady pace. Pronounce embedded English medical terms and acronyms clearly and naturally.";
+  const TTS_GEMINI_COOLDOWN_MS = 60 * 1000;
+  const TTS_MAX_LOCAL_CHUNK_CHARS = 240;
+  const TTS_MAX_GEMINI_CHARS = 2800;
+  const TTS_MAX_CACHE_ENTRIES = 20;
+  const TTS_GEMINI_VOICES = [
+    "Kore",
+    "Aoede",
+    "Sulafat",
+    "Erinome",
+    "Iapetus",
+    "Charon",
+    "Puck",
+    "Leda",
+    "Zephyr",
+    "Orus",
+  ];
+  const TTS_LOCAL_VOICES_FALLBACK = [
+    "noa",
+    "maya",
+    "shira",
+    "tamar",
+    "yael",
+    "sara",
+    "emma",
+    "lily",
+    "adam",
+    "ariel",
+    "daniel",
+    "david",
+    "ethan",
+    "jonathan",
+    "michael",
+  ];
   const EXT_SITE_SOURCE = "dr-hatul-site";
   const EXT_REPLY_SOURCE = "dr-hatul-extension";
   const NLM_SUBJECT_LABELS = {
@@ -113,6 +151,203 @@
     );
     out = out.replace(/^\s*להלן\s+(?:ה?רמז|ה?הסבר|תשובה|פירוק)[^\n:]{0,60}:\s*/i, "");
     return out.replace(/^\s*\n+/, "");
+  }
+
+  function stripTextForTts(text) {
+    let out = String(text ?? "");
+    if (!out.trim()) return "";
+    // Drop fenced flashcard blocks so TTS skips structured draft markup.
+    out = out.replace(/:::flashcard[\s\S]*?(?::::|$)/gi, " ");
+    // Drop fenced code blocks (keep inline code tokens).
+    out = out.replace(/```[\s\S]*?```/g, " ");
+    out = stripNotebookCitations(out);
+    // Remove HTML tags and decode a few common entities.
+    out = out
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'");
+    // Unwrap markdown links & images, remove raw URLs.
+    out = out.replace(/!\[([^\]]*)\]\([^)]*\)/g, " $1 ");
+    out = out.replace(/\[([^\]]+)\]\([^)]*\)/g, " $1 ");
+    out = out.replace(/https?:\/\/\S+/gi, " ");
+    // Remove markdown headings, blockquotes, horizontal rules, list markers, table separators.
+    out = out
+      .replace(/\r\n/g, "\n")
+      .replace(/^\s*\|?[\s:\-|]+\|[\s:\-|]*$/gm, " ")
+      .replace(/^\s{0,3}#{1,6}\s*/gm, "")
+      .replace(/^\s*>\s?/gm, "")
+      .replace(/^\s*[-*•+]\s+/gm, "")
+      .replace(/\|/g, ", ")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/\*([^*]+)\*/g, "$1")
+      .replace(/__([^_]+)__/g, "$1")
+      .replace(/~~([^~]+)~~/g, "$1");
+    // Strip decorative emojis/pictographs while keeping Hebrew, Latin, digits, and punctuation.
+    out = out.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0E}\u{FE0F}\u{200D}]/gu, " ");
+    // Turn line breaks into natural pauses.
+    out = out
+      .replace(/[ \t]*\n+[ \t]*/g, ". ")
+      .replace(/\s+/g, " ")
+      .replace(/\s*([.,;:!?])/g, "$1")
+      .replace(/([.,;:!?])\.+/g, "$1")
+      .replace(/\.\s*,/g, ",")
+      .replace(/,\s*\./g, ".")
+      .replace(/^[\s.,;:!?-]+/, "")
+      .trim();
+    return out;
+  }
+
+  function splitTextForTtsChunks(text, maxChunkLen = TTS_MAX_LOCAL_CHUNK_CHARS) {
+    const clean = String(text ?? "").trim();
+    if (!clean) return [];
+    const limit = Math.max(80, Number(maxChunkLen) || TTS_MAX_LOCAL_CHUNK_CHARS);
+    if (clean.length <= limit) return [clean];
+
+    const sentences = clean.match(/[^.!?]+(?:[.!?]+|$)/g) || [clean];
+    const chunks = [];
+    let current = "";
+
+    const pushLongPiece = (piece) => {
+      const words = piece.trim().split(/\s+/).filter(Boolean);
+      let buf = "";
+      for (const word of words) {
+        const candidate = buf ? `${buf} ${word}` : word;
+        if (candidate.length <= limit) {
+          buf = candidate;
+        } else {
+          if (buf) chunks.push(buf);
+          buf = word.length > limit ? word.slice(0, limit) : word;
+        }
+      }
+      if (buf) chunks.push(buf);
+    };
+
+    for (const rawSent of sentences) {
+      const sent = rawSent.trim();
+      if (!sent) continue;
+      if (sent.length > limit) {
+        if (current) {
+          chunks.push(current);
+          current = "";
+        }
+        pushLongPiece(sent);
+        continue;
+      }
+      const candidate = current ? `${current} ${sent}` : sent;
+      if (candidate.length <= limit) {
+        current = candidate;
+      } else {
+        if (current) chunks.push(current);
+        current = sent;
+      }
+    }
+    if (current) chunks.push(current);
+    return chunks;
+  }
+
+  function buildGeminiTtsRequestPayload({
+    text = "",
+    voiceName = TTS_DEFAULT_GEMINI_VOICE,
+    style = TTS_DEFAULT_STYLE,
+  } = {}) {
+    const cleanVoice = TTS_GEMINI_VOICES.includes(voiceName) ? voiceName : TTS_DEFAULT_GEMINI_VOICE;
+    const part = { text: String(text || "").trim() };
+    if (style && String(style).trim()) {
+      part.speechMetadata = { style: String(style).trim() };
+    }
+    return {
+      contents: [{ parts: [part] }],
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: {
+              voiceName: cleanVoice,
+            },
+          },
+        },
+      },
+    };
+  }
+
+  function base64ToUint8Array(base64Str) {
+    const clean = String(base64Str || "").replace(/\s+/g, "");
+    if (!clean) return new Uint8Array(0);
+    if (typeof Buffer !== "undefined") {
+      return new Uint8Array(Buffer.from(clean, "base64"));
+    }
+    const binary = atob(clean);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  function pcm16ToWavBytes(pcmBytes, sampleRate = 24000, channels = 1) {
+    const sr = Math.max(8000, Number(sampleRate) || 24000);
+    const ch = Math.max(1, Number(channels) || 1);
+    const dataLen = pcmBytes.byteLength;
+    const out = new ArrayBuffer(44 + dataLen);
+    const view = new DataView(out);
+    const writeAscii = (offset, str) => {
+      for (let i = 0; i < str.length; i += 1) view.setUint8(offset + i, str.charCodeAt(i));
+    };
+    writeAscii(0, "RIFF");
+    view.setUint32(4, 36 + dataLen, true);
+    writeAscii(8, "WAVE");
+    writeAscii(12, "fmt ");
+    view.setUint32(16, 16, true); // PCM chunk size
+    view.setUint16(20, 1, true); // PCM format
+    view.setUint16(22, ch, true);
+    view.setUint32(24, sr, true);
+    view.setUint32(28, sr * ch * 2, true);
+    view.setUint16(32, ch * 2, true);
+    view.setUint16(34, 16, true);
+    writeAscii(36, "data");
+    view.setUint32(40, dataLen, true);
+    new Uint8Array(out, 44).set(pcmBytes);
+    return new Uint8Array(out);
+  }
+
+  function extractGeminiTtsAudio(json) {
+    const parts = json?.candidates?.[0]?.content?.parts;
+    if (!Array.isArray(parts)) return null;
+    for (const part of parts) {
+      const inline = part?.inlineData || part?.inline_data;
+      if (!inline?.data) continue;
+      const mimeType = String(inline.mimeType || inline.mime_type || "audio/wav");
+      if (!mimeType.toLowerCase().startsWith("audio/")) continue;
+      const rawBytes = base64ToUint8Array(inline.data);
+      if (rawBytes.byteLength === 0) continue;
+      if (/audio\/(?:l16|pcm)/i.test(mimeType)) {
+        const rateMatch = mimeType.match(/rate=(\d+)/i);
+        const sr = rateMatch ? Number(rateMatch[1]) : 24000;
+        return { bytes: pcm16ToWavBytes(rawBytes, sr, 1), mimeType: "audio/wav" };
+      }
+      return { bytes: rawBytes, mimeType };
+    }
+    return null;
+  }
+
+  function resolveTtsPlan({
+    allowCloudProviders = false,
+    preferredEngine = "hybrid",
+    hasGeminiKey = false,
+    geminiCooldownUntil = 0,
+    now = Date.now(),
+  } = {}) {
+    if (!allowCloudProviders) return [];
+    const engine = ["hybrid", "local", "gemini"].includes(preferredEngine) ? preferredEngine : "hybrid";
+    const geminiReady = Boolean(hasGeminiKey) && now >= Number(geminiCooldownUntil || 0);
+    if (engine === "local") return ["local"];
+    if (engine === "gemini") return hasGeminiKey ? ["gemini"] : [];
+    return geminiReady ? ["gemini", "local"] : ["local"];
   }
 
   function stripNotebookCitations(text) {
@@ -878,6 +1113,11 @@
     mode: DEFAULT_MODE,
     provider: DEFAULT_PROVIDER,
     geminiApiKey: "",
+    ttsAutoRead: true,
+    ttsEngine: "hybrid",
+    ttsGeminiVoice: TTS_DEFAULT_GEMINI_VOICE,
+    ttsLocalVoice: TTS_DEFAULT_LOCAL_VOICE,
+    ttsRate: 1.0,
   };
 
   let historyMap = {};
@@ -911,6 +1151,23 @@
   let nlmStatusIsForced = false;
   let spritesPreloaded = false;
   let activeAbortController = null;
+  let ttsState = {
+    status: "idle", // "idle" | "loading" | "playing"
+    activeMsgId: "",
+    activeEngine: "", // "gemini" | "local"
+    lastError: "",
+    geminiCooldownUntil: 0,
+    localChecked: false,
+    localReady: false,
+    localVoices: [...TTS_LOCAL_VOICES_FALLBACK],
+    localDefaultVoice: TTS_DEFAULT_LOCAL_VOICE,
+    localError: "",
+    seq: 0,
+    abortController: null,
+    audioEl: null,
+    cache: new Map(), // cacheKey -> { urls: string[], engine: string }
+    fallbackNotified: false,
+  };
   let callbacks = {
     onSaveToNote: null,
     onStateChange: null,
@@ -949,6 +1206,22 @@
           settings.provider = parsed.provider;
         } else if (permissions.allowCloudProviders && settings.geminiApiKey) {
           settings.provider = "hybrid";
+        }
+        if (typeof parsed?.ttsAutoRead === "boolean") {
+          settings.ttsAutoRead = parsed.ttsAutoRead;
+        }
+        if (parsed?.ttsEngine && ["hybrid", "local", "gemini"].includes(parsed.ttsEngine)) {
+          settings.ttsEngine = parsed.ttsEngine;
+        }
+        if (parsed?.ttsGeminiVoice && TTS_GEMINI_VOICES.includes(parsed.ttsGeminiVoice)) {
+          settings.ttsGeminiVoice = parsed.ttsGeminiVoice;
+        }
+        if (typeof parsed?.ttsLocalVoice === "string" && parsed.ttsLocalVoice.trim()) {
+          settings.ttsLocalVoice = parsed.ttsLocalVoice.trim();
+        }
+        const parsedRate = Number(parsed?.ttsRate);
+        if (Number.isFinite(parsedRate) && parsedRate >= 0.7 && parsedRate <= 1.5) {
+          settings.ttsRate = parsedRate;
         }
       }
     } catch {}
@@ -2647,6 +2920,452 @@
     return data;
   }
 
+  // ---------------- Hybrid TTS Engine (Admin-Only: Gemini 3.8 Free + Local BlueTTS) ----------------
+
+  function revokeTtsCacheEntry(entry) {
+    if (!entry || !Array.isArray(entry.urls)) return;
+    entry.urls.forEach((u) => {
+      try {
+        if (typeof URL !== "undefined" && URL.revokeObjectURL) URL.revokeObjectURL(u);
+      } catch {}
+    });
+  }
+
+  function storeTtsCache(key, entry) {
+    if (ttsState.cache.has(key)) {
+      const old = ttsState.cache.get(key);
+      if (old !== entry) revokeTtsCacheEntry(old);
+      ttsState.cache.delete(key);
+    }
+    ttsState.cache.set(key, entry);
+    while (ttsState.cache.size > TTS_MAX_CACHE_ENTRIES) {
+      const oldestKey = ttsState.cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      revokeTtsCacheEntry(ttsState.cache.get(oldestKey));
+      ttsState.cache.delete(oldestKey);
+    }
+  }
+
+  function clearTtsCache() {
+    ttsState.cache.forEach((entry) => revokeTtsCacheEntry(entry));
+    ttsState.cache.clear();
+  }
+
+  function renderTtsUI() {
+    const toggleBtn = el("medgemmaTtsToggleBtn");
+    const autoCheck = el("medgemmaTtsAutoRead");
+    const engineSel = el("medgemmaTtsEngineSelect");
+    const gemVoiceSel = el("medgemmaTtsGeminiVoiceSelect");
+    const localVoiceSel = el("medgemmaTtsLocalVoiceSelect");
+    const rateSel = el("medgemmaTtsRateSelect");
+    const stopBtn = el("medgemmaTtsStopBtn");
+    const statusEl = el("medgemmaTtsStatusText");
+
+    const isSpeaking = ttsState.status === "playing" || ttsState.status === "loading";
+    if (toggleBtn) {
+      toggleBtn.setAttribute("aria-pressed", settings.ttsAutoRead ? "true" : "false");
+      toggleBtn.classList.toggle("is-speaking", isSpeaking);
+      toggleBtn.title = settings.ttsAutoRead
+        ? "הקראה אוטומטית פעילה — לחץ לכיבוי"
+        : "הקראה אוטומטית כבויה — לחץ להפעלה";
+    }
+    if (autoCheck) autoCheck.checked = Boolean(settings.ttsAutoRead);
+    if (engineSel) engineSel.value = settings.ttsEngine || "hybrid";
+    if (gemVoiceSel) gemVoiceSel.value = settings.ttsGeminiVoice || TTS_DEFAULT_GEMINI_VOICE;
+    if (localVoiceSel) {
+      const voices =
+        Array.isArray(ttsState.localVoices) && ttsState.localVoices.length > 0
+          ? ttsState.localVoices
+          : TTS_LOCAL_VOICES_FALLBACK;
+      const currentVal = voices.includes(settings.ttsLocalVoice)
+        ? settings.ttsLocalVoice
+        : voices.includes(ttsState.localDefaultVoice)
+          ? ttsState.localDefaultVoice
+          : voices[0];
+      const existingVals = Array.from(localVoiceSel.options || []).map((o) => o.value).join(",");
+      if (existingVals !== voices.join(",")) {
+        localVoiceSel.innerHTML = "";
+        voices.forEach((v) => {
+          const opt = document.createElement("option");
+          opt.value = v;
+          opt.textContent = v;
+          localVoiceSel.appendChild(opt);
+        });
+      }
+      localVoiceSel.value = currentVal;
+    }
+    if (rateSel) rateSel.value = String(settings.ttsRate || 1);
+    if (stopBtn) stopBtn.classList.toggle("hidden", !isSpeaking);
+
+    if (statusEl) {
+      const hasGemini = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
+      if (ttsState.status === "loading") {
+        statusEl.textContent =
+          ttsState.activeEngine === "local" ? "⏳ מסנתז מקומית (BlueTTS)..." : "⏳ מפיק קול (Gemini)...";
+      } else if (ttsState.status === "playing") {
+        statusEl.textContent =
+          ttsState.activeEngine === "local" ? "🔊 מנגן (BlueTTS מקומי)" : "🔊 מנגן (Gemini 3.8)";
+      } else if (ttsState.lastError) {
+        statusEl.textContent = `⚠️ ${ttsState.lastError}`;
+      } else if (!ttsState.localChecked) {
+        statusEl.textContent = hasGemini ? "Gemini מוכן · בודק BlueTTS..." : "בודק BlueTTS מקומי...";
+      } else {
+        const parts = [];
+        if (hasGemini) {
+          parts.push(
+            Date.now() < ttsState.geminiCooldownUntil ? "Gemini במגבלת קצב" : "Gemini מוכן"
+          );
+        } else {
+          parts.push("ללא מפתח Gemini");
+        }
+        parts.push(
+          ttsState.localReady
+            ? `BlueTTS מוכן (${ttsState.localVoices.length} קולות)`
+            : "BlueTTS לא מחובר"
+        );
+        statusEl.textContent = parts.join(" · ");
+      }
+    }
+
+    if (typeof document !== "undefined") {
+      document.querySelectorAll(".mg-tts-btn[data-msg-id]").forEach((btn) => {
+        const id = btn.dataset.msgId || "";
+        const isActive = id && id === ttsState.activeMsgId && isSpeaking;
+        btn.classList.toggle("is-speaking", isActive && ttsState.status === "playing");
+        btn.classList.toggle("is-loading", isActive && ttsState.status === "loading");
+        if (isActive && ttsState.status === "loading") {
+          btn.textContent = "⏳ מכין...";
+          btn.title = "לחץ לביטול";
+        } else if (isActive && ttsState.status === "playing") {
+          btn.textContent = "⏹ עצור";
+          btn.title =
+            ttsState.activeEngine === "local"
+              ? "מנגן ב-BlueTTS מקומי — לחץ לעצירה"
+              : "מנגן ב-Gemini 3.8 TTS — לחץ לעצירה";
+        } else {
+          btn.textContent = "🔊 השמע";
+          btn.title = "הקרא תשובה זו (Gemini 3.8 Free / BlueTTS מקומי)";
+        }
+      });
+    }
+  }
+
+  async function probeLocalTtsStatus({ force = false } = {}) {
+    if (!permissions.allowCloudProviders) return null;
+    if (ttsState.localChecked && !force) return ttsState;
+    const bridgeBase = getBridgeBaseUrl();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    try {
+      const res = await fetch(`${bridgeBase}/api/ai/tts/status`, {
+        method: "GET",
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      ttsState.localChecked = true;
+      ttsState.localReady = Boolean(data?.ok);
+      if (Array.isArray(data?.voices) && data.voices.length > 0) {
+        ttsState.localVoices = data.voices.map(String);
+      }
+      if (data?.defaultVoice) ttsState.localDefaultVoice = String(data.defaultVoice);
+      ttsState.localError = data?.error ? String(data.error) : "";
+    } catch {
+      clearTimeout(timer);
+      ttsState.localChecked = true;
+      ttsState.localReady = false;
+      ttsState.localError = "server.py לא פועל ברקע";
+    }
+    renderTtsUI();
+    return ttsState;
+  }
+
+  function stopTts() {
+    ttsState.seq += 1;
+    if (ttsState.abortController) {
+      try {
+        ttsState.abortController.abort();
+      } catch {}
+      ttsState.abortController = null;
+    }
+    if (ttsState.audioEl) {
+      try {
+        ttsState.audioEl.pause();
+        ttsState.audioEl.src = "";
+      } catch {}
+      ttsState.audioEl = null;
+    }
+    ttsState.status = "idle";
+    ttsState.activeMsgId = "";
+    ttsState.activeEngine = "";
+    renderTtsUI();
+  }
+
+  function playAudioUrl(url, { rate = 1.0, seq } = {}) {
+    return new Promise((resolve, reject) => {
+      if (seq !== ttsState.seq) {
+        reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+        return;
+      }
+      const audio = new Audio(url);
+      audio.playbackRate = Math.max(0.7, Math.min(1.5, Number(rate) || 1.0));
+      ttsState.audioEl = audio;
+      ttsState.status = "playing";
+      renderTtsUI();
+      audio.onended = () => {
+        if (ttsState.audioEl === audio) ttsState.audioEl = null;
+        resolve();
+      };
+      audio.onerror = () => {
+        if (ttsState.audioEl === audio) ttsState.audioEl = null;
+        reject(new Error("שגיאה בניגון האודיו"));
+      };
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch((err) => {
+          if (ttsState.audioEl === audio) ttsState.audioEl = null;
+          reject(err);
+        });
+      }
+    });
+  }
+
+  async function requestGeminiTtsUrl(text, signal) {
+    const cleanKey = String(settings.geminiApiKey || "").trim();
+    if (!cleanKey) {
+      const err = new Error("חסר מפתח Gemini API");
+      err.code = "NO_KEY";
+      throw err;
+    }
+    const clipped = text.length > TTS_MAX_GEMINI_CHARS ? text.slice(0, TTS_MAX_GEMINI_CHARS) : text;
+    const payload = buildGeminiTtsRequestPayload({
+      text: clipped,
+      voiceName: settings.ttsGeminiVoice || TTS_DEFAULT_GEMINI_VOICE,
+    });
+    const url = `${GEMINI_API_BASE}/${encodeURIComponent(TTS_GEMINI_MODEL)}:generateContent`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": cleanKey,
+      },
+      body: JSON.stringify(payload),
+      signal,
+    });
+    if (!res.ok) {
+      const bodyTxt = await res.text().catch(() => "");
+      let msg = `HTTP ${res.status}`;
+      try {
+        msg = JSON.parse(bodyTxt)?.error?.message || msg;
+      } catch {}
+      const err = new Error(msg);
+      err.status = res.status;
+      if (res.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(bodyTxt)) {
+        const retryAfterSec = Number(res.headers?.get?.("Retry-After") || 0);
+        const cooldownMs =
+          retryAfterSec > 0
+            ? Math.min(5 * 60 * 1000, retryAfterSec * 1000)
+            : TTS_GEMINI_COOLDOWN_MS;
+        ttsState.geminiCooldownUntil = Date.now() + cooldownMs;
+        err.code = "QUOTA";
+      }
+      throw err;
+    }
+    const json = await res.json();
+    const audio = extractGeminiTtsAudio(json);
+    if (!audio) throw new Error("Gemini לא החזיר אודיו");
+    const blob = new Blob([audio.bytes], { type: audio.mimeType || "audio/wav" });
+    return URL.createObjectURL(blob);
+  }
+
+  async function requestLocalTtsUrl(chunkText, signal) {
+    const bridgeBase = getBridgeBaseUrl();
+    const res = await fetch(`${bridgeBase}/api/ai/tts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: chunkText,
+        voice: settings.ttsLocalVoice || TTS_DEFAULT_LOCAL_VOICE,
+        lang: "he",
+        speed: 1.0,
+      }),
+      signal,
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        msg = (await res.json())?.error || msg;
+      } catch {}
+      ttsState.localChecked = true;
+      ttsState.localReady = false;
+      ttsState.localError = msg;
+      throw new Error(msg);
+    }
+    ttsState.localChecked = true;
+    ttsState.localReady = true;
+    ttsState.localError = "";
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  }
+
+  async function speakText(rawText, { msgId = "__test__", auto = false } = {}) {
+    if (!permissions.allowCloudProviders) return false;
+    const cleanText = stripTextForTts(rawText);
+    if (!cleanText) return false;
+
+    if (!auto && ttsState.activeMsgId === msgId && (ttsState.status === "playing" || ttsState.status === "loading")) {
+      stopTts();
+      return true;
+    }
+
+    stopTts();
+    const seq = ++ttsState.seq;
+    const controller = new AbortController();
+    ttsState.abortController = controller;
+    ttsState.activeMsgId = msgId;
+    ttsState.lastError = "";
+    ttsState.status = "loading";
+
+    const hasGeminiKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
+    const plan = resolveTtsPlan({
+      allowCloudProviders: permissions.allowCloudProviders,
+      preferredEngine: settings.ttsEngine || "hybrid",
+      hasGeminiKey,
+      geminiCooldownUntil: ttsState.geminiCooldownUntil,
+    });
+    if (plan.length === 0) {
+      ttsState.status = "idle";
+      ttsState.activeMsgId = "";
+      ttsState.lastError = "חסר מפתח Gemini API בהגדרות";
+      renderTtsUI();
+      return false;
+    }
+
+    const rate = Number(settings.ttsRate) || 1.0;
+
+    for (let idx = 0; idx < plan.length; idx += 1) {
+      const engine = plan[idx];
+      if (seq !== ttsState.seq) return false;
+      ttsState.activeEngine = engine;
+      renderTtsUI();
+
+      const voiceKey = engine === "gemini" ? settings.ttsGeminiVoice : settings.ttsLocalVoice;
+      const cacheKey = `${msgId}|${engine}|${voiceKey}|${cleanText.length}`;
+      const cached = ttsState.cache.get(cacheKey);
+
+      try {
+        if (cached && cached.urls.length > 0) {
+          for (const url of cached.urls) {
+            if (seq !== ttsState.seq) return false;
+            await playAudioUrl(url, { rate, seq });
+          }
+          if (seq === ttsState.seq) {
+            ttsState.status = "idle";
+            ttsState.activeMsgId = "";
+            ttsState.activeEngine = "";
+            ttsState.abortController = null;
+            renderTtsUI();
+          }
+          return true;
+        }
+
+        if (engine === "gemini") {
+          const url = await requestGeminiTtsUrl(cleanText, controller.signal);
+          if (seq !== ttsState.seq) {
+            try {
+              URL.revokeObjectURL(url);
+            } catch {}
+            return false;
+          }
+          storeTtsCache(cacheKey, { urls: [url], engine: "gemini" });
+          await playAudioUrl(url, { rate, seq });
+          if (seq === ttsState.seq) {
+            ttsState.status = "idle";
+            ttsState.activeMsgId = "";
+            ttsState.activeEngine = "";
+            ttsState.abortController = null;
+            ttsState.fallbackNotified = false;
+            renderTtsUI();
+          }
+          return true;
+        }
+
+        // Local BlueTTS: chunk at sentence boundaries and pipeline next chunk while current plays.
+        const chunks = splitTextForTtsChunks(cleanText, TTS_MAX_LOCAL_CHUNK_CHARS);
+        if (chunks.length === 0) return false;
+        const producedUrls = [];
+        let nextPromise = requestLocalTtsUrl(chunks[0], controller.signal);
+        for (let c = 0; c < chunks.length; c += 1) {
+          const url = await nextPromise;
+          if (seq !== ttsState.seq) {
+            try {
+              URL.revokeObjectURL(url);
+            } catch {}
+            producedUrls.forEach((u) => {
+              try {
+                URL.revokeObjectURL(u);
+              } catch {}
+            });
+            return false;
+          }
+          producedUrls.push(url);
+          if (c + 1 < chunks.length) {
+            nextPromise = requestLocalTtsUrl(chunks[c + 1], controller.signal);
+            nextPromise.catch(() => {});
+          }
+          if (idx > 0 && c === 0 && !ttsState.fallbackNotified) {
+            ttsState.fallbackNotified = true;
+            showMiniBubble("עברתי להקראה מקומית (BlueTTS) 🔊", 2600);
+          }
+          await playAudioUrl(url, { rate, seq });
+        }
+        storeTtsCache(cacheKey, { urls: producedUrls, engine: "local" });
+        if (seq === ttsState.seq) {
+          ttsState.status = "idle";
+          ttsState.activeMsgId = "";
+          ttsState.activeEngine = "";
+          ttsState.abortController = null;
+          renderTtsUI();
+        }
+        return true;
+      } catch (err) {
+        if (seq !== ttsState.seq || err?.name === "AbortError") {
+          if (seq === ttsState.seq) {
+            ttsState.status = "idle";
+            ttsState.activeMsgId = "";
+            ttsState.activeEngine = "";
+            ttsState.abortController = null;
+            renderTtsUI();
+          }
+          return false;
+        }
+        if (err?.name === "NotAllowedError") {
+          ttsState.lastError = "הדפדפן חסם הפעלה אוטומטית — לחץ 🔊 השמע";
+          ttsState.status = "idle";
+          ttsState.activeMsgId = "";
+          ttsState.abortController = null;
+          renderTtsUI();
+          return false;
+        }
+        ttsState.lastError =
+          engine === "gemini" && idx + 1 < plan.length
+            ? "Gemini לא זמין — עובר ל-BlueTTS מקומי"
+            : err?.message || "שגיאה בהקראה";
+        if (idx + 1 >= plan.length) {
+          ttsState.status = "idle";
+          ttsState.activeMsgId = "";
+          ttsState.activeEngine = "";
+          ttsState.abortController = null;
+          renderTtsUI();
+          return false;
+        }
+      }
+    }
+    return false;
+  }
+
   function renderPermissionsUI() {
     const allowed = getAllowedProviders(permissions);
     const provSel = el("medgemmaProviderSelect");
@@ -2667,6 +3386,10 @@
       });
     }
     renderProviderSpecificUI();
+    renderTtsUI();
+    if (permissions.allowCloudProviders && !ttsState.localChecked) {
+      void probeLocalTtsStatus();
+    }
   }
 
   function renderProviderSpecificUI() {
@@ -2684,6 +3407,9 @@
       canPublishCommunityNote: Boolean(next.canPublishCommunityNote),
       allowLocalBridgeAutoProbe: Boolean(next.allowLocalBridgeAutoProbe),
     };
+    if (!permissions.allowCloudProviders) {
+      stopTts();
+    }
     const nextProvider = sanitizeProvider(settings.provider, permissions);
     const providerChanged = nextProvider !== settings.provider;
     settings.provider = nextProvider;
@@ -3591,6 +4317,33 @@
           const actions = document.createElement("div");
           actions.className = "mg-msg-actions";
 
+          if (permissions.allowCloudProviders) {
+            const ttsBtn = document.createElement("button");
+            ttsBtn.type = "button";
+            ttsBtn.className = "mg-save-note-btn mg-tts-btn";
+            ttsBtn.dataset.msgId = String(m.id || "");
+            const isThisActive =
+              Boolean(m.id) &&
+              m.id === ttsState.activeMsgId &&
+              (ttsState.status === "playing" || ttsState.status === "loading");
+            if (isThisActive && ttsState.status === "loading") {
+              ttsBtn.classList.add("is-loading");
+              ttsBtn.textContent = "⏳ מכין...";
+              ttsBtn.title = "לחץ לביטול";
+            } else if (isThisActive && ttsState.status === "playing") {
+              ttsBtn.classList.add("is-speaking");
+              ttsBtn.textContent = "⏹ עצור";
+              ttsBtn.title = "לחץ לעצירת ההקראה";
+            } else {
+              ttsBtn.textContent = "🔊 השמע";
+              ttsBtn.title = "הקרא תשובה זו (Gemini 3.8 Free / BlueTTS מקומי)";
+            }
+            ttsBtn.onclick = () => {
+              void speakText(m.content, { msgId: String(m.id || "msg"), auto: false });
+            };
+            actions.appendChild(ttsBtn);
+          }
+
           const copyBtn = document.createElement("button");
           copyBtn.type = "button";
           copyBtn.className = "mg-save-note-btn mg-copy-btn";
@@ -3831,6 +4584,8 @@
     if (isNlmProvider && !nlmState.loaded) {
       await loadNlmStatus();
     }
+
+    stopTts();
 
     // Add placeholder assistant message in DOM/memory
     const activeModelName = settings.model || DEFAULT_MODEL;
@@ -4301,6 +5056,17 @@
       renderMessages();
       if (completedCleanly && assistantMsg.content) {
         setTransientMood("happy", 2500);
+        const skipAutoTts = Boolean(
+          wasAborted ||
+            options.silentTts ||
+            options.forceFlashcard ||
+            options.backgroundThinking ||
+            assistantMsg.isNlmAuthError ||
+            assistantMsg.isNlmLimitError
+        );
+        if (permissions.allowCloudProviders && settings.ttsAutoRead && !skipAutoTts) {
+          void speakText(assistantMsg.content, { msgId: assistantMsg.id, auto: true });
+        }
       } else {
         renderMascotUI();
       }
@@ -4421,6 +5187,7 @@
   }
 
   function close() {
+    stopTts();
     drawerOpen = false;
     const drawer = el("medgemmaDrawer");
     if (drawer) {
@@ -4460,6 +5227,7 @@
 
     // Auto-update hintMode when moving to a new question or when answer is revealed
     if (prevId !== nextId) {
+      stopTts();
       toggles.hintMode = !currentCtx.isRevealed;
       toggles.includeImage = currentCtx.imageUrls.length > 0;
     } else if (currentCtx.isRevealed && toggles.hintMode) {
@@ -4544,6 +5312,7 @@
     el("medgemmaSendBtn")?.addEventListener("click", () => sendMessage());
 
     el("medgemmaClearBtn")?.addEventListener("click", () => {
+      stopTts();
       const key = getActiveThreadKey();
       delete historyMap[key];
       delete nlmState.conversationIdsByThread[key];
@@ -4554,15 +5323,67 @@
     el("medgemmaSettingsToggle")?.addEventListener("click", () => {
       const panel = el("medgemmaSettingsPanel");
       panel?.classList.toggle("hidden");
-      if (
-        panel &&
-        !panel.classList.contains("hidden") &&
-        settings.provider === "notebooklm" &&
-        !nlmState.loaded
-      ) {
-        loadNlmStatus();
+      if (panel && !panel.classList.contains("hidden")) {
+        if (settings.provider === "notebooklm" && !nlmState.loaded) {
+          loadNlmStatus();
+        }
+        if (permissions.allowCloudProviders) {
+          void probeLocalTtsStatus({ force: true });
+        }
       }
     });
+
+    el("medgemmaTtsToggleBtn")?.addEventListener("click", () => {
+      settings.ttsAutoRead = !settings.ttsAutoRead;
+      saveSettings();
+      if (!settings.ttsAutoRead) stopTts();
+      renderTtsUI();
+    });
+
+    el("medgemmaTtsAutoRead")?.addEventListener("change", (e) => {
+      settings.ttsAutoRead = Boolean(e.target.checked);
+      saveSettings();
+      if (!settings.ttsAutoRead) stopTts();
+      renderTtsUI();
+    });
+
+    el("medgemmaTtsEngineSelect")?.addEventListener("change", (e) => {
+      const val = String(e.target.value || "hybrid");
+      settings.ttsEngine = ["hybrid", "local", "gemini"].includes(val) ? val : "hybrid";
+      saveSettings();
+      renderTtsUI();
+    });
+
+    el("medgemmaTtsGeminiVoiceSelect")?.addEventListener("change", (e) => {
+      const val = String(e.target.value || TTS_DEFAULT_GEMINI_VOICE);
+      settings.ttsGeminiVoice = TTS_GEMINI_VOICES.includes(val) ? val : TTS_DEFAULT_GEMINI_VOICE;
+      saveSettings();
+      renderTtsUI();
+    });
+
+    el("medgemmaTtsLocalVoiceSelect")?.addEventListener("change", (e) => {
+      settings.ttsLocalVoice = String(e.target.value || TTS_DEFAULT_LOCAL_VOICE);
+      saveSettings();
+      renderTtsUI();
+    });
+
+    el("medgemmaTtsRateSelect")?.addEventListener("change", (e) => {
+      const parsed = Number(e.target.value);
+      settings.ttsRate = Number.isFinite(parsed) && parsed >= 0.7 && parsed <= 1.5 ? parsed : 1.0;
+      saveSettings();
+      if (ttsState.audioEl) {
+        try {
+          ttsState.audioEl.playbackRate = settings.ttsRate;
+        } catch {}
+      }
+    });
+
+    el("medgemmaTtsTestBtn")?.addEventListener("click", () => {
+      const sample = "שלום! אני דוקטור חתול. בדוגמה זו נראה אנמיה המוליטית עם Hb 7.2 g/dL ועלייה ב-LDH.";
+      void speakText(sample, { msgId: "__tts_test__", auto: false });
+    });
+
+    el("medgemmaTtsStopBtn")?.addEventListener("click", () => stopTts());
 
     el("medgemmaDirectUrlInput")?.addEventListener("change", (e) => {
       settings.directUrl = String(e.target.value || DEFAULT_DIRECT_URL).replace(/\/+$/, "");
@@ -4768,6 +5589,8 @@
     evaluateReadiness,
     sendMessage,
     stopStreaming,
+    stopTts,
+    clearTtsCache,
     setTransientMood,
     showMiniBubble,
     hideMiniBubble,
@@ -4810,6 +5633,13 @@
     shouldAttachImageForMessage,
     resolveGeminiModelForMode,
     buildGeminiRequestPayload,
+    TTS_GEMINI_MODEL,
+    stripTextForTts,
+    splitTextForTtsChunks,
+    buildGeminiTtsRequestPayload,
+    pcm16ToWavBytes,
+    extractGeminiTtsAudio,
+    resolveTtsPlan,
   };
 
   if (typeof window !== "undefined") {

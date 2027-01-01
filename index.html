@@ -24,7 +24,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
   <!-- Pixel font (with Hebrew) for the Dr. Cat RPG World UI. -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handjet:wght@500;700&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=d6a854ce41" />
+  <link rel="stylesheet" href="styles.css?v=c89b28e6e7" />
   <link rel="stylesheet" href="topbar-declutter.css?v=3ac9fbce31" />
 </head>
 <body>
@@ -3011,6 +3011,10 @@
         <span class="mg-conn-badge is-unknown" id="medgemmaStatusBadge" title="סטטוס חיבור">לא נבדק</span>
       </div>
       <div class="mg-header-actions">
+        <button type="button" class="mg-icon-btn mg-tts-toggle-btn hidden" id="medgemmaTtsToggleBtn" data-mg-admin-only="true" title="הקראה קולית אוטומטית" aria-label="הקראה קולית אוטומטית" aria-pressed="true">
+          <svg class="mg-tts-icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          <svg class="mg-tts-icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+        </button>
         <button type="button" class="mg-icon-btn mg-power-off-btn hidden" id="medgemmaHeaderStopBtn" title="כבה את המודל ושרת Ollama" aria-label="כבה מודל">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
         </button>
@@ -3089,6 +3093,74 @@
           <button type="button" class="mg-btn-secondary" id="medgemmaTestGeminiBtn">🧪 בדוק מפתח</button>
         </div>
         <a class="mg-setting-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">הפקת מפתח חינמי ב-Google AI Studio ↗</a>
+      </div>
+      <div class="mg-tts-settings hidden" id="medgemmaTtsSettingsBlock" data-mg-admin-only="true">
+        <div class="mg-tts-header">
+          <label class="mg-tts-checkbox">
+            <input type="checkbox" id="medgemmaTtsAutoRead" checked />
+            <span>🔊 הקרא כל תשובה אוטומטית (אדמין)</span>
+          </label>
+        </div>
+        <label class="mg-setting-row">
+          <span>מנוע הקראה:</span>
+          <select id="medgemmaTtsEngineSelect">
+            <option value="hybrid">היברידי (Gemini 3.8 Free + BlueTTS מקומי)</option>
+            <option value="local">BlueTTS מקומי בלבד (אופליין)</option>
+            <option value="gemini">Gemini 3.8 Free בלבד</option>
+          </select>
+        </label>
+        <div class="mg-tts-row">
+          <label class="mg-setting-row">
+            <span>קול <bdi dir="ltr">Gemini</bdi>:</span>
+            <select id="medgemmaTtsGeminiVoiceSelect" dir="ltr">
+              <option value="Kore">Kore (Firm)</option>
+              <option value="Aoede">Aoede (Breezy)</option>
+              <option value="Sulafat">Sulafat (Warm)</option>
+              <option value="Erinome">Erinome (Clear)</option>
+              <option value="Iapetus">Iapetus (Clear)</option>
+              <option value="Charon">Charon (Informative)</option>
+              <option value="Puck">Puck (Upbeat)</option>
+              <option value="Leda">Leda (Youthful)</option>
+              <option value="Zephyr">Zephyr (Bright)</option>
+              <option value="Orus">Orus (Firm)</option>
+            </select>
+          </label>
+          <label class="mg-setting-row">
+            <span>קול מקומי (<bdi dir="ltr">BlueTTS</bdi>):</span>
+            <select id="medgemmaTtsLocalVoiceSelect" dir="ltr">
+              <option value="noa">noa</option>
+              <option value="maya">maya</option>
+              <option value="shira">shira</option>
+              <option value="tamar">tamar</option>
+              <option value="yael">yael</option>
+              <option value="sara">sara</option>
+              <option value="emma">emma</option>
+              <option value="lily">lily</option>
+              <option value="adam">adam</option>
+              <option value="ariel">ariel</option>
+              <option value="daniel">daniel</option>
+              <option value="david">david</option>
+              <option value="ethan">ethan</option>
+              <option value="jonathan">jonathan</option>
+              <option value="michael">michael</option>
+            </select>
+          </label>
+          <label class="mg-setting-row">
+            <span>מהירות:</span>
+            <select id="medgemmaTtsRateSelect" dir="ltr">
+              <option value="0.9">0.9x</option>
+              <option value="1">1.0x</option>
+              <option value="1.15">1.15x</option>
+              <option value="1.25">1.25x</option>
+              <option value="1.4">1.4x</option>
+            </select>
+          </label>
+        </div>
+        <div class="mg-settings-actions">
+          <button type="button" class="mg-btn-secondary" id="medgemmaTtsTestBtn">🔊 בדוק הקראה</button>
+          <button type="button" class="mg-btn-secondary hidden" id="medgemmaTtsStopBtn">⏹ עצור</button>
+          <span class="mg-tts-status" id="medgemmaTtsStatusText">מצב הקראה: לא נבדק</span>
+        </div>
       </div>
       <div class="mg-ollama-settings hidden" id="medgemmaOllamaSettingsBlock">
         <label class="mg-setting-row">
@@ -3200,7 +3272,7 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script defer src="asset-versions.js?v=5943dd572f"></script>
+  <script defer src="asset-versions.js?v=4cf3774877"></script>
   <script defer src="questions_data.js?v=c90e54a05b"></script>
   <script defer src="dialog-controls.js?v=e5f528d2f0"></script>
   <script defer src="recall-groups.js?v=a8e1b516be"></script>
