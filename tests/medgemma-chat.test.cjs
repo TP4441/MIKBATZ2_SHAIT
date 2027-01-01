@@ -1229,3 +1229,44 @@ test("resolveTtsPlan restricts TTS to admins and falls back from Gemini to local
     []
   );
 });
+
+test("TTS rate helpers clamp to 1-2.5x, snap to 0.05 steps, format cleanly, and cycle presets", () => {
+  const {
+    TTS_MIN_RATE,
+    TTS_MAX_RATE,
+    TTS_RATE_STEP,
+    TTS_RATE_PRESETS,
+    normalizeTtsRate,
+    formatTtsRate,
+    getNextTtsRatePreset,
+  } = require("../medgemma-chat.js");
+
+  assert.equal(TTS_MIN_RATE, 1);
+  assert.equal(TTS_MAX_RATE, 2.5);
+  assert.equal(TTS_RATE_STEP, 0.05);
+  assert.deepEqual(TTS_RATE_PRESETS, [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5]);
+
+  assert.equal(normalizeTtsRate(undefined), 1);
+  assert.equal(normalizeTtsRate(NaN), 1);
+  assert.equal(normalizeTtsRate(-2), 1);
+  assert.equal(normalizeTtsRate(0.9), 1);
+  assert.equal(normalizeTtsRate(1.15), 1.15);
+  assert.equal(normalizeTtsRate(1.23), 1.25);
+  assert.equal(normalizeTtsRate(1.3000000000000003), 1.3);
+  assert.equal(normalizeTtsRate(2.5), 2.5);
+  assert.equal(normalizeTtsRate(3.4), 2.5);
+
+  assert.equal(formatTtsRate(1), "1.0x");
+  assert.equal(formatTtsRate(1, { compact: true }), "1x");
+  assert.equal(formatTtsRate(1.25), "1.25x");
+  assert.equal(formatTtsRate(2), "2.0x");
+  assert.equal(formatTtsRate(2, { compact: true }), "2x");
+  assert.equal(formatTtsRate(2.5), "2.5x");
+
+  assert.equal(getNextTtsRatePreset(1), 1.25);
+  assert.equal(getNextTtsRatePreset(1.4), 1.5);
+  assert.equal(getNextTtsRatePreset(2.25), 2.5);
+  assert.equal(getNextTtsRatePreset(2.5), 1);
+  assert.equal(getNextTtsRatePreset(0.9), 1.25);
+  assert.equal(getNextTtsRatePreset(3), 1);
+});

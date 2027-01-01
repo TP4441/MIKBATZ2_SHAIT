@@ -31,6 +31,10 @@
   const TTS_MAX_LOCAL_CHUNK_CHARS = 240;
   const TTS_MAX_GEMINI_CHARS = 2800;
   const TTS_MAX_CACHE_ENTRIES = 20;
+  const TTS_MIN_RATE = 1.0;
+  const TTS_MAX_RATE = 2.5;
+  const TTS_RATE_STEP = 0.05;
+  const TTS_RATE_PRESETS = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5];
   const TTS_GEMINI_VOICES = [
     "Kore",
     "Aoede",
@@ -348,6 +352,27 @@
     if (engine === "local") return ["local"];
     if (engine === "gemini") return hasGeminiKey ? ["gemini"] : [];
     return geminiReady ? ["gemini", "local"] : ["local"];
+  }
+
+  function normalizeTtsRate(rate) {
+    const parsed = Number(rate);
+    if (!Number.isFinite(parsed) || parsed <= 0) return TTS_MIN_RATE;
+    const clamped = Math.max(TTS_MIN_RATE, Math.min(TTS_MAX_RATE, parsed));
+    const steps = Math.round((clamped - TTS_MIN_RATE) / TTS_RATE_STEP);
+    const snapped = TTS_MIN_RATE + steps * TTS_RATE_STEP;
+    return Math.round(snapped * 100) / 100;
+  }
+
+  function formatTtsRate(rate, { compact = false } = {}) {
+    const normalized = normalizeTtsRate(rate);
+    if (compact) return `${normalized}x`;
+    return `${Number.isInteger(normalized) ? normalized.toFixed(1) : normalized}x`;
+  }
+
+  function getNextTtsRatePreset(currentRate) {
+    const normalized = normalizeTtsRate(currentRate);
+    const next = TTS_RATE_PRESETS.find((preset) => preset > normalized + 0.001);
+    return next !== undefined ? next : TTS_RATE_PRESETS[0];
   }
 
   function stripNotebookCitations(text) {
@@ -1219,9 +1244,11 @@
         if (typeof parsed?.ttsLocalVoice === "string" && parsed.ttsLocalVoice.trim()) {
           settings.ttsLocalVoice = parsed.ttsLocalVoice.trim();
         }
-        const parsedRate = Number(parsed?.ttsRate);
-        if (Number.isFinite(parsedRate) && parsedRate >= 0.7 && parsedRate <= 1.5) {
-          settings.ttsRate = parsedRate;
+        if (parsed?.ttsRate !== undefined && parsed?.ttsRate !== null && parsed?.ttsRate !== "") {
+          const parsedRate = Number(parsed.ttsRate);
+          if (Number.isFinite(parsedRate) && parsedRate > 0) {
+            settings.ttsRate = normalizeTtsRate(parsedRate);
+          }
         }
       }
     } catch {}
@@ -2953,15 +2980,28 @@
 
   function renderTtsUI() {
     const toggleBtn = el("medgemmaTtsToggleBtn");
+    const rateBtn = el("medgemmaTtsRateBtn");
     const autoCheck = el("medgemmaTtsAutoRead");
     const engineSel = el("medgemmaTtsEngineSelect");
     const gemVoiceSel = el("medgemmaTtsGeminiVoiceSelect");
     const localVoiceSel = el("medgemmaTtsLocalVoiceSelect");
-    const rateSel = el("medgemmaTtsRateSelect");
+    const rateInput = el("medgemmaTtsRateInput");
+    const rateValueEl = el("medgemmaTtsRateValue");
     const stopBtn = el("medgemmaTtsStopBtn");
     const statusEl = el("medgemmaTtsStatusText");
 
+    const normalizedRate = normalizeTtsRate(settings.ttsRate);
+    settings.ttsRate = normalizedRate;
+    const rateLabel = formatTtsRate(normalizedRate);
+    const compactRateLabel = formatTtsRate(normalizedRate, { compact: true });
+    const nextPresetLabel = formatTtsRate(getNextTtsRatePreset(normalizedRate), { compact: true });
+
     const isSpeaking = ttsState.status === "playing" || ttsState.status === "loading";
+    if (rateBtn) {
+      rateBtn.textContent = compactRateLabel;
+      rateBtn.setAttribute("aria-label", `מהירות הקראה ${compactRateLabel}`);
+      rateBtn.title = `מהירות הקראה ${compactRateLabel} — לחץ ל-${nextPresetLabel}`;
+    }
     if (toggleBtn) {
       toggleBtn.setAttribute("aria-pressed", settings.ttsAutoRead ? "true" : "false");
       toggleBtn.classList.toggle("is-speaking", isSpeaking);
@@ -2994,7 +3034,22 @@
       }
       localVoiceSel.value = currentVal;
     }
-    if (rateSel) rateSel.value = String(settings.ttsRate || 1);
+    if (rateInput) {
+      rateInput.value = String(normalizedRate);
+      rateInput.setAttribute("aria-valuetext", rateLabel);
+      rateInput.style.setProperty("--attr-min", rateInput.min || String(TTS_MIN_RATE));
+      rateInput.style.setProperty("--attr-max", rateInput.max || String(TTS_MAX_RATE));
+      rateInput.style.setProperty("--control-value", String(normalizedRate));
+    }
+    if (rateValueEl) rateValueEl.textContent = rateLabel;
+    if (typeof document !== "undefined") {
+      document.querySelectorAll(".mg-tts-rate-preset[data-tts-rate]").forEach((btn) => {
+        const presetVal = Number(btn.dataset.ttsRate);
+        const isActive = Number.isFinite(presetVal) && Math.abs(presetVal - normalizedRate) < 0.001;
+        btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+        btn.classList.toggle("is-active", isActive);
+      });
+    }
     if (stopBtn) stopBtn.classList.toggle("hidden", !isSpeaking);
 
     if (statusEl) {
@@ -3103,6 +3158,28 @@
     renderTtsUI();
   }
 
+  function syncAudioPlaybackRate(audio, rate) {
+    if (!audio) return;
+    const normalized = normalizeTtsRate(rate);
+    try {
+      if ("preservesPitch" in audio) audio.preservesPitch = true;
+      else if ("webkitPreservesPitch" in audio) audio.webkitPreservesPitch = true;
+      else if ("mozPreservesPitch" in audio) audio.mozPreservesPitch = true;
+    } catch {}
+    try {
+      audio.playbackRate = normalized;
+    } catch {}
+  }
+
+  function applyTtsRate(nextRate) {
+    const normalized = normalizeTtsRate(nextRate);
+    settings.ttsRate = normalized;
+    saveSettings();
+    if (ttsState.audioEl) syncAudioPlaybackRate(ttsState.audioEl, normalized);
+    renderTtsUI();
+    return normalized;
+  }
+
   function playAudioUrl(url, { rate = 1.0, seq } = {}) {
     return new Promise((resolve, reject) => {
       if (seq !== ttsState.seq) {
@@ -3110,7 +3187,7 @@
         return;
       }
       const audio = new Audio(url);
-      audio.playbackRate = Math.max(0.7, Math.min(1.5, Number(rate) || 1.0));
+      syncAudioPlaybackRate(audio, rate);
       ttsState.audioEl = audio;
       ttsState.status = "playing";
       renderTtsUI();
@@ -3243,8 +3320,6 @@
       return false;
     }
 
-    const rate = Number(settings.ttsRate) || 1.0;
-
     for (let idx = 0; idx < plan.length; idx += 1) {
       const engine = plan[idx];
       if (seq !== ttsState.seq) return false;
@@ -3259,7 +3334,7 @@
         if (cached && cached.urls.length > 0) {
           for (const url of cached.urls) {
             if (seq !== ttsState.seq) return false;
-            await playAudioUrl(url, { rate, seq });
+            await playAudioUrl(url, { rate: settings.ttsRate, seq });
           }
           if (seq === ttsState.seq) {
             ttsState.status = "idle";
@@ -3280,7 +3355,7 @@
             return false;
           }
           storeTtsCache(cacheKey, { urls: [url], engine: "gemini" });
-          await playAudioUrl(url, { rate, seq });
+          await playAudioUrl(url, { rate: settings.ttsRate, seq });
           if (seq === ttsState.seq) {
             ttsState.status = "idle";
             ttsState.activeMsgId = "";
@@ -3319,7 +3394,7 @@
             ttsState.fallbackNotified = true;
             showMiniBubble("עברתי להקראה מקומית (BlueTTS) 🔊", 2600);
           }
-          await playAudioUrl(url, { rate, seq });
+          await playAudioUrl(url, { rate: settings.ttsRate, seq });
         }
         storeTtsCache(cacheKey, { urls: producedUrls, engine: "local" });
         if (seq === ttsState.seq) {
@@ -5367,16 +5442,21 @@
       renderTtsUI();
     });
 
-    el("medgemmaTtsRateSelect")?.addEventListener("change", (e) => {
-      const parsed = Number(e.target.value);
-      settings.ttsRate = Number.isFinite(parsed) && parsed >= 0.7 && parsed <= 1.5 ? parsed : 1.0;
-      saveSettings();
-      if (ttsState.audioEl) {
-        try {
-          ttsState.audioEl.playbackRate = settings.ttsRate;
-        } catch {}
-      }
+    el("medgemmaTtsRateBtn")?.addEventListener("click", () => {
+      applyTtsRate(getNextTtsRatePreset(settings.ttsRate));
     });
+
+    el("medgemmaTtsRateInput")?.addEventListener("input", (e) => {
+      applyTtsRate(e.target.value);
+    });
+
+    if (typeof document !== "undefined") {
+      document.querySelectorAll(".mg-tts-rate-preset[data-tts-rate]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          applyTtsRate(btn.dataset.ttsRate);
+        });
+      });
+    }
 
     el("medgemmaTtsTestBtn")?.addEventListener("click", () => {
       const sample = "שלום! אני דוקטור חתול. בדוגמה זו נראה אנמיה המוליטית עם Hb 7.2 g/dL ועלייה ב-LDH.";
@@ -5634,12 +5714,19 @@
     resolveGeminiModelForMode,
     buildGeminiRequestPayload,
     TTS_GEMINI_MODEL,
+    TTS_MIN_RATE,
+    TTS_MAX_RATE,
+    TTS_RATE_STEP,
+    TTS_RATE_PRESETS,
     stripTextForTts,
     splitTextForTtsChunks,
     buildGeminiTtsRequestPayload,
     pcm16ToWavBytes,
     extractGeminiTtsAudio,
     resolveTtsPlan,
+    normalizeTtsRate,
+    formatTtsRate,
+    getNextTtsRatePreset,
   };
 
   if (typeof window !== "undefined") {
