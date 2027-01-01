@@ -17339,3 +17339,147 @@ dialog.help-request-dialog::backdrop {
     margin-inline-start: 0;
   }
 }
+
+/* ============================================================
+   Question card header: one info line, progress, one tools line.
+   Scoped to the single-question card; container queries follow the
+   card's own width, so the open drawing board is covered as well.
+   ============================================================ */
+#questionCard .q-header {
+  container: qheader / inline-size;
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 10px;
+}
+#questionCard .q-info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#questionCard .q-meta { gap: 4px 7px; min-width: 0; }
+#questionCard .q-position {
+  margin-inline-end: 5px;
+  color: var(--text);
+  font-size: 1.02rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+#questionCard .q-info-row .drill-streak { margin-inline: 0; flex: none; }
+
+/* Subject, source and author read as quiet text, not as badges */
+#questionCard :is(#qSubjectBadge, #qExamBadge, #qContributorBadge) {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+#questionCard :is(#qSubjectBadge, #qExamBadge:has(+ #qContributorBadge:not(.hidden)))::after {
+  content: "·";
+  margin-inline-start: 7px;
+}
+
+#questionCard .q-progress-strip {
+  gap: 6px 10px;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+#questionCard .q-progress-track { height: 8px; }
+/* Before the first answer there is nothing to show above the bar */
+#questionCard .session-hud:has(> .session-dots:empty):has(> .session-streak.hidden),
+#questionCard .session-mini:empty { display: none; }
+
+#questionCard .q-flags-wrap {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+#questionCard .q-flags { flex-wrap: nowrap; gap: 4px; }
+#questionCard .q-tool-gap { width: 10px; flex: none; }
+#questionCard .q-flags .flag-btn {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 6px 10px;
+  white-space: nowrap;
+}
+#questionCard .q-flags .flag-btn:not(.active, .has-problems, .has-help, :hover) { background: var(--surface); }
+#questionCard .q-flags :is(.tool-label, .drawboard-btn-label, .focus-btn-label, .help-flag-label) {
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.q-more { position: relative; display: flex; }
+.q-more.hidden, .q-more-menu.hidden { display: none; }
+.q-more-menu {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  min-width: 148px;
+  padding: 4px;
+  display: grid;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 10px;
+  box-shadow: var(--shadow-elevated, var(--shadow));
+}
+#questionCard .q-more-menu .flag-btn {
+  justify-content: flex-start;
+  border-color: transparent;
+  font-size: 0.88rem;
+}
+#questionCard .q-more-menu .danger { color: var(--danger-ink); }
+
+/* Strike-out stays available without competing with the answers */
+#questionCard .strike-btn:not(:hover) { background: none; border-color: transparent; }
+#questionCard .option-row.struck .strike-btn { background: var(--danger-soft); border-color: var(--danger); }
+#questionCard .strike-btn .ui-ico { width: 18px; height: 18px; }
+
+:root[data-ui-style="rpg"] #questionCard .q-flags { gap: 6px; }
+:root[data-ui-style="rpg"] #questionCard .q-flags .flag-btn:not(.active, .has-problems, .has-help, :hover) {
+  background: var(--hud-tile);
+  box-shadow: 0 0 0 2px var(--hud-pip-line);
+}
+:root[data-ui-style="rpg"] .q-more-menu {
+  border: 0;
+  border-radius: 0;
+  background: var(--hud-tile);
+  box-shadow: 0 0 0 2px var(--hud-line);
+}
+:root[data-ui-style="rpg"] #questionCard .q-more-menu .flag-btn:not(:hover) { box-shadow: none; }
+:root[data-ui-style="rpg"] #questionCard .strike-btn { border-radius: 0; }
+
+/* Narrow card (phone, or next to the drawing board): icons only */
+@container qheader (max-width: 640px) {
+  #questionCard .q-flags > .flag-btn > :is(.tool-label, .drawboard-btn-label, .focus-btn-label, .help-flag-label) { display: none; }
+  #questionCard .q-flags > .flag-btn, #questionCard .q-more > .flag-btn { padding-inline: 8px; }
+}
+@container qheader (max-width: 460px) {
+  /* Position + fix streak on the first line, everything else on the second */
+  #questionCard .q-info-row { flex-wrap: wrap; justify-content: flex-start; gap: 3px 7px; }
+  #questionCard .q-meta { display: contents; }
+  #questionCard .q-info-row .drill-streak { order: 1; margin-inline-start: auto; }
+  #questionCard .q-info-row::after { content: ""; order: 1; flex: 0 0 100%; }
+  #questionCard .q-meta > :not(.q-position) { order: 2; }
+  #questionCard .q-flags-wrap { gap: 6px; }
+  #questionCard .q-flags { flex: 3 1 0; min-width: 0; }
+  #questionCard .q-flags:first-child { flex-grow: 5; }
+  #questionCard .q-tool-gap { display: none; }
+  #questionCard .q-flags > .flag-btn, #questionCard .q-more { flex: 1 1 0; }
+  #questionCard .q-flags > .flag-btn, #questionCard .q-more > .flag-btn {
+    min-inline-size: 0;
+    min-height: 44px;
+    padding-inline: 2px;
+  }
+  #questionCard .q-more > .flag-btn { width: 100%; }
+}

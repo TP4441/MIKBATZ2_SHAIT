@@ -9307,6 +9307,7 @@
       notesExpanded = false;
       activeReplyComposer = null;
       lastRenderedQId = q.id;
+      closeQuestionMoreMenu();
     }
     const att = currentMode === "drill"
       ? (drillSessionAttempts.get(q.id) || null)
@@ -9324,14 +9325,14 @@
 
     const examBadge = el("qExamBadge");
     const isPracQ = isPracticeQuestion(q);
-    examBadge.textContent = isPracQ ? `🎯 ${q.exam} · שאלה ${q.num}` : `${q.exam} · שאלה ${q.num}`;
+    examBadge.textContent = isPracQ ? `${q.exam} ${q.num}` : `${q.exam} · שאלה ${q.num}`;
     examBadge.classList.toggle("practice-badge", isPracQ);
-    el("qSubjectBadge").textContent = formatSubject(getSubject(q));
+    el("qSubjectBadge").textContent = getSubject(q);
     updateDifficultyBadgeElement(el("qDifficultyBadge"), q);
     const contribBadge = el("qContributorBadge");
     if (contribBadge) {
       if (q.isCustom && q.submittedBy && q.submittedBy.name) {
-        contribBadge.textContent = `מאת: ${q.submittedBy.emoji ? q.submittedBy.emoji + " " : ""}${q.submittedBy.name}`;
+        contribBadge.textContent = `מאת ${q.submittedBy.name}`;
         contribBadge.classList.remove("hidden");
       } else {
         contribBadge.classList.add("hidden");
@@ -9363,7 +9364,7 @@
     if (currentMode === "drill") {
       const st = progress.drillStreak[q.id] || 0;
       drillStreakEl.classList.remove("hidden");
-      drillStreakEl.textContent = `🔥 רצף תיקון: ${st}/2`;
+      drillStreakEl.innerHTML = `${UI_ICONS.flame}<span>רצף תיקון ${st}/2</span>`;
     } else {
       drillStreakEl.classList.add("hidden");
     }
@@ -9452,7 +9453,7 @@
       strikeBtn.className = "strike-btn";
       strikeBtn.title = "פסול מסיח (לחיצה ימנית)";
       strikeBtn.setAttribute("aria-label", "פסול מסיח");
-      strikeBtn.textContent = "✂️";
+      strikeBtn.innerHTML = UI_ICONS.scissors;
       strikeBtn.onclick = () => toggleStrike(q.id, origIdx);
 
       row.append(btn, strikeBtn);
@@ -17588,6 +17589,24 @@
 
     // Admin bindings
     el("btnAdminPanel")?.addEventListener("click", () => openAdminDashboardModal());
+    el("btnQuestionMore")?.addEventListener("click", () => {
+      const menu = el("questionMoreMenu");
+      if (menu?.classList.contains("hidden")) {
+        menu.classList.remove("hidden");
+        el("btnQuestionMore").setAttribute("aria-expanded", "true");
+      } else {
+        closeQuestionMoreMenu();
+      }
+    });
+    el("adminQuestionActions")?.addEventListener("keydown", (e) => {
+      // Keep the global "Enter/Space = next question" shortcut away from this menu.
+      if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+      if (e.key === "Escape" && closeQuestionMoreMenu({ returnFocus: true })) e.stopPropagation();
+    });
+    document.addEventListener("click", (e) => {
+      // Any click outside, or on one of the menu's own actions, closes it.
+      if (!e.target?.closest?.("#btnQuestionMore")) closeQuestionMoreMenu();
+    });
     el("btnAdminEditQ")?.addEventListener("click", () => {
       if (filteredList.length > 0) openAdminQuestionModal(filteredList[currentIndex].id);
     });
@@ -18557,6 +18576,15 @@
     } finally {
       saveBtn.disabled = false;
     }
+  }
+
+  function closeQuestionMoreMenu({ returnFocus = false } = {}) {
+    const menu = el("questionMoreMenu");
+    if (!menu || menu.classList.contains("hidden")) return false;
+    menu.classList.add("hidden");
+    el("btnQuestionMore")?.setAttribute("aria-expanded", "false");
+    if (returnFocus) el("btnQuestionMore")?.focus();
+    return true;
   }
 
   async function adminToggleHideQuestion(qId, shouldHide) {
