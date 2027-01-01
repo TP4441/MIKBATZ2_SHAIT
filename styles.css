@@ -17399,13 +17399,12 @@ dialog.help-request-dialog::backdrop {
 
 #questionCard .q-flags-wrap {
   flex-wrap: nowrap;
-  justify-content: space-between;
-  gap: 14px;
+  justify-content: flex-start;
+  gap: 4px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
 }
 #questionCard .q-flags { flex-wrap: nowrap; gap: 4px; }
-#questionCard .q-tool-gap { width: 10px; flex: none; }
 #questionCard .q-flags .flag-btn {
   min-width: 38px;
   min-height: 38px;
@@ -17445,7 +17444,7 @@ dialog.help-request-dialog::backdrop {
 #questionCard .option-row.struck .strike-btn { background: var(--danger-soft); border-color: var(--danger); }
 #questionCard .strike-btn .ui-ico { width: 18px; height: 18px; }
 
-:root[data-ui-style="rpg"] #questionCard .q-flags { gap: 6px; }
+:root[data-ui-style="rpg"] #questionCard :is(.q-flags-wrap, .q-flags) { gap: 6px; }
 :root[data-ui-style="rpg"] #questionCard .q-flags .flag-btn:not(.active, .has-problems, .has-help, :hover) {
   background: var(--hud-tile);
   box-shadow: 0 0 0 2px var(--hud-pip-line);
@@ -17471,10 +17470,8 @@ dialog.help-request-dialog::backdrop {
   #questionCard .q-info-row .drill-streak { order: 1; margin-inline-start: auto; }
   #questionCard .q-info-row::after { content: ""; order: 1; flex: 0 0 100%; }
   #questionCard .q-meta > :not(.q-position) { order: 2; }
-  #questionCard .q-flags-wrap { gap: 6px; }
   #questionCard .q-flags { flex: 3 1 0; min-width: 0; }
   #questionCard .q-flags:first-child { flex-grow: 5; }
-  #questionCard .q-tool-gap { display: none; }
   #questionCard .q-flags > .flag-btn, #questionCard .q-more { flex: 1 1 0; }
   #questionCard .q-flags > .flag-btn, #questionCard .q-more > .flag-btn {
     min-inline-size: 0;
