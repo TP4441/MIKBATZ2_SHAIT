@@ -448,7 +448,7 @@ test("app.js initializes the progress limits before it loads saved progress", ()
 });
 
 test("daily expansion: 25 entries, dog & companions integrate cleanly", () => {
-  assert.equal(cosmetics.CATALOG.length, 338);
+  assert.equal(cosmetics.CATALOG.length, 360);
   assert.equal(cosmetics.SLOTS.length, 12);
   assert.equal(cosmetics.DAILY1_ITEMS.length, 25);
   const paid = cosmetics.DAILY1_ITEMS.filter((e) => e.price > 0);
@@ -746,16 +746,17 @@ test("expansion of 2026-12-28 (day 6): dragonfly, tadpole companion & pond/reeds
   for (const entry of daily) assert.equal(workerLevels[entry.id] || 1, entry.level, entry.id);
 });
 
-test("expansions of 2026-12-29 to 2026-12-31 (days 7-9): turtle, fox, penguin & themed sets", () => {
+test("expansions of 2026-12-29 to 2027-01-01 (days 7-10): turtle, fox, penguin, snail & themed sets", () => {
   const packs = [
     { key: "DAILY7_ITEMS", char: "character-turtle", pet: "pet-crab", coat: "coat-turtle-shell", color: "color-deep-ocean", bg: "bg-tropical-island", fx: "fx-wave-foam", glasses: ["glasses-diving", "glasses-shell"] },
     { key: "DAILY8_ITEMS", char: "character-fox", pet: "pet-squirrel", coat: "coat-fox-tail", color: "color-campfire-glow", bg: "bg-campfire-night", fx: "fx-embers", glasses: ["glasses-wood-frame", "glasses-fox"] },
     { key: "DAILY9_ITEMS", char: "character-penguin", pet: "pet-seal-pup", coat: "coat-penguin-flippers", color: "color-blizzard", bg: "bg-glacier", fx: "fx-ice-crystals", glasses: ["glasses-icicle", "glasses-penguin"] },
+    { key: "DAILY10_ITEMS", char: "character-snail", pet: "pet-ladybug", coat: "coat-snail-shell", color: "color-spiral-shell", bg: "bg-mushroom-grove", fx: "fx-pollen", glasses: ["glasses-spiral", "glasses-leaf"] },
   ];
   const workerSrc = fs.readFileSync(path.join(__dirname, "..", "worker", "src", "index.js"), "utf8");
   const levelBlock = workerSrc.slice(workerSrc.indexOf("const CAT_ITEM_MIN_LEVEL"), workerSrc.indexOf("const CAT_MAX_LIST_OFFSET"));
   const workerLevels = Object.fromEntries([...levelBlock.matchAll(/"([a-z0-9-]+)":\s*(\d+)/g)].map((m) => [m[1], Number(m[2])]));
-  assert.equal(cosmetics.CATALOG.length, 338);
+  assert.equal(cosmetics.CATALOG.length, 360);
   assert.equal(new Set(cosmetics.CATALOG.map((e) => e.name)).size, cosmetics.CATALOG.length);
   for (const pack of packs) {
     const daily = cosmetics[pack.key];
@@ -795,4 +796,19 @@ test("expansions of 2026-12-29 to 2026-12-31 (days 7-9): turtle, fox, penguin & 
     const svg = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: "character-penguin", glasses: entry.id });
     assert.ok(svg.indexOf(penguinBeak) > svg.indexOf(entry.svg), `penguin beak over ${entry.id}`);
   }
+  // Snail eyestalks show without hat / with halo, hide under hats; spiral shell & ladybug stay green/brown.
+  const snailOpen = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: "character-snail", hat: "hat-none", bg: "" });
+  const snailStraw = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: "character-snail", hat: "hat-straw-garden", bg: "" });
+  assert.match(snailOpen, /snail-stalks/);
+  assert.doesNotMatch(snailStraw, /snail-stalks/);
+  assert.doesNotMatch(snailStraw, /cat-ears/);
+  const dressedSnail = cosmetics.renderCatSvg({
+    ...shop.DEFAULT_EQUIPPED, character: "character-snail", hat: "hat-eyestalks",
+    glasses: "glasses-spiral", coat: "coat-snail-shell", color: "color-spiral-shell",
+    pet: "pet-ladybug", bg: "bg-vegetable-garden", fx: "fx-pollen",
+  }, { mood: "happy" });
+  assert.match(dressedSnail, /snail-base-head/);
+  assert.ok(dressedSnail.includes("#a6e3a1"), "green snail head/body stays snail");
+  assert.ok(dressedSnail.includes("#9a5f35"), "brown shell stays snail");
+  assert.ok(!dressedSnail.includes("#f49a42"), "cat orange gone under spiral shell");
 });

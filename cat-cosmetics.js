@@ -4217,10 +4217,399 @@
     ]))),
   ];
 
+  // ---- Expansion of 2027-01-01 (day 10): snail, ladybug & garden set ----
+
+  // Snail: soft green rounded head/body (a/g/G), symmetrical eyestalks
+  // (`crest` hidden under hats), glossy eyes aligned to the glasses line
+  // (x=13..15, 24..26; y=13..14), rosy cheeks, cream muzzle/belly (c/C)
+  // repainted by fur colors, and a behind-body spiral shell (m/e/f).
+  // `plainBack` uses BODY + PLAIN_FEET so whole-body fur colors (e.g., granuloma) work.
+  const SNAIL_EYES = [
+    px(13, 13, ["wKK", "KKK"]),
+    px(24, 13, ["wKK", "KKK"]),
+  ];
+  const SNAIL_EYES_SVG = draw(SNAIL_EYES);
+  const SNAIL_STALKS = draw([
+    ...both(12, -1, [
+      ".kkk.",
+      "kKKKk",
+      "kKKKk",
+      ".kgk.",
+      ".kgk.",
+      ".kak.",
+      ".kgg.",
+    ]),
+    px(13, 0, ["w"]),
+    px(24, 0, ["w"]),
+  ], { className: "snail-stalks" });
+  const SNAIL_HEAD = draw([
+    sym(5, [
+      "......kkkkkk",
+      "....kkaaaaaa",
+      "..kkaaaaaaaa",
+      ".kaaaaaaaaaa",
+      "kaaaaaaaaaaa",
+      "kaaaaaaaaaaa",
+      "kGaaaaaaaaaa",
+      "kGaaaaaaaaaa",
+      "kGaaaKKKaaaa",
+      "kGaaaKKKaaaa",
+      "kGaaappaaacc",
+      ".kGaaaaacccc",
+      "..kGaaaacccc",
+      "...kkGGaaccc",
+      "......kkkkkk",
+    ]),
+    ...SNAIL_EYES,
+    px(18, 17, ["k..k", ".kk."]),
+  ], { className: "snail-base-head" });
+  const SNAIL_SHELL_SHAPE = behind(px(23, 13, [
+    ".....kkkkkk.....",
+    "...kkmmmmmmkk...",
+    "..kmmmeeeemmmk..",
+    ".kmmmeffffemmmk.",
+    ".kmeffkkkkffemk.",
+    "kmefkmmmmmmkfemk",
+    "kmefkmkkkkmkfemk",
+    "kmefkmkffkmkfemk",
+    ".kmefkmkkkmkfmk.",
+    ".kmmmeffffemmmk.",
+    "..kmmmeeeemmmk..",
+    "...kkmmmmmmkk...",
+    ".....kkkkkk.....",
+  ]));
+  const SNAIL_FOOT = px(8, 32, [
+    "kaaaaaaaaaaaaaaaaaaaaaak",
+    "kGGaaaaaaaaaaaaaaaaaaGGk",
+    ".kkkkkkkkkkkkkkkkkkkkkk.",
+  ]);
+  const snailBack = (feet, body = px(BODY.x, BODY.y, tint(BODY.rows, { o: "a", O: "g" }))) => draw([
+    box(11, 34, 20, 2, "z"), box(9, 35, 25, 1, "z"),
+    SNAIL_SHELL_SHAPE,
+    body,
+    feet,
+  ], { className: "snail-base-back" });
+  const SNAIL_BACK = snailBack(SNAIL_FOOT);
+  const SNAIL_PLAIN_BACK = snailBack(PLAIN_FEET, px(BODY.x, BODY.y, BODY.rows));
+
+  const DAILY10_ITEMS = [
+    // fur colors
+    furColor("color-lettuce", "חסה רעננה", "common", 80, 2, (key, x, y) => {
+      if ((key === "o" || key === "O") && (x + y) % 7 === 0) return "#d9f99d";
+      return solid("#a6e3a1", "#33804b", "#f7fee7", "#bef264")(key);
+    }),
+    furColor("color-spiral-shell", "ספירלת קונכייה", "epic", 400, 5, (key, x, y) => banded(5, [
+      solid("#f59e0b", "#b45309", "#fff7ed", "#fbbf24"),
+      solid("#e8b27c", "#9a5f35", "#ffffff", "#f59e0b"),
+      solid("#f0568c", "#be185d", "#fff1f2", "#f9a8d4"),
+      solid("#9a5f35", "#643a21", "#fef3c7", "#e8b27c"),
+      solid("#fbbf24", "#d97706", "#fffbeb", "#fde68a"),
+    ])(key, x, y)),
+
+    // hats (keep cat ears visible on Dr. Cat; stripped for other characters)
+    item("hat-eyestalks", "hat", "קשת עיני חילזון", "rare", 150, 3, CAT_EARS_SVG + free(
+      ...both(12, -1, [
+        ".kkk.",
+        "kKKKk",
+        "kKKKk",
+        ".kgk.",
+        ".kgk.",
+        ".kgk.",
+        ".kgk.",
+      ]),
+      px(13, 0, ["w"]),
+      px(24, 0, ["w"]),
+      sym(5, [
+        ".kkkkkkkk",
+        "kGGGGGGGG",
+        ".kkkkkkkk",
+      ]),
+    )),
+    item("hat-straw-garden", "hat", "כובע קש לגינה", "common", 80, 2, free(
+      sym(0, [
+        "....kkkk",
+        "..kkyyyy",
+        ".kyyYyyy",
+        "kyyyyYyy",
+        "kGGGGGGG",
+      ]),
+      sym(5, [
+        "..kkkkkkkkkk",
+        "kkyyyyYyyyYy",
+        "kyyYyyyyyYyy",
+        ".kkkkkkkkkkk",
+      ]),
+    ) + CAT_EARS_SVG),
+
+    // glasses (symmetrically centered; translucent lenses preserve character eyes)
+    item("glasses-spiral", "glasses", "משקפי ספירלה", "rare", 150, 3, free(
+      box(18, 14, 4, 1, "m"),
+      sym(11, [
+        "kkkkkkkkk..",
+        "kfeeeemmk..",
+        "kmeiiiimk..",
+        "kmiiiiimk..",
+        "kmiiiiemk..",
+        "kmmmmmmmk..",
+        ".kkkkkkk...",
+      ]),
+    ) + CAT_ROUND_EYES_SVG),
+    item("glasses-leaf", "glasses", "משקפי עלים", "common", 80, 2, free(
+      ...both(7, 9, [
+        "a..",
+        "aa.",
+        "gGa",
+      ]),
+      box(18, 14, 4, 1, "G"),
+      sym(11, [
+        "kkkkkkkkk..",
+        "kGGGGGGGk..",
+        "kGiiiiigk..",
+        "kGiiiiigk..",
+        "kGiiiiigk..",
+        "kGGGGGGGk..",
+        ".kkkkkkk...",
+      ]),
+    ) + CAT_ROUND_EYES_SVG),
+
+    // shirts (9 rows y=20..28 meeting pants at y=27 seamlessly)
+    item("shirt-lettuce", "shirt", "חולצת חסה", "common", 80, 2, worn(
+      torso([
+        "GGGGGGGGGGGGGGGGGGGGGG",
+        "GaaGGGaaGGaaGGaaGGGaaG",
+        "GGaaGGaaGGaaGGaaGGaaGG",
+        "GaaGGGaaGGaaGGaaGGGaaG",
+        "GGGGGGGGGGGGGGGGGGGGGG",
+        "GaaGGGaaGGaaGGaaGGGaaG",
+        "GGaaGGaaGGaaGGaaGGaaGG",
+        "GaaGGGaaGGaaGGaaGGGaaG",
+        "GGGGGGGGGGGGGGGGGGGGGG",
+      ]),
+    )),
+    item("shirt-snail-trail", "shirt", "חולצת שובל חילזון", "rare", 150, 3, worn(
+      torso(Array(9).fill("BBBBBBBBBBBBBBBBBBBBBB")),
+      px(13, 20, [
+        "....kkkkkk....",
+        "..kkmmmmmmkk..",
+        ".kmmmeeeemmmk.",
+        ".kmeffkkffemk.",
+        "..kmmeeeemmk..",
+        "...kkmmmmkk...",
+      ]),
+      px(11, 27, ["u..u..u..u..u..u"]),
+      px(13, 28, ["w..w..w..w..w"]),
+    )),
+
+    // pants (5 rows y=27..31 meeting cuffs at y=32 cleanly)
+    item("pants-garden", "pants", "מכנסי גינה", "common", 50, 1, worn(
+      torso([
+        "GGGGGGGGGGGGGGGGGGGGGG",
+        "GaaGGGGGGGGGGGGGGGGaaG",
+        "GGGGGaaGGGGGGGGaaGGGGG",
+        "GGGGGGGGGGggggGGGGGGGG",
+        "GGGGGGGGGGkkkkGGGGGGGG",
+      ], 27), cuffs("GgGa"))),
+    item("pants-spiral", "pants", "מכנסי ספירלה", "rare", 150, 3, worn(
+      torso([
+        "mmmmmmmmmmmmmmmmmmmmmm",
+        "meeemmmmmmmmmmmmmmeeem",
+        "mefemmmmmmmmmmmmmmfemm",
+        "meeemmmmmmmmmmmmmmeeem",
+        "mmmmmmmmmmkkkkmmmmmmmm",
+      ], 27), cuffs("mMef"))),
+
+    // coats (snail shell drawn behind body outline so head/shoulders stay clear)
+    item("coat-snail-shell", "coat", "קונכיית חילזון", "epic", 400, 5, worn(
+      SNAIL_SHELL_SHAPE,
+      torso(tint(COAT_ROWS, { b: "a", q: "G", B: "c", k: "G" })),
+      px(11, 27, ["GGGG", "GaaG", "GGGG"]),
+      px(25, 27, ["GGGG", "GaaG", "GGGG"]),
+    )),
+    item("coat-gardener", "coat", "מעיל גנן", "common", 80, 2, worn(
+      torso(tint(COAT_ROWS, { b: "G", q: "g", B: "a", k: "M" })),
+      px(11, 20, ["mmmmmmmmmmmmmmmmmm"]),
+      px(11, 27, ["yyyy", "yGyy", "yyyy"]),
+      px(25, 27, ["yyyy", "yyGy", "yyyy"]),
+    )),
+
+    // shoes (grounded at y=35 matching existing shoes)
+    item("shoes-garden-clogs", "shoes", "קבקבי גינה", "common", 80, 2, pair(30, [
+      ".kkkkkk.",
+      "kGGGGGGk",
+      "kGaaGGak",
+      "kGGGGGGk",
+      "kmmmmmmk",
+      ".kkkkkk.",
+    ])),
+    item("shoes-slime-trail", "shoes", "נעלי שובל ריר", "rare", 150, 3, pair(30, [
+      ".kkkkkk.",
+      "kBBBBBBk",
+      "kBuuuuBk",
+      "ktBBBBtk",
+      "kttttttk",
+      ".kkkkkk.",
+    ])),
+
+    // accessories (anchored cleanly to raised paw ARM at x=3..10, y=20..23)
+    item("item-watering-can", "item", "משפך גינה", "common", 50, 1, free(
+      px(0, 12, [
+        ".....kkkkkk..",
+        "....kttttttk.",
+        "....ktuuuutkk",
+        ".kk.ktttttttk",
+        "kBBkkttttttkk",
+        ".kBtttttttttk",
+        "..kkttttttttk",
+        "....ktBBBBtk.",
+        "....kkkkkkkk.",
+      ]),
+      px(0, 17, ["u"]),
+      px(1, 19, ["B"]),
+      ARM,
+    )),
+    item("item-potted-sprout", "item", "עציץ עם נבט", "rare", 150, 3, free(
+      px(2, 10, [
+        ".kk...kk..",
+        "kagk.kagk.",
+        "kGGk.kGGk.",
+        ".kkGkGkk..",
+        "...kGk....",
+        "...kGk....",
+        ".kkkkkkkk.",
+        "kMMMMMMMMk",
+        "kffffffffk",
+        ".kfFFfFFk.",
+        "..kkkkkk..",
+      ]),
+      ARM,
+    )),
+
+    // backgrounds (scene frame coordinates: 0..39 x 0..39)
+    item("bg-vegetable-garden", "bg", "גינת ירק", "common", 80, 2, scene(
+      // Sunlit morning sky + soft cloud + golden sun
+      box(0, 0, 40, 8, "A"), box(0, 8, 40, 10, "E"),
+      px(32, 2, [".llll.", "llyyyl", "lyllly", "llyyyl", ".llll."]),
+      px(4, 3, [".wwwww.", "wwwwwww"]), px(18, 6, ["..www.."]),
+      // Low rustic wooden fence across horizon
+      px(0, 14, [
+        "mm..mm..mm..mm..mm..mm..mm..mm..mm..mm..",
+        "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "mm..mm..mm..mm..mm..mm..mm..mm..mm..mm..",
+        "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      ]),
+      // Lush meadow grass & furrowed rich brown soil garden beds
+      box(0, 18, 40, 9, "g"), box(0, 27, 40, 13, "m"),
+      px(0, 29, ["MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM"]),
+      px(0, 33, ["MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM"]),
+      px(0, 37, ["MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM"]),
+      // Framed garden crops on left & right edges (center open for character)
+      px(1, 18, [
+        "..kGk...",
+        ".kGaGk..",
+        ".kGaGk..",
+        "..kkk...",
+        "..krrk..",
+        ".krrrk..",
+        "..kkk...",
+      ]),
+      px(32, 18, [
+        "..kGk...",
+        ".kGaGk..",
+        ".kGaGk..",
+        "..kGk...",
+        "..kffk..",
+        "..kffk..",
+        "...kk...",
+      ]),
+      px(2, 28, ["..aa..", ".aGGa.", "aGaaGa", ".GGGG."]),
+      px(31, 29, [".kk.", "krrk", "kRrk", ".kk."]),
+      px(4, 34, ["g.g", "f.f", ".F."]),
+      px(33, 35, ["a.a", "gGa"]),
+    )),
+    item("bg-mushroom-grove", "bg", "חורשת פטריות ענק", "epic", 400, 5, scene(
+      // Deep twilight forest sky & twinkling stars/spores
+      box(0, 0, 40, 12, "N"), box(0, 12, 40, 12, "Q"),
+      glint(18, 3), px(6, 3, ["l"]), px(25, 4, ["w"]), px(35, 6, ["l"]), px(14, 9, ["u"]), px(30, 10, ["u"]),
+      // Distant dark woodland canopy framing left & right
+      px(0, 17, [
+        "..............ddd........dd.............",
+        "...dddd.....ddddddd....dddddd...ddddd...",
+        "dddddddd..dddddddddd..dddddddd.ddddddd..",
+      ]),
+      box(0, 20, 40, 4, "d"),
+      box(0, 24, 40, 16, "G"),
+      px(0, 25, ["g..g...g..g...g..g...g..g...g..g...g..g."]),
+      // Oversized red-and-cream toadstool on left (clear of center)
+      px(0, 9, [
+        "....kkkkkkk...",
+        "..kkrrrrrrrkk.",
+        ".krwwrrrrwwrrk",
+        "krrrrrwwrrrrrk",
+        "kRRrrrrrrrrRRk",
+        ".kkkkkkkkkkkk.",
+        "....kwwwwk....",
+        "....kwWWwk....",
+        "....kwwwwk....",
+        "....kwWWwk....",
+        "....kwwwwk....",
+        "....kkkkkk....",
+      ]),
+      // Violet glowing toadstool on right
+      px(27, 13, [
+        "...kkkkkkk..",
+        ".kkvvvvvvvkk",
+        "kvxvvvwwvvxk",
+        "kvvwwvvvvvvk",
+        ".kkkkkkkkkk.",
+        "....kwwwwk..",
+        "....kwWWwk..",
+        "....kwwwwk..",
+        "....kwWWwk..",
+        "....kkkkkk..",
+      ]),
+      // Moss tufts & tiny glowing undergrowth mushrooms
+      px(3, 31, [".kk.", "krrk", "kwwk", ".cc."]),
+      px(32, 32, [".kk.", "kvvk", "kxxk", ".cc."]),
+      px(6, 36, ["u.a.u"]), px(28, 37, ["a.u.a"]),
+    )),
+
+    // fx (framed neatly in outer perimeter, never obstructing face or pet)
+    item("fx-slime-sparkle", "fx", "נצנוצי שובל", "common", 50, 1, draw([
+      ...[[2, 5], [34, 4], [2, 21], [35, 20], [3, 33], [34, 33]]
+        .map(([x, y]) => px(x, y, [".t.", "tuu", ".t."])),
+      ...[[14, -2], [25, -2], [1, 13], [37, 12], [9, 36], [29, 36]]
+        .map(([x, y]) => px(x, y, ["T"])),
+      px(18, -3, [".T.", "tuu", ".T."]),
+    ], { className: "cat-anim-sparkle" })),
+    item("fx-pollen", "fx", "אבקני פרחים", "rare", 150, 3, draw([
+      ...[[2, 7], [34, 6], [2, 23], [34, 22]]
+        .map(([x, y]) => px(x, y, ["Y.y", ".f."])),
+      ...[[14, -2], [25, -1], [1, 15], [37, 14], [8, 35], [30, 35]]
+        .map(([x, y]) => px(x, y, ["y"])),
+      glint(4, 32), glint(34, 32), glint(19, -2),
+    ], { className: "cat-anim-sparkle" })),
+
+    // main character: snail replaces Dr. Cat on exact same grid & clothes
+    item("character-snail", "character", "דוקטור חילזון", "rare", 150, 3,
+      SNAIL_BACK + SNAIL_STALKS + SNAIL_HEAD),
+
+    // companion: smiling ladybug grounded beside the right side (clear of monster tail)
+    item("pet-ladybug", "pet", "חיפושית משה רבנו", "common", 80, 2, free(px(27, 28, [
+      "....kkkkkk..",
+      "...krrrrrrk.",
+      "..krKrrKrrrk",
+      ".kKrrKrrrrKk",
+      "kwKrrrrKrrrk",
+      "kKKrrrrrrrrk",
+      "kKpkkkkkkkk.",
+      ".kkk.k..k.k.",
+    ]))),
+  ];
+
   // Shown in the shop from the first level to the last.
   const CATALOG = [...FIRST_ITEMS, ...TIERED_ITEMS, ...DAILY1_ITEMS, ...DAILY2_ITEMS, ...PRESTIGE_ITEMS,
     ...DAILY3_ITEMS, ...DAILY4_ITEMS, ...SWAG_ITEMS, ...FARM_ITEMS, ...DAILY5_ITEMS, ...DAILY6_ITEMS,
-    ...DAILY7_ITEMS, ...DAILY8_ITEMS, ...DAILY9_ITEMS]
+    ...DAILY7_ITEMS, ...DAILY8_ITEMS, ...DAILY9_ITEMS, ...DAILY10_ITEMS]
     .sort((a, b) => a.level - b.level || a.price - b.price);
 
   const SLOTS = [
@@ -4426,8 +4815,24 @@
       px(33, 3, ["y.y", ".y.", "y.y"])]),
   };
 
+  // Snail mood faces, aligned to SNAIL_EYES (13..15, 24..26; y=13..14).
+  const SNAIL_MOOD_FACES = {
+    thinking: dogFace([px(13, 10, ["kkk"]), px(24, 10, ["kkk"]),
+      px(13, 14, ["aaa"]), px(24, 14, ["aaa"])]),
+    talking: dogFace([px(18, 17, ["kRRk", ".kk."])]),
+    happy: dogFace([px(13, 13, ["aaa", "aaa"]), px(24, 13, ["aaa", "aaa"]),
+      px(12, 13, [".kk.", "k..k"]), px(24, 13, [".kk.", "k..k"]),
+      px(11, 15, ["hh"]), px(27, 15, ["hh"]), px(18, 17, ["kRRk", ".kk."])]),
+    sleeping: dogFace([px(13, 13, ["aaa", "kkk"]), px(24, 13, ["aaa", "kkk"]),
+      px(33, 3, ["BBB", "..B", ".B.", "BBB"])]),
+    sad: dogFace([px(13, 10, ["k..", ".k."]), px(24, 10, ["..k", ".k."]),
+      px(13, 15, ["B", "B"])]),
+    confused: dogFace([px(13, 10, ["kkk"]), px(24, 11, ["kkk"]),
+      px(33, 3, ["y.y", ".y.", "y.y"])]),
+  };
+
   // Hats that leave the top of the head free, so the rooster keeps its comb,
-  // the owl keeps its ear tufts, and the dragonfly keeps its antennae.
+  // the owl keeps its ear tufts, and the dragonfly keeps its antennae, and the snail keeps its eyestalks.
   const OPEN_HATS = new Set(["hat-none", "hat-halo"]);
 
   // Main characters swap base body/head/mood faces while sharing all clothes,
@@ -4492,6 +4897,11 @@
       label: "דוקטור פינגווין", back: PENGUIN_BACK, plainBack: PENGUIN_PLAIN_BACK, head: PENGUIN_HEAD,
       faces: PENGUIN_MOOD_FACES, hasCatFeatures: false,
       roundEyes: PENGUIN_EYES_SVG, monocleEye: draw([PENGUIN_EYES[1]]), beak: draw([PENGUIN_BEAK]),
+    },
+    "character-snail": {
+      label: "דוקטור חילזון", back: SNAIL_BACK, plainBack: SNAIL_PLAIN_BACK, head: SNAIL_HEAD, crest: SNAIL_STALKS,
+      faces: SNAIL_MOOD_FACES, hasCatFeatures: false,
+      roundEyes: SNAIL_EYES_SVG, monocleEye: draw([SNAIL_EYES[1]]),
     },
   };
 
@@ -4564,7 +4974,7 @@
   }
 
   const api = {
-    icon, CATALOG, DAILY1_ITEMS, DAILY2_ITEMS, DAILY3_ITEMS, DAILY4_ITEMS, SWAG_ITEMS, FARM_ITEMS, DAILY5_ITEMS, DAILY6_ITEMS, DAILY7_ITEMS, DAILY8_ITEMS, DAILY9_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
+    icon, CATALOG, DAILY1_ITEMS, DAILY2_ITEMS, DAILY3_ITEMS, DAILY4_ITEMS, SWAG_ITEMS, FARM_ITEMS, DAILY5_ITEMS, DAILY6_ITEMS, DAILY7_ITEMS, DAILY8_ITEMS, DAILY9_ITEMS, DAILY10_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
     BASE, BASE_BACK, BASE_HEAD, CHARACTERS, byId, renderCatSvg, renderBackdropSvg, MOOD_FACES,
   };
   if (typeof window !== "undefined") window.CatCosmetics = api;
