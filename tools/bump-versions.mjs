@@ -17,6 +17,8 @@ const ASSETS = [
   "styles.css",
   "questions_data.js",
   "dialog-controls.js",
+  "topbar-declutter.css",
+  "topbar-declutter.js",
   "recall-groups.js",
   "topics.js",
   "custom-questions.js",

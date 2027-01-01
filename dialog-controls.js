@@ -38,8 +38,9 @@
       true
     );
 
-    // Desktop: menu items move into the bar, top of the menu first, for as long
-    // as they fit the window. "עוד" keeps the rest. Phones keep the menu.
+    // Declutter: secondary items stay in the grouped "עוד" menu at every
+    // width. Promoting whatever fits made the bar a wall of boxes on wide
+    // screens (see topbar-declutter-plan.md).
     const nav = more.parentElement;
     const row = nav.closest(".topbar-brand-row");
     const menuOrder = [...menu.children];
@@ -49,25 +50,19 @@
     const demote = (item) => {
       const after = menuOrder.slice(menuOrder.indexOf(item) + 1).find((node) => node.parentElement === menu);
       item.classList.remove("nav-btn", "in-bar");
+      item.classList.add("nav-item");
       menu.insertBefore(item, after || null);
     };
     const fit = () => {
       const focused = document.activeElement;
-      items.filter((item) => item.parentElement === nav).forEach(demote);
+      // Items the declutter layer deliberately placed in the bar
+      // (analytics/leaderboard/help when width allows, marked with
+      // data-declutter-bar) stay there; fit() must not demote them back
+      // on the next resize/font/body-class change (declutter4 fix).
+      items
+        .filter((item) => item.parentElement === nav && !item.hasAttribute("data-declutter-bar"))
+        .forEach(demote);
       more.classList.remove("hidden");
-      if (!phone.matches && nav.clientWidth) {
-        const shown = items.filter((item) => !item.classList.contains("hidden"));
-        for (const [index, item] of shown.entries()) {
-          nav.insertBefore(item, more);
-          item.classList.add("nav-btn", "in-bar");
-          if (index === shown.length - 1) more.classList.add("hidden");
-          if (overflows()) {
-            demote(item);
-            more.classList.remove("hidden");
-            break;
-          }
-        }
-      }
       // A divider with nothing above it in the menu is noise.
       for (const hr of menu.querySelectorAll("hr")) {
         hr.classList.toggle("hidden", hr.previousElementSibling === null);

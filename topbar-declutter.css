@@ -1,0 +1,361 @@
+/* Topbar declutter (local copy experiment, 2027-01-01).
+   Plan: ../topbar-declutter-plan.md — 22 boxed elements -> 10 prominent.
+   Loaded after styles.css; overrides both classic and RPG shells. */
+
+/* Quote no longer floats above the bar, so the bar sticks at the very top. */
+.topbar { top: 0 !important; }
+
+/* --- Primary nav: quiet text, pill only for the active item --- */
+.app-nav { gap: 2px; }
+.app-nav .nav-btn,
+:root[data-ui-style="rpg"] .app-nav .nav-btn {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 999px;
+  min-height: 40px;
+  padding: 8px 12px;
+}
+.app-nav .nav-btn:hover,
+:root[data-ui-style="rpg"] .app-nav .nav-btn:hover {
+  background: var(--surface-hover);
+  filter: none;
+}
+.app-nav .nav-btn.active,
+:root[data-ui-style="rpg"] .app-nav .nav-btn.active {
+  background: var(--primary);
+  color: var(--primary-on-solid, #fff);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+:root[data-ui-style="rpg"] .app-nav .nav-btn.active::after { content: none; }
+
+/* Mistakes inventory badge is permanent noise; the count stays on the home card. */
+#drillCountBadge { display: none !important; }
+
+/* Flashcards-due dot on "עוד" (mobile, where flashcards live in the menu). */
+#btnNavMore { position: relative; }
+#btnNavMore.has-due::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  inset-inline-end: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hud-gold, #f5b301);
+  box-shadow: 0 0 0 2px var(--shell-bg, var(--surface));
+}
+
+/* --- Grouped "עוד" menu --- */
+.nav-menu { width: 250px; }
+.nav-menu .nav-group-title {
+  padding: 10px 10px 4px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.nav-menu .nav-group-title:first-child { padding-top: 4px; }
+.nav-menu .nav-group-title.hidden { display: none; }
+.nav-menu .nav-item { min-height: 44px; border-radius: 10px; }
+.app-nav .nav-btn:focus-visible,
+.nav-menu .nav-item:focus-visible,
+.user-avatar-btn:focus-visible,
+.user-menu-panel button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* --- Left cluster: coin chip + bell + user emoji only --- */
+.topbar-utils { gap: 4px; }
+.topbar .notif-bell-btn,
+:root[data-ui-style="rpg"] .topbar .notif-bell-btn {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 999px;
+  min-width: 40px;
+  min-height: 40px;
+}
+.topbar .notif-bell-btn:hover { background: var(--surface-hover); }
+
+.user-menu-wrap { position: relative; flex-shrink: 0; }
+/* declutter6: emoji pill with online count + save/sync status dot. */
+.user-avatar-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 11px;
+  border: 1px solid var(--shell-border, var(--border));
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  overflow: visible;
+  white-space: nowrap;
+}
+.user-avatar-btn .user-emoji { font-size: 20px; line-height: 1; display: block; }
+.user-avatar-btn:hover { background: var(--surface-hover); }
+.user-avatar-btn .user-status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #94a3b8;
+}
+.user-avatar-btn .user-status-dot.is-green { background: #22c55e; box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22); }
+.user-avatar-btn .user-status-dot.is-orange { background: #f59e0b; box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22); }
+.user-avatar-btn .user-status-dot.is-grey { background: #94a3b8; }
+.user-avatar-btn .user-status-dot.is-syncing { animation: syncPulse 1s infinite ease-in-out; }
+@media (prefers-reduced-motion: reduce) {
+  .user-avatar-btn .user-status-dot.is-syncing { animation: none; }
+}
+.user-avatar-btn .user-online-count {
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  min-width: 1ch;
+  text-align: center;
+}
+.user-avatar-btn .user-online-ico { width: 15px; height: 15px; color: var(--text-muted); flex-shrink: 0; }
+
+.user-menu-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  inset-inline-end: 0;
+  z-index: 90;
+  width: 270px;
+  max-height: min(75vh, 560px);
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 14px);
+  box-shadow: var(--shadow-elevated, 0 16px 40px rgba(0,0,0,.18));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.user-menu-panel.hidden { display: none; }
+.user-menu-head {
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+}
+.user-menu-head .user-menu-name { font-weight: 800; font-size: 0.95rem; }
+.user-menu-head .user-menu-sub { font-size: 0.78rem; color: var(--text-muted); }
+
+/* Moved utility controls become full-width quiet rows inside the panel:
+   one height, one padding, icon column then a clear text label. */
+.user-menu-panel .identity-pill-static,
+.user-menu-panel .sync-pill,
+.user-menu-panel .online-pill,
+.user-menu-panel .admin-pill-btn,
+.user-menu-panel .theme-picker-wrap > .icon-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  text-align: start;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 10px !important;
+  color: var(--text) !important;
+  font-size: 0.9rem;
+  padding: 8px 12px;
+  max-width: none;
+}
+.user-menu-panel .user-menu-row-label { display: inline; flex: 1 1 auto; font-weight: 600; }
+.user-menu-panel .online-count-num { margin-inline-start: auto; font-weight: 700; }
+.user-menu-panel .sync-text-label { flex: 1 1 auto; font-weight: 600; }
+.user-menu-panel .ui-ico { width: 18px; height: 18px; flex-shrink: 0; }
+.user-menu-panel .identity-pill-static:hover,
+.user-menu-panel .sync-pill:hover,
+.user-menu-panel .online-pill:hover,
+.user-menu-panel .admin-pill-btn:hover,
+.user-menu-panel .theme-picker-wrap > .icon-btn:hover { background: var(--surface-hover) !important; }
+.user-menu-panel .identity-pill-caret { margin-inline-start: auto; }
+.user-menu-panel .theme-picker-wrap,
+.user-menu-panel .online-users-wrap { position: static; width: 100%; }
+/* Popovers of moved controls open as in-panel blocks, not floating boxes. */
+.user-menu-panel .theme-popover,
+.user-menu-panel .online-popover {
+  position: static;
+  width: auto;
+  max-width: none;
+  margin: 2px 0 6px;
+  box-shadow: none;
+}
+.user-menu-panel .sync-text-label { display: inline !important; }
+.user-menu-panel .sync-mobile-ico { display: none !important; }
+
+/* --- Lecturer quote shutter (declutter4): closed = floating symbol only.
+   No full-width strip and no reserved height when closed (Tal: keep only
+   the red-marked symbol, floating under the bar, replacing the old
+   "הצג ציטוט מהמרצה" button). Open = quote row under the bar with the
+   symbol inside it; clicking the symbol again closes. --- */
+.quote-shutter {
+  position: relative;
+  /* Below the sticky topbar (z 40) so its menus/popovers paint over the
+     quote row, not under it (declutter6 screenshot: user-menu head was
+     clipped behind the open quote row). Still above page content. */
+  z-index: 30;
+  height: 0;
+}
+.quote-shutter.is-open {
+  height: auto;
+  display: flex;
+  align-items: center;
+  padding-block: 6px;
+  background: var(--primary-soft, var(--shell-bg, var(--surface)));
+  border-bottom: 1px solid var(--shell-border, var(--border));
+}
+.quote-shutter-symbol {
+  position: absolute;
+  top: 6px;
+  inset-inline-end: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--shell-border, var(--border));
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.quote-shutter-symbol svg { width: 16px; height: 16px; }
+.quote-shutter-symbol:hover { background: var(--surface-hover); color: var(--text); }
+.quote-shutter-symbol:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+/* Open: the symbol sits inside the quote row, same (left) side. */
+.quote-shutter.is-open .quote-shutter-symbol {
+  position: static;
+  order: 2;
+  flex: 0 0 auto;
+  margin-inline-end: 10px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--primary);
+}
+.quote-shutter.is-open .quote-shutter-symbol:hover { background: var(--surface-hover); }
+/* Smooth shutter: grid-rows 0fr -> 1fr, no height guessing.
+   declutter5 leak fix: the old fold button ("הצג ציטוט מהמרצה") stayed
+   inside the folded ticker and its padding/text peeked out as a clipped
+   sliver under the bar. Now the fold button is never rendered (the symbol
+   clicks it programmatically), the ticker carries no block padding inside
+   the shutter (the open shutter provides it), and the closed body is
+   visibility:hidden + overflow:hidden — nothing can peek. */
+.quote-shutter-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  overflow: hidden;
+  visibility: hidden;
+  transition: grid-template-rows 0.28s ease, visibility 0s linear 0.28s;
+}
+.quote-shutter.is-open .quote-shutter-body {
+  order: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows 0.28s ease;
+}
+.quote-shutter-body > .lecturer-ticker {
+  overflow: hidden;
+  min-height: 0;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  /* Full row width (declutter5): no 1280px centering cap, so the quote
+     spreads along the row and fits on one line when there is room. */
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.quote-shutter .lecturer-ticker-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* Centered in the row (Tal, declutter6), one line or wrapped. */
+  text-align: center;
+}
+.quote-shutter .lecturer-ticker.is-folded { display: flex; padding-block: 0; }
+/* "קפל חלון" is gone (declutter5): the symbol closes. The button stays in
+   the DOM only as the ticker's preference mechanism, never rendered. */
+.quote-shutter .lecturer-ticker-fold { display: none !important; }
+/* "ציטוט הבא" as a theme arrow symbol (declutter5), beside the quote
+   symbol on the same side. */
+.quote-shutter .lecturer-ticker-actions { align-items: center; }
+.quote-shutter .lecturer-ticker-next {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--primary);
+}
+.quote-shutter .lecturer-ticker-next svg { width: 18px; height: 18px; display: block; }
+.quote-shutter .lecturer-ticker-next:hover { background: var(--surface-hover); }
+body.topbar-hidden .quote-shutter,
+body.focus-study .quote-shutter { display: none; }
+@media print {
+  .quote-shutter { display: none; }
+}
+.quote-shutter .lecturer-ticker-next:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quote-shutter-body { transition: none; }
+}
+
+/* --- Mobile: thin top bar + 5-target bottom dock --- */
+@media (max-width: 720px) {
+  .app-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .app-nav .nav-btn { min-height: 52px; border-radius: 12px; }
+  .nav-menu {
+    width: min(92vw, 320px);
+    max-height: calc(100vh - var(--app-nav-h, 60px) - 80px);
+  }
+  .nav-menu .nav-item { min-height: 48px; }
+  .user-menu-panel {
+    position: fixed;
+    top: auto;
+    bottom: calc(var(--app-nav-h, 60px) + 8px);
+    inset-inline: 12px;
+    width: auto;
+    max-height: calc(100vh - var(--app-nav-h, 60px) - 90px);
+  }
+  .user-avatar-btn { height: 44px; padding: 0 9px; gap: 5px; }
+  .user-avatar-btn .user-emoji { font-size: 19px; }
+  .topbar-utils { gap: 2px; }
+  .topbar .notif-bell-btn { min-width: 44px; min-height: 44px; }
+  .quote-shutter-symbol { width: 44px; height: 36px; }
+  .quote-shutter .lecturer-ticker-next { width: 44px; height: 44px; min-height: 44px; }
+  .brand-sub { display: none; }
+}
+
+/* --- Hard guarantees: even if a script fails, the bar stays decluttered.
+   Secondary items live inside the hidden menu in the HTML; the quote strip
+   never shows above the bar (the shutter moves it below the bar). --- */
+#navMoreMenu.hidden { display: none !important; }
+.topbar > .lecturer-ticker { display: none !important; }
