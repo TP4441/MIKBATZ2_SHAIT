@@ -56,7 +56,7 @@
     enabled: true,
     payboxUrl: "https://links.payboxapp.com/CntSdEQfn8b",
     subtitle:
-      "האתר חינמי ויישאר פתוח לכולם. אם התרגול עזר לך ומתחשק לך להשתתף סמלית בהוצאות התחזוקה והפיתוח — תודה מכל הלב!",
+      "האתר חינמי ויישאר פתוח לכולם. אם התרגול עזר לך ומתחשק לך להשתתף סמלית בהוצאות התחזוקה והפיתוח — תודה מכל הלב.",
     note: "התרומה היא וולונטרית לחלוטין ומתבצעת ישירות דרך PayBox ללא שמירת פרטי תשלום באתר.",
   };
 
@@ -1005,7 +1005,7 @@
         .join("");
       itemsEl.classList.remove("hidden");
     } else {
-      el("catLevelUpSub").textContent = "כל הכבוד על ההתמדה! ממשיכים לטפס.";
+      el("catLevelUpSub").textContent = "ממשיכים להתקדם";
       itemsEl.innerHTML = "";
       itemsEl.classList.add("hidden");
     }
@@ -1166,7 +1166,7 @@
         }
       } else {
         if (cel?.trigger) cel.trigger({ reason: "level-up", level });
-        announceCat(`עלית לרמה ${level}! פריטים חדשים נפתחו בחנות דוקטור חתול`);
+        announceCat(`רמה ${level} — פריטים חדשים נפתחו בחנות`);
       }
       scheduleHomeRefresh();
     });
@@ -2704,8 +2704,8 @@
       if (!labelEl) return;
       const isEditing = curQId && editingNoteQIds.has(curQId);
       labelEl.textContent = isEditing
-        ? `✏️ עריכת ההערה שלי בתור ${label}:`
-        : `📝 ההערה שלי בתור ${label}:`;
+        ? `עריכת ההערה שלי בתור ${label}`
+        : `ההערה שלי בתור ${label}`;
     };
     setMyLabelText(el("myNoteLabel"), filteredList?.[currentIndex]?.id);
     setMyLabelText(el("simReviewMyNoteLabel"), getActiveSimReviewQuestion()?.id);
@@ -2877,7 +2877,7 @@
   async function addFilesToNoteDraft(qId, fileList, onUpdated) {
     if (!qId || !fileList || fileList.length === 0) return;
     if (r2QuotaBlocked) {
-      showToast(`🚫 ${r2QuotaReason || "העלאת תמונות חסומה זמנית — האתר הגיע למכסת ה-R2 החינמית."}`);
+      showToast(`${r2QuotaReason || "העלאת תמונות חסומה זמנית — הגענו למכסת ה-R2 החינמית"}`);
       return;
     }
     const files = Array.from(fileList).filter(
@@ -2891,13 +2891,13 @@
     const existingCount = noteImageDrafts[qId].length;
     const slotsLeft = MAX_NOTE_IMAGES - existingCount;
     if (slotsLeft <= 0) {
-      showToast(`🖼️ ניתן לצרף עד ${MAX_NOTE_IMAGES} תמונות להערה.`);
+      showToast(`ניתן לצרף עד ${MAX_NOTE_IMAGES} תמונות להערה`);
       return;
     }
 
     const toProcess = files.slice(0, slotsLeft);
     if (files.length > slotsLeft) {
-      showToast(`🖼️ נוספו ${slotsLeft} תמונות (מקסימום ${MAX_NOTE_IMAGES} להערה).`);
+      showToast(`נוספו ${slotsLeft} תמונות (מקסימום ${MAX_NOTE_IMAGES} להערה)`);
     }
 
     for (const file of toProcess) {
@@ -2919,7 +2919,7 @@
           mime: compressed.mime,
         });
       } catch (err) {
-        showToast(`⚠️ ${err?.message || "שגיאה בעיבוד התמונה"}`);
+        showToast(`${err?.message || "שגיאה בעיבוד התמונה"}`);
       }
     }
 
@@ -2995,7 +2995,7 @@
       const zoomHint = document.createElement("span");
       zoomHint.className = "community-note-img-zoom";
       zoomHint.setAttribute("aria-hidden", "true");
-      zoomHint.textContent = "🔍";
+      zoomHint.textContent = "הגדלה";
 
       btn.onclick = () => openLightbox(url, `${captionPrefix}${images.length > 1 ? ` (${idx + 1}/${images.length})` : ""}`);
       btn.append(img, zoomHint);
@@ -3160,7 +3160,7 @@
     const text = String(cleanedText || "").trim();
     if (!qId || !text) return false;
     if (!canModerate()) {
-      showToast('🔒 עריכת הערת ד"ר חתול זמינה למנהלים ולמפקחים בלבד.');
+      showToast('עריכת הערת ד״ר חתול זמינה למנהלים ולמפקחים בלבד');
       return false;
     }
     const data = await moderatorFetch(`/api/admin/dr-hatul-note/${encodeURIComponent(qId)}`, {
@@ -3236,7 +3236,7 @@
     const rawText = taEl ? taEl.value : draft;
     const trimmed = String(rawText || "").trim();
     if (!trimmed) {
-      showToast('✏️ כתוב תוכן להערת ד"ר חתול או לחץ הסר למחיקה.');
+      showToast('יש לכתוב תוכן להערת ד״ר חתול או ללחוץ הסר למחיקה');
       taEl?.focus();
       return;
     }
@@ -3249,10 +3249,10 @@
       if (!el("adminDashboardModal")?.classList.contains("hidden") && adminActiveTab === "moderation") {
         renderAdminModerationTab();
       }
-      showToast('✏️ הערת ד"ר חתול עודכנה בהצלחה! 🐱');
+      showToast('הערת ד״ר חתול עודכנה');
     } catch (err) {
       if (activeDrHatulNoteEditor) activeDrHatulNoteEditor.saving = false;
-      showToast(`❌ שמירת השינוי נכשלה: ${err?.message || "שגיאה"}`);
+      showToast(`שמירת השינוי נכשלה: ${err?.message || "שגיאה"}`);
     }
   }
 
@@ -3261,7 +3261,7 @@
     btn.type = "button";
     btn.className = "note-card-action-btn";
     btn.title = isFullAdmin() ? 'ערוך תגובת ד"ר חתול כמנהל' : 'ערוך תגובת ד"ר חתול כמפקח';
-    btn.textContent = "✏️ ערוך";
+    btn.textContent = "ערוך";
     btn.onclick = () => openDrHatulNoteEditor(qId);
     return btn;
   }
@@ -3320,7 +3320,7 @@
     saveBtn.type = "button";
     saveBtn.className = "btn-primary btn-sm";
     saveBtn.title = "שמור שינויים (Enter)";
-    saveBtn.textContent = "💾 שמור שינויים";
+    saveBtn.textContent = "שמור שינויים";
     saveBtn.onclick = () => submitDrHatulNoteEditor(ta);
 
     footer.append(hintSpan, saveBtn);
@@ -3367,7 +3367,7 @@
     const rawText = ta ? ta.value : draft;
     const trimmed = String(rawText || "").trim();
     if (!trimmed) {
-      showToast("✏️ כתוב תגובה לפני השליחה.");
+      showToast("יש לכתוב תגובה לפני השליחה");
       ta?.focus();
       return;
     }
@@ -3431,9 +3431,9 @@
 
     const syncOk = await enqueueNoteReplyCloudSync();
     if (editReplyId) {
-      showToast(syncOk ? "✏️ התגובה עודכנה בענן!" : "✏️ התגובה עודכנה מקומית.");
+      showToast(syncOk ? "התגובה עודכנה בענן" : "התגובה עודכנה מקומית");
     } else {
-      showToast(syncOk ? "💬 התגובה נוספה ונשמרה בענן!" : "💬 התגובה נוספה מקומית.");
+      showToast(syncOk ? "התגובה נשמרה בענן" : "התגובה נשמרה מקומית");
     }
   }
 
@@ -3455,7 +3455,7 @@
     saveCommunityNoteRepliesCache();
     refreshActiveNotesUI(qId, true);
     const syncOk = await enqueueNoteReplyCloudSync();
-    showToast(syncOk ? "🗑️ התגובה נמחקה." : "🗑️ התגובה נמחקה מקומית.");
+    showToast(syncOk ? "התגובה נמחקה" : "התגובה נמחקה מקומית");
   }
 
   function formatNoteTime(ts) {
@@ -3478,9 +3478,9 @@
     const hasDraft = Boolean(curQId && ((noteDrafts[curQId] || "").trim().length > 0 || hasImageDraft || editingNoteQIds.has(curQId)));
     if (noteSyncState === "saving") statusEl.textContent = "שומר לענן... ⏳";
     else if (hasDraft) statusEl.textContent = "טיוטה · לחץ Enter לשליחה";
-    else if (noteSyncState === "offline") statusEl.textContent = "שמור מקומית (אופליין) 💾";
-    else if (noteSyncState === "error") statusEl.textContent = "ממתין לסנכרון ⚠️";
-    else statusEl.textContent = "מסונכרן ☁️";
+    else if (noteSyncState === "offline") statusEl.textContent = "שמור מקומית";
+    else if (noteSyncState === "error") statusEl.textContent = "ממתין לסנכרון";
+    else statusEl.textContent = "מסונכרן";
   }
 
   function updateNoteSyncBadge() {
@@ -3550,7 +3550,7 @@
     refreshActiveNotesUI(qId, false);
     await enqueueCloudSync();
     if (noteSyncState === "synced") {
-      showToast("🗑️ ההערה שלך נמחקה.");
+      showToast("ההערה נמחקה");
     }
   }
 
@@ -3565,7 +3565,7 @@
       if (isEditing) {
         await deleteMyNote(q.id);
       } else {
-        showToast("✏️ כתוב הערה או צרף תמונה לפני השליחה.");
+        showToast("יש לכתוב הערה או לצרף תמונה לפני השליחה");
         inputEl.focus();
       }
       return;
@@ -3595,7 +3595,7 @@
       } catch (err) {
         noteSyncState = "error";
         updateNoteSyncBadge();
-        showToast(`⚠️ ${err?.message || "העלאת התמונה נכשלה"}`);
+        showToast(`${err?.message || "העלאת התמונה נכשלה"}`);
         return;
       }
     } else {
@@ -3645,7 +3645,7 @@
 
     await enqueueCloudSync();
     if (noteSyncState === "synced") {
-      showToast(isEditing ? "✏️ ההערה עודכנה בענן!" : "💬 ההערה נשלחה ונשמרה בענן!");
+      showToast(isEditing ? "ההערה עודכנה" : "ההערה נשמרה בענן");
     }
   }
 
@@ -4111,11 +4111,11 @@
 
     const labelSpan = document.createElement("span");
     if (composer.editReplyId) {
-      labelSpan.textContent = `✏️ עריכת תגובה בתור ${userIdentity.emoji} ${userIdentity.name}`;
+      labelSpan.textContent = `עריכת תגובה בתור ${userIdentity.emoji} ${userIdentity.name}`;
     } else if (composer.replyToAuthor) {
       labelSpan.textContent = `↩️ תגובה ל-${composer.replyToAuthor} בתור ${userIdentity.emoji} ${userIdentity.name}`;
     } else {
-      labelSpan.textContent = `💬 תגובה בתור ${userIdentity.emoji} ${userIdentity.name}`;
+      labelSpan.textContent = `תגובה בתור ${userIdentity.emoji} ${userIdentity.name}`;
     }
 
     const cancelBtn = document.createElement("button");
@@ -4154,7 +4154,7 @@
     sendBtn.type = "button";
     sendBtn.className = "btn-primary note-send-btn";
     sendBtn.title = composer.editReplyId ? "שמור תגובה" : "שלח תגובה (Enter)";
-    sendBtn.textContent = composer.editReplyId ? "💾" : "שלח";
+    sendBtn.textContent = composer.editReplyId ? "שמור" : "שלח";
     sendBtn.onclick = submitNoteReply;
 
     const fmtToolbar = createNoteFormatToolbarEl(ta);
@@ -4202,7 +4202,7 @@
       refs.arrowEl.textContent = expanded
         ? "הסתר הערות 🔼"
         : notesList.length > 0
-        ? "הצג הערות 🔽"
+        ? "הצג הערות"
         : "הוסף הערה 🔽";
     }
 
@@ -4213,7 +4213,7 @@
     if (notesList.length === 0) {
       const emptyMsg = document.createElement("div");
       emptyMsg.className = "community-notes-empty";
-      emptyMsg.textContent = "אין עדיין הערות משותפות לשאלה זו. כתוב הערה למטה והיא תשותף עם כולם!";
+      emptyMsg.textContent = "אין עדיין הערות לשאלה זו";
       listEl.appendChild(emptyMsg);
     } else {
       notesList.forEach((n) => {
@@ -4246,7 +4246,7 @@
         replyBtn.type = "button";
         replyBtn.className = "note-card-action-btn";
         replyBtn.title = "הגב להערה זו";
-        replyBtn.textContent = "💬 הגב";
+        replyBtn.textContent = "הגב";
         replyBtn.onclick = () => openReplyComposer(q.id, n.userId, null, `${n.emoji} ${n.author}`);
         headActions.appendChild(replyBtn);
 
@@ -4255,14 +4255,14 @@
           editBtn.type = "button";
           editBtn.className = "note-card-action-btn";
           editBtn.title = "ערוך את ההערה שלי";
-          editBtn.textContent = "✏️ ערוך";
+          editBtn.textContent = "ערוך";
           editBtn.onclick = () => startEditMyNote(q.id);
 
           const delBtn = document.createElement("button");
           delBtn.type = "button";
           delBtn.className = "note-card-action-btn danger";
           delBtn.title = "מחק את ההערה שלי";
-          delBtn.textContent = "🗑️ מחק";
+          delBtn.textContent = "מחק";
           delBtn.onclick = () => deleteMyNote(q.id);
 
           headActions.append(editBtn, delBtn);
@@ -4274,7 +4274,7 @@
           adminDelBtn.type = "button";
           adminDelBtn.className = "note-card-action-btn danger admin-del";
           adminDelBtn.title = isFullAdmin() ? "מחק הערה כמנהל" : "מחק הערה כמפקח";
-          adminDelBtn.textContent = "🗑️ הסר";
+          adminDelBtn.textContent = "הסר";
           adminDelBtn.onclick = () => adminDeleteNote(q.id, n.userId);
           headActions.appendChild(adminDelBtn);
         }
@@ -4360,7 +4360,7 @@
             rReplyBtn.type = "button";
             rReplyBtn.className = "note-card-action-btn";
             rReplyBtn.title = "הגב לתגובה זו";
-            rReplyBtn.textContent = "💬 הגב";
+            rReplyBtn.textContent = "הגב";
             rReplyBtn.onclick = () => openReplyComposer(q.id, n.userId, r.replyId, `${r.emoji} ${r.author}`);
             rActions.appendChild(rReplyBtn);
 
@@ -4369,14 +4369,14 @@
               rEditBtn.type = "button";
               rEditBtn.className = "note-card-action-btn";
               rEditBtn.title = "ערוך תגובה";
-              rEditBtn.textContent = "✏️ ערוך";
+              rEditBtn.textContent = "ערוך";
               rEditBtn.onclick = () => openEditReplyComposer(q.id, n.userId, r);
 
               const rDelBtn = document.createElement("button");
               rDelBtn.type = "button";
               rDelBtn.className = "note-card-action-btn danger";
               rDelBtn.title = "מחק תגובה";
-              rDelBtn.textContent = "🗑️ מחק";
+              rDelBtn.textContent = "מחק";
               rDelBtn.onclick = () => deleteMyNoteReply(q.id, n.userId, r.replyId);
 
               rActions.append(rEditBtn, rDelBtn);
@@ -4385,7 +4385,7 @@
               rAdminDel.type = "button";
               rAdminDel.className = "note-card-action-btn danger admin-del";
               rAdminDel.title = isFullAdmin() ? "מחק תגובה כמנהל" : "מחק תגובה כמפקח";
-              rAdminDel.textContent = "🗑️ הסר";
+              rAdminDel.textContent = "הסר";
               rAdminDel.onclick = () => adminDeleteNoteReply(q.id, n.userId, r.replyId);
               rActions.appendChild(rAdminDel);
             }
@@ -4703,12 +4703,12 @@
       }
       showToast(
         nextRole === "supervisor"
-          ? "🎓 הוגדרת כמפקח! כעת פתוח בפניך דאשבורד למפקח (עריכת שאלות ומודרציה)."
+          ? "הוגדרת כמפקח — נפתחה גישה לדאשבורד מפקח"
           : "ℹ️ הרשאת המפקח שלך הוסרה."
       );
     }
     if (changed) {
-      showToast(`✏️ שם המשתמש שלך עודכן ל־${nextEmoji} ${nextName}`);
+      showToast(`שם המשתמש עודכן ל-${nextEmoji} ${nextName}`);
     }
     return changed || roleChanged;
   }
@@ -4891,7 +4891,7 @@
       cloudProgressDirty = true;
       await pushCloudProgress();
       window.MikbatzCat?.syncProfile?.();
-      showToast("✅ המכשיר חובר מחדש לענן.");
+      showToast("המכשיר חובר מחדש לענן");
     } catch {
       if (textEl) {
         textEl.textContent = "החיבור מחדש לא הצליח. ההתקדמות שמורה בדפדפן; אל תמחקו את נתוני האתר ופנו למנהל האתר.";
@@ -5499,14 +5499,14 @@
       if (data.source === "cloud" && hasCloudRegistrationEligibility()) {
         void fetchMyHelpState();
       }
-      if (showFeedback) showToast("🔄 הנתונים המשותפים רועננו מהענן!");
+      if (showFeedback) showToast("הנתונים המשותפים רועננו");
       return true;
     } catch {
       if (pendingDirtyQIds.size > 0) noteSyncState = "offline";
       if (pendingProblemDirtyQIds.size > 0) problemSyncState = "offline";
       updateNoteSyncBadge();
       updateProblemSyncBadge();
-      if (showFeedback) showToast("⚠️ לא ניתן להתחבר לענן כרגע — מציג מטמון מקומי.");
+      if (showFeedback) showToast("אין חיבור לענן — מוצג מטמון מקומי");
       return false;
     }
   }
@@ -5554,9 +5554,9 @@
     const statusEl = el("problemSyncStatus");
     if (!statusEl) return;
     if (problemSyncState === "saving") statusEl.textContent = "שומר לענן... ⏳";
-    else if (problemSyncState === "offline") statusEl.textContent = "שמור מקומית (אופליין) 💾";
-    else if (problemSyncState === "error") statusEl.textContent = "ממתין לסנכרון ⚠️";
-    else statusEl.textContent = "מסונכרן ☁️";
+    else if (problemSyncState === "offline") statusEl.textContent = "שמור מקומית";
+    else if (problemSyncState === "error") statusEl.textContent = "ממתין לסנכרון";
+    else statusEl.textContent = "מסונכרן";
   }
 
   function updateProblemFlagButton(btnEl, countEl, q) {
@@ -5638,7 +5638,7 @@
     if (currentlyFlagged) {
       showToast(syncOk ? "הסימון הוסר מדיווח הבעיה." : "הסימון הוסר מקומית.");
     } else {
-      showToast(syncOk ? "⚠️ דיווח הבעיה סומן כלא מדויק." : "⚠️ הדיווח סומן מקומית (יסונכרן בענן).");
+      showToast(syncOk ? "דיווח הבעיה סומן כלא מדויק" : "הדיווח סומן מקומית");
     }
   }
 
@@ -5872,7 +5872,7 @@
         const resolveBtn = document.createElement("button");
         resolveBtn.type = "button";
         resolveBtn.className = "help-action-btn" + (item.status === "resolved" ? "" : " is-resolve");
-        resolveBtn.textContent = item.status === "resolved" ? "פתח מחדש" : "הסתדרתי ✓";
+        resolveBtn.textContent = item.status === "resolved" ? "פתח מחדש" : "הסתדרתי";
         resolveBtn.onclick = () => void toggleHelpRequestResolved(q.id);
         actions.appendChild(resolveBtn);
       } else {
@@ -5880,7 +5880,7 @@
         followBtn.type = "button";
         followBtn.className = "help-follow-btn" + (item.isFollowed ? " active" : "");
         followBtn.setAttribute("aria-pressed", String(item.isFollowed));
-        followBtn.textContent = item.isFollowed ? "עוקב ✓" : "עקוב";
+        followBtn.textContent = item.isFollowed ? "עוקב" : "עקוב";
         followBtn.onclick = () => void toggleHelpFollow(item.requestId, q.id);
         actions.appendChild(followBtn);
       }
@@ -6202,7 +6202,7 @@
       followBtn.type = "button";
       followBtn.className = "help-follow-btn" + (item.isFollowed ? " active" : "");
       followBtn.setAttribute("aria-pressed", String(item.isFollowed));
-      followBtn.textContent = item.isFollowed ? "עוקב ✓" : "עקוב";
+      followBtn.textContent = item.isFollowed ? "עוקב" : "עקוב";
       followBtn.onclick = async () => {
         await toggleHelpFollow(item.requestId, qId);
         renderHelpDialogExistingList(qId);
@@ -6243,7 +6243,7 @@
     const resolveBtn = el("btnToggleHelpResolved");
     resolveBtn.classList.toggle("hidden", !mine);
     if (mine) {
-      resolveBtn.textContent = mine.status === "resolved" ? "פתח מחדש" : "הסתדרתי ✓";
+      resolveBtn.textContent = mine.status === "resolved" ? "פתח מחדש" : "הסתדרתי";
     }
     el("btnDeleteHelpRequest").classList.toggle("hidden", !mine);
 
@@ -6517,7 +6517,7 @@
     addBtn.type = "button";
     addBtn.className = "problem-banner-add-btn";
     const mine = problems.find((p) => p.isMine);
-    addBtn.textContent = mine ? "✏️ ערוך דיווח שלי" : "+ הוסף דיווח";
+    addBtn.textContent = mine ? "ערוך דיווח שלי" : "+ הוסף דיווח";
     addBtn.onclick = () => openProblemModal(q.id);
 
     head.append(title, addBtn);
@@ -6564,14 +6564,14 @@
         editBtn.type = "button";
         editBtn.className = "note-card-action-btn";
         editBtn.title = "ערוך דיווח";
-        editBtn.textContent = "✏️ ערוך";
+        editBtn.textContent = "ערוך";
         editBtn.onclick = () => openProblemModal(q.id);
 
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "note-card-action-btn danger";
         delBtn.title = "הסר דיווח";
-        delBtn.textContent = "🗑️ הסר";
+        delBtn.textContent = "הסר";
         delBtn.onclick = () => deleteMyProblemReport(q.id);
 
         meta.append(editBtn, delBtn);
@@ -6581,7 +6581,7 @@
         flagBtn.className = "note-card-action-btn problem-flag-btn" + (hasMyFlag ? " active" : "");
         flagBtn.title = hasMyFlag ? "בטל סימון אי-דיוק" : "סמן דיווח זה כלא מדויק";
         flagBtn.setAttribute("aria-pressed", hasMyFlag ? "true" : "false");
-        flagBtn.textContent = hasMyFlag ? "⚠️ סומן כלא מדויק" : "⚠️ לא מדויק";
+        flagBtn.textContent = hasMyFlag ? "סומן כלא מדויק" : "לא מדויק";
         flagBtn.onclick = () => toggleProblemFlag(q.id, p.userId);
         meta.appendChild(flagBtn);
 
@@ -6591,7 +6591,7 @@
             clearFlagsBtn.type = "button";
             clearFlagsBtn.className = "note-card-action-btn";
             clearFlagsBtn.title = isFullAdmin() ? "נקה סימוני אי-דיוק מדיווח זה כמנהל" : "נקה סימוני אי-דיוק מדיווח זה כמפקח";
-            clearFlagsBtn.textContent = "✓ נקה סימונים";
+            clearFlagsBtn.textContent = "נקה סימונים";
             clearFlagsBtn.onclick = () => adminClearProblemFlags(q.id, p.userId);
             meta.appendChild(clearFlagsBtn);
           }
@@ -6599,7 +6599,7 @@
           adminDelBtn.type = "button";
           adminDelBtn.className = "note-card-action-btn danger admin-del";
           adminDelBtn.title = isFullAdmin() ? "הסר דיווח כמנהל" : "הסר דיווח כמפקח";
-          adminDelBtn.textContent = "🗑️ הסר";
+          adminDelBtn.textContent = "הסר";
           adminDelBtn.onclick = () => adminDeleteProblem(q.id, p.userId);
           meta.appendChild(adminDelBtn);
         }
@@ -6614,7 +6614,7 @@
         const maxNames = 3;
         const namesText = flagsList.slice(0, maxNames).map((f) => `${f.emoji} ${f.author}`).join(", ");
         const extra = flagsList.length > maxNames ? ` +${flagsList.length - maxNames}` : "";
-        flagBanner.textContent = `⚠️ סומן כלא מדויק (${flagsList.length}) · ${namesText}${extra}`;
+        flagBanner.textContent = `סומן כלא מדויק (${flagsList.length}) · ${namesText}${extra}`;
         item.appendChild(flagBanner);
       }
 
@@ -6659,9 +6659,9 @@
       r.checked = r.value === chosenType;
     });
     el("problemDetailInput").value = hasValidMine ? (mine.text || "") : "";
-    el("btnSubmitProblem").textContent = hasValidMine ? "💾 עדכן אזהרה" : "⚠️ פרסם אזהרה לכולם";
+    el("btnSubmitProblem").textContent = hasValidMine ? "עדכן אזהרה" : "פרסם אזהרה לכולם";
     const delBtn = el("btnDeleteMyProblem");
-    delBtn.textContent = hasValidMine ? "🗑️ הסר דיווח שלי" : "🗑️ הסר סימון בעיה";
+    delBtn.textContent = hasValidMine ? "הסר דיווח שלי" : "הסר סימון בעיה";
     delBtn.classList.toggle("hidden", !(hasValidMine || hasProblemFlag));
 
     updateProblemModalFields();
@@ -6719,7 +6719,7 @@
     const trimmed = rawText.trim();
 
     if (info.requireDetail && !trimmed) {
-      showToast(`✏️ נא לפרט: ${info.detailLabel}`);
+      showToast(`נא לפרט: ${info.detailLabel}`);
       el("problemDetailInput").focus();
       return;
     }
@@ -6752,9 +6752,9 @@
 
     await enqueueProblemCloudSync();
     if (problemSyncState === "synced") {
-      showToast("⚠️ הדיווח פורסם ומוצג מעל השאלה לכולם!");
+      showToast("הדיווח פורסם מעל השאלה");
     } else {
-      showToast("⚠️ הדיווח נשמר מקומית ויוצג מעל השאלה.");
+      showToast("הדיווח נשמר מקומית מעל השאלה");
     }
   }
 
@@ -6791,12 +6791,12 @@
 
       await enqueueProblemCloudSync();
       if (problemSyncState === "synced") {
-        showToast("🗑️ הדיווח שלך הוסר.");
+        showToast("הדיווח הוסר");
       }
     } else {
       if (activeProblemModalQId === qId) closeProblemModal();
       refreshActiveQuestionProblemViews();
-      showToast("🗑️ סימון הבעיה הוסר.");
+      showToast("סימון הבעיה הוסר");
     }
   }
 
@@ -7503,7 +7503,7 @@
   };
 
   function uiIconSvg(inner) {
-    return `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+    return `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
   }
 
   const UI_ICONS = {
@@ -7618,7 +7618,7 @@
       const isSelected = activeFilters.exams.has(ex.name);
       const btn = document.createElement("button");
       btn.className = "chip" + (isPractice ? " chip-practice" : "") + (isSelected ? " active" : "") + (showScopedCounts && count === 0 && !isSelected ? " chip-empty" : "");
-      btn.textContent = `${isPractice ? "🎯 " : ""}${ex.name} (${count})`;
+      btn.textContent = `${ex.name} (${count})`;
       btn.onclick = () => {
         hasUserInteractedWithNav = true;
         if (activeFilters.exams.has(ex.name)) activeFilters.exams.delete(ex.name);
@@ -7818,7 +7818,7 @@
     renderFilterChips();
     applyFilters();
     persistStudySession();
-    showToast(`📌 מסונן לפי תת-נושא: ${topic}`);
+    showToast(`מסונן לפי תת-נושא: ${topic}`);
   }
 
   function matchesQuestionStatus(statusKey, q, att, fl, myNote, qCommNotes, qProblems) {
@@ -8477,7 +8477,7 @@
     btn.className = "q-image-to-board-btn";
     btn.title = "העבר תמונה זו ללוח הציור לסימון ישיר";
     btn.setAttribute("aria-label", "העבר תמונה ללוח הציור");
-    btn.innerHTML = `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg><span>ללוח</span>`;
+    btn.innerHTML = `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg><span>ללוח</span>`;
     btn.onclick = (e) => {
       e.stopPropagation();
       void ensureDrawBoard().then((api) => api?.importQuestionImage(src, caption));
@@ -8604,7 +8604,7 @@
         const text = String(cleanedText || "").trim();
         if (!qId || !text) return false;
         if (!isFullAdmin()) {
-          showToast('🔒 פרסום הערת ד"ר חתול לקהילה זמין למנהלים בלבד.');
+          showToast('פרסום הערת ד״ר חתול זמין למנהלים בלבד');
           return false;
         }
         const existingDrNote = communityNotes[qId]?.[DR_HATUL_USER_ID];
@@ -8626,10 +8626,10 @@
             notesExpanded = true;
           }
           refreshActiveNotesUI(qId, false);
-          showToast('הערת ד"ר חתול פורסמה לקהילה 🐱');
+          showToast('הערת ד״ר חתול פורסמה לקהילה');
           return true;
         } catch (err) {
-          showToast(`❌ פרסום ההערה נכשל: ${err?.message || "שגיאה"}`);
+          showToast(`פרסום ההערה נכשל: ${err?.message || "שגיאה"}`);
           return false;
         }
         },
@@ -8749,7 +8749,7 @@
       if (!question.allAccepted && question.correct.includes(index)) {
         const label = document.createElement("span");
         label.className = "recall-correct-label";
-        label.textContent = "✓ תשובה נכונה";
+        label.textContent = "תשובה נכונה";
         label.hidden = true;
         item.append(label);
         correctOptions.push({ item, label });
@@ -9149,7 +9149,7 @@
         .join("<br/>");
       const aiNoticeHtml = getAiAnswerNoticeHtml(q);
       let html = isOk
-        ? `<strong>${UI_ICONS.check}<span>תשובה נכונה!</span></strong>${aiNoticeHtml}`
+        ? `<strong>${UI_ICONS.check}<span>תשובה נכונה</span></strong>${aiNoticeHtml}`
         : `<strong>${UI_ICONS.x}<span>טעות.</span></strong> התשובה הנכונה${aiNoticeHtml}:<br/>${correctLabels}`;
       if (q.allAccepted) {
         html += `<div class="appeal-note">${UI_ICONS.scale}<span>הערת ערעור: כל התשובות התקבלו בשאלה זו.</span></div>`;
@@ -9268,7 +9268,7 @@
       if (currentMode === "drill") {
         const totalDrill = getDrillQuestions().length;
         if (totalDrill === 0) {
-          if (titleEl) titleEl.textContent = "🎉 כל הטעויות תוקנו!";
+          if (titleEl) titleEl.textContent = "כל הטעויות תוקנו";
           if (descEl) descEl.textContent = "אין כרגע שאלות שממתינות בתיקון טעויות.";
           resetBtn?.classList.add("hidden");
         } else {
@@ -9356,7 +9356,7 @@
       pdfLink.classList.remove("hidden");
       const encodedPdf = encodeURI(q.pdf);
       pdfLink.href = q.pdfPage ? `${encodedPdf}#page=${q.pdfPage}` : encodedPdf;
-      pdfLink.textContent = q.pdfPage ? `📖 עמ׳ ${q.pdfPage} במבחן` : "📖 קובץ המבחן";
+      pdfLink.textContent = q.pdfPage ? `עמ׳ ${q.pdfPage} במבחן` : "קובץ המבחן";
     } else {
       pdfLink.classList.add("hidden");
     }
@@ -9411,7 +9411,7 @@
       const hint = document.createElement("button");
       hint.type = "button";
       hint.className = "q-image-hint";
-      hint.textContent = "🔍 לחץ לזום";
+      hint.textContent = "לחץ להגדלה";
       const imgLabel = `${q.exam} · שאלה ${q.num}`;
       const toBoardBtn = createImageToBoardButton(src, imgLabel);
       box.append(img, toBoardBtn, hint);
@@ -9515,20 +9515,20 @@
 
     const aiNoticeHtml = getAiAnswerNoticeHtml(q);
     let html = isCorrect === true
-      ? `✅ <strong>תשובה נכונה!</strong>${aiNoticeHtml}`
+      ? `<strong>תשובה נכונה</strong>${aiNoticeHtml}`
       : isCorrect === false
-      ? `❌ <strong>טעות.</strong> התשובה הנכונה${aiNoticeHtml}:<br/>${correctLabels}`
-      : `💡 <strong>התשובה הנכונה</strong>${aiNoticeHtml}:<br/>${correctLabels}`;
+      ? `<strong>טעות.</strong> התשובה הנכונה${aiNoticeHtml}:<br/>${correctLabels}`
+      : `<strong>התשובה הנכונה</strong>${aiNoticeHtml}:<br/>${correctLabels}`;
 
     if (q.allAccepted) {
-      html += `<div class="appeal-note">⚖️ הערת ערעור: כל התשובות התקבלו בשאלה זו.</div>`;
+      html += `<div class="appeal-note">הערת ערעור: כל התשובות התקבלו בשאלה זו.</div>`;
     } else if (q.appealNote) {
-      html += `<div class="appeal-note">⚖️ הערת ערעור: ${escapeHtml(q.appealNote)}</div>`;
+      html += `<div class="appeal-note">הערת ערעור: ${escapeHtml(q.appealNote)}</div>`;
     }
 
     if (q.explanation || q.topic) {
       const topicHtml = q.topic
-        ? `<button type="button" class="q-topic-tag" data-topic-jump="${escapeHtml(q.topic)}" title="לחץ לתרגול שאלות נוספות מתת-נושא זה">📌 ${escapeHtml(q.topic)}</button>`
+        ? `<button type="button" class="q-topic-tag" data-topic-jump="${escapeHtml(q.topic)}" title="לחץ לתרגול שאלות נוספות מתת-נושא זה">${escapeHtml(q.topic)}</button>`
         : "";
       const expHtml = q.explanation ? `<div class="q-explanation-text">${escapeHtml(q.explanation)}</div>` : "";
       html += `<div class="q-explanation">${topicHtml}${expHtml}</div>`;
@@ -9559,7 +9559,7 @@
       if (isCorrect) {
         progress.drillStreak[q.id] = (progress.drillStreak[q.id] || 0) + 1;
         if (progress.drillStreak[q.id] >= 2) {
-          showToast("🎉 ענית נכון פעמיים! השאלה הושלמה בתיקון טעויות.");
+          showToast("שתי תשובות נכונות ברצף — השאלה הושלמה");
         }
       } else {
         progress.drillStreak[q.id] = 0;
@@ -9830,7 +9830,7 @@
           ? "עדיין אין כרטיסיות ב״הכרטיסיות שלי״"
           : fcState.deck === "answered"
             ? "עוד לא ענית על שאלות בסינון הזה"
-            : "סיימת את החפיסה להיום!";
+            : "סיימת את החפיסה להיום";
       }
       if (el("fcEmptyDesc")) {
         el("fcEmptyDesc").textContent = fcState.deck === "personal"
@@ -9860,23 +9860,23 @@
     if (badgesEl) {
       const badges = [];
       if (isCustom) {
-        badges.push(`<span class="q-badge fc-badge-personal">${card.createdBy === "dr-cat" ? "🐱 ד״ר חתול" : "✍️ כרטיסייה אישית"}</span>`);
+        badges.push(`<span class="q-badge fc-badge-personal">${card.createdBy === "dr-cat" ? "ד״ר חתול" : "כרטיסייה אישית"}</span>`);
       } else {
         badges.push(`<span class="q-badge exam-badge">${escapeHtml(card.exam || "")} · שאלה ${escapeHtml(card.num || "")}</span>`);
       }
       const subjLabel = isCustom ? (card.subject || "אישיות") : formatSubject(getSubject(card));
       badges.push(`<span class="q-badge subject-badge">${escapeHtml(subjLabel)}</span>`);
       if (card.topic) badges.push(`<span class="q-badge fc-badge-topic">${escapeHtml(card.topic)}</span>`);
-      if (cardType === "negative") badges.push(`<span class="q-badge fc-badge-warn">⚠️ שאלת שלילה</span>`);
-      if (cardType === "open_topic") badges.push(`<span class="q-badge fc-badge-info">🧠 שליפה פתוחה</span>`);
-      if (fc?.isLeech?.(srsEntry)) badges.push(`<span class="q-badge fc-badge-leech">🔁 לחיזוק (${srsEntry.lapses}×)</span>`);
+      if (cardType === "negative") badges.push(`<span class="q-badge fc-badge-warn">שאלת שלילה</span>`);
+      if (cardType === "open_topic") badges.push(`<span class="q-badge fc-badge-info">שליפה פתוחה</span>`);
+      if (fc?.isLeech?.(srsEntry)) badges.push(`<span class="q-badge fc-badge-leech">לחיזוק (${srsEntry.lapses}×)</span>`);
       if (!isCustom) {
         const recallCount = getAvailableRecallVariants(card.id).length;
         if (recallCount > 0) {
-          badges.push(`<span class="q-badge fc-badge-hy">🔥 משוחזרת · ${recallCount + 1} מועדים</span>`);
+          badges.push(`<span class="q-badge fc-badge-hy">משוחזרת · ${recallCount + 1} מועדים</span>`);
         }
       }
-      if (fcState.deck === "cram") badges.push(`<span class="q-badge fc-badge-info">⚡ קראם (ללא שינוי SRS)</span>`);
+      if (fcState.deck === "cram") badges.push(`<span class="q-badge fc-badge-info">קראם (ללא שינוי SRS)</span>`);
       badgesEl.innerHTML = badges.join("");
     }
 
@@ -9947,7 +9947,7 @@
         if (hintStepLabel) hintStepLabel.textContent = "";
         if (nextHintBtn) {
           nextHintBtn.disabled = false;
-          nextHintBtn.textContent = "💡 רמז 1: תת-נושא ומילת פתיחה (H)";
+          nextHintBtn.textContent = "רמז 1: תת-נושא ומילת פתיחה (H)";
         }
       } else {
         const h = fc?.buildHintStep ? fc.buildHintStep(card, fcState.hintStep) : null;
@@ -9972,7 +9972,7 @@
             nextHintBtn.textContent = "הוצגו כל הרמזים";
           } else {
             nextHintBtn.disabled = false;
-            nextHintBtn.textContent = fcState.hintStep === 1 ? "💡 רמז 2: 50/50 (H)" : "💡 רמז 3: כל האפשרויות (H)";
+            nextHintBtn.textContent = fcState.hintStep === 1 ? "רמז 2: 50/50 (H)" : "רמז 3: כל האפשרויות (H)";
           }
         }
       }
@@ -10002,9 +10002,9 @@
             `<div class="fc-answer-item"><strong>${HEBREW_LETTERS[idx] || idx + 1}.</strong> ${escapeHtml(card.options?.[idx]?.text || "")}</div>`
           ).join("");
           const appealHtml = card.allAccepted
-            ? `<div class="appeal-note">⚖️ כל התשובות התקבלו בשאלה זו.</div>`
+            ? `<div class="appeal-note">כל התשובות התקבלו בשאלה זו.</div>`
             : card.appealNote
-              ? `<div class="appeal-note">⚖️ ${escapeHtml(card.appealNote)}</div>`
+              ? `<div class="appeal-note">${escapeHtml(card.appealNote)}</div>`
               : "";
           ansBox.innerHTML = `<div class="fc-answer-label">התשובה הנכונה${getAiAnswerNoticeHtml(card)}</div>${correctTexts}${appealHtml}`;
         }
@@ -10064,7 +10064,7 @@
         const qId = isCustom ? card.sourceQuestionId : card.id;
         const notes = qId ? getQuestionCommunityNotesList(qId) : [];
         if (notes.length > 0) {
-          notesSummary.textContent = `💬 הערות קהילה (${notes.length})`;
+          notesSummary.textContent = `הערות קהילה (${notes.length})`;
           notesBody.innerHTML = notes.slice(0, 6).map((n) =>
             `<div class="fc-note-item"><div class="fc-note-author">${escapeHtml(n.emoji || "👤")} ${escapeHtml(n.author || "אנונימי")}</div><div class="fc-note-text">${escapeHtml(n.text || "").replace(/\n/g, "<br>")}</div></div>`
           ).join("");
@@ -10088,8 +10088,8 @@
         if (fcState.ratingMode === "2") {
           rateBar.className = "fc-rate-bar is-fast";
           rateBar.innerHTML =
-            `<button type="button" class="btn-success fc-rate-btn is-good" data-fc-grade="3"><kbd>1</kbd><span class="fc-rate-lbl">ידעתי ✅</span><span class="fc-rate-int">${escapeHtml(fcState.deck === "cram" ? "המשך" : intervals[3])}</span></button>` +
-            `<button type="button" class="btn-danger fc-rate-btn is-again" data-fc-grade="1"><kbd>2</kbd><span class="fc-rate-lbl">לא ידעתי ❌</span><span class="fc-rate-int">${escapeHtml(fcState.deck === "cram" ? "תחזור בסשן" : "חזרה בסשן")}</span></button>`;
+            `<button type="button" class="btn-success fc-rate-btn is-good" data-fc-grade="3"><kbd>1</kbd><span class="fc-rate-lbl">ידעתי</span><span class="fc-rate-int">${escapeHtml(fcState.deck === "cram" ? "המשך" : intervals[3])}</span></button>` +
+            `<button type="button" class="btn-danger fc-rate-btn is-again" data-fc-grade="1"><kbd>2</kbd><span class="fc-rate-lbl">לא ידעתי</span><span class="fc-rate-int">${escapeHtml(fcState.deck === "cram" ? "תחזור בסשן" : "חזרה בסשן")}</span></button>`;
         } else {
           rateBar.className = "fc-rate-bar is-sm2";
           rateBar.innerHTML =
@@ -10161,7 +10161,7 @@
       fcState.index = 0;
       fcState.flipped = false;
       fcState.requeuedNotice = "";
-      showToast("🎉 כל הכבוד! סיימת את כל הכרטיסיות בחפיסה");
+      showToast("סיימת את כל הכרטיסיות בחפיסה");
       renderFlashcardView({ rebuildQueue: false });
     }
     scheduleHomeRefresh();
@@ -10195,7 +10195,7 @@
     fcState.tfPrompt = null;
     fcState.tfGuess = null;
     renderFlashcardView({ rebuildQueue: false });
-    showToast("🔀 תור הכרטיסיות עורבב");
+    showToast("תור הכרטיסיות עורבב");
   }
 
   // Editing an existing card is always allowed; only a new one can hit the limit.
@@ -10245,7 +10245,7 @@
     scheduleHomeRefresh();
     if (rebuildQueue && currentMode === "flashcard") renderFlashcardView({ rebuildQueue: true, keepCardId });
     if (!silent) {
-      showToast(existing ? "✓ הכרטיסייה עודכנה" : "💾 נשמר ב״הכרטיסיות שלי״", {
+      showToast(existing ? "הכרטיסייה עודכנה" : "נשמר ב״הכרטיסיות שלי״", {
         actionLabel: currentMode === "flashcard" && fcState.deck === "personal" ? "" : "פתח בכרטיסיות שלי",
         onAction: () => {
           openFlashcardsDeck("personal");
@@ -10347,7 +10347,7 @@
   // Opens the approval dialog once nothing else is in the way; nothing is saved until the student approves.
   function presentDrCatFlashcardDraft(draft, onSaved) {
     if (currentMode === "exam" && simState.active) {
-      showToast("🐱 הכרטיסייה מד״ר חתול מוכנה — היא מחכה בשיחה שלו לאחר הסימולציה.", { duration: 6000 });
+      showToast("הכרטיסייה מד״ר חתול מוכנה בשיחה שלו לאחר הסימולציה", { duration: 6000 });
       return;
     }
     const openDialog = document.querySelector("dialog[open]");
@@ -10509,7 +10509,7 @@
       };
 
       if (front && back) {
-        api.setTransientMood?.("happy", 2800, "הכרטיסייה מוכנה לאישור! 🃏");
+        api.setTransientMood?.("happy", 2800, "הכרטיסייה מוכנה לאישור");
         presentDrCatFlashcardDraft({ front, back, pearl, subject, topic, sourceQuestionId }, onSaved);
         return null;
       }
@@ -10609,8 +10609,7 @@
         const power = Math.min(1, (streak - 1) / 14);
         streakEl.classList.add(tier);
         streakEl.style.setProperty("--streak-power", power.toFixed(3));
-        const icon = streak >= 12 ? "👑🔥" : streak >= 5 ? "⚡🔥" : "🔥";
-        const text = streak >= 3 ? `${icon} ${streak} ברצף!` : `${icon} רצף ${streak}`;
+        const text = `רצף ${streak}`;
         if (streakEl.textContent !== text) {
           streakEl.textContent = text;
           void streakEl.offsetWidth;
@@ -10727,7 +10726,7 @@
       .filter(Boolean)
       .sort((a, b) => b.score - a.score);
     if (!scored.length) {
-      showToast("🎉 אין שאלות חלשות ברשימה הנוכחית — שלטת בכולן");
+      showToast("אין שאלות חלשות ברשימה הנוכחית");
       return;
     }
     const pick = scored[0];
@@ -10735,7 +10734,7 @@
     hasUserInteractedWithNav = true;
     renderQuestion();
     persistStudySession();
-    showToast(`🧭 ${formatSubject(getSubject(pick.q))} — הנושא שהכי שווה לחזק עכשיו`);
+    showToast(`${formatSubject(getSubject(pick.q))} — הנושא המומלץ לחיזוק`);
   }
   function initSmartNext() {
     const btn = el("btnSmartNext");
@@ -10799,9 +10798,9 @@
     const modes = [["home", "🏠 בית"], ["practice", "📚 תרגול"], ["exam", "⏱️ סימולציית מבחן"], ["drill", "🎯 תיקון טעויות"], ["flashcard", "🃏 כרטיסיות"], ["analytics", "📊 אנליטיקה"], ["leaderboard", "🏆 לידרבורד"], ["wisdom", "👥 חכמת ההמונים"]];
     const actions = modes.map(([mode, label]) => ({ label, hint: "מצב", run: () => switchMode(mode, { fromUser: true }) }));
     actions.push(
-      { label: "🧭 השאלה הבאה שהכי שווה", hint: "פעולה", run: () => smartNext() },
-      { label: "📋 סיכום סשן", hint: "פעולה", run: () => openSessionSummary() },
-      { label: "🎯 מצב ריכוז", hint: "פעולה", run: () => setFocusMode(!focusModeEnabled) },
+      { label: "השאלה המומלצת הבאה", hint: "פעולה", run: () => smartNext() },
+      { label: "סיכום סשן", hint: "פעולה", run: () => openSessionSummary() },
+      { label: "מצב ריכוז", hint: "פעולה", run: () => setFocusMode(!focusModeEnabled) },
     );
     for (const subj of getUniqueSubjects()) {
       actions.push({
@@ -10816,7 +10815,7 @@
           renderFilterChips();
           applyFilters();
           persistStudySession();
-          showToast(`📌 מסונן לפי מקצוע: ${formatSubject(subj)}`);
+          showToast(`מסונן לפי מקצוע: ${formatSubject(subj)}`);
         },
       });
     }
@@ -10963,7 +10962,7 @@
           currentIndex = idxOfPrev;
           renderQuestion();
           persistStudySession();
-          showToast("הגעת לסוף הרשימה!");
+          showToast("הגעת לסוף הרשימה");
         }
       } else {
         currentIndex = prevIdx < filteredList.length ? prevIdx : filteredList.length - 1;
@@ -10978,7 +10977,7 @@
       persistStudySession();
     } else {
       persistStudySession();
-      showToast("הגעת לסוף הרשימה!");
+      showToast("הגעת לסוף הרשימה");
     }
   }
 
@@ -10997,7 +10996,7 @@
     currentIndex = 0;
     renderQuestion();
     persistStudySession();
-    showToast("🔀 סדר השאלות עורבב!");
+    showToast("סדר השאלות עורבב");
   }
 
   function toggleShuffleOptions() {
@@ -11005,7 +11004,7 @@
     setShuffleOptionsEnabled(!shuffleOptionsEnabled);
     renderQuestion();
     persistStudySession();
-    showToast(shuffleOptionsEnabled ? "🎲 ערבוב מסיחים הופעל" : "סדר מסיחים מקורי");
+    showToast(shuffleOptionsEnabled ? "ערבוב מסיחים הופעל" : "סדר מסיחים מקורי");
   }
 
   function resetStudySessionToStart() {
@@ -11053,7 +11052,7 @@
     initExamSetup();
     switchMode("practice", { persist: false });
     persistStudySession({ syncCloud: true });
-    showToast("🔄 התחלת מהתחלה (שאלה 1)");
+    showToast("חזרה לשאלה 1");
   }
 
   function applyStudySessionState(session, { showToastInfo = false, fromOtherDevice = false, goToStudy = false } = {}) {
@@ -11133,13 +11132,13 @@
       const curQ = filteredList[currentIndex];
       const loc = curQ ? `${curQ.exam} שאלה ${curQ.num}` : "";
       if (fromOtherDevice) {
-        showToast(loc ? `☁️ המשכת מהמכשיר האחר · ${loc}` : "☁️ המשכת מהמכשיר האחר", {
+        showToast(loc ? `המשכת מהמכשיר האחר · ${loc}` : "המשכת מהמכשיר האחר", {
           actionLabel: "התחל מהתחלה",
           onAction: resetStudySessionToStart,
           duration: 6000,
         });
       } else {
-        showToast(loc ? `📌 חזרת אל ${loc}` : "📌 חזרת למקום בו עצרת", {
+        showToast(loc ? `חזרת אל ${loc}` : "חזרת למקום בו עצרת", {
           actionLabel: "התחל מהתחלה",
           onAction: resetStudySessionToStart,
           duration: 5000,
@@ -11305,7 +11304,7 @@
         : "בחן את עצמך בתנאי מבחן אמיתיים: ללא חשיפת תשובות עד להגשה, עם טיימר ומפת שאלות.";
     }
     const startBtn = el("btnStartSim");
-    if (startBtn) startBtn.textContent = enabled ? "🎯 התחל תרגול סימולציה" : "🚀 התחל סימולציה";
+    if (startBtn) startBtn.textContent = enabled ? "התחל תרגול סימולציה" : "התחל סימולציה";
   }
 
   function updateSimModeHud() {
@@ -11331,21 +11330,21 @@
       .join("<br/>");
     const aiNoticeHtml = getAiAnswerNoticeHtml(q);
     let html = isCorrect
-      ? `✅ <strong>תשובה נכונה!</strong>${aiNoticeHtml}`
-      : `❌ <strong>טעות.</strong> התשובה הנכונה${aiNoticeHtml}:<br/>${correctLabels}`;
+      ? `<strong>תשובה נכונה</strong>${aiNoticeHtml}`
+      : `<strong>טעות.</strong> התשובה הנכונה${aiNoticeHtml}:<br/>${correctLabels}`;
     if (q.allAccepted) {
-      html += `<div class="appeal-note">⚖️ הערת ערעור: כל התשובות התקבלו בשאלה זו.</div>`;
+      html += `<div class="appeal-note">הערת ערעור: כל התשובות התקבלו בשאלה זו.</div>`;
     } else if (q.appealNote) {
-      html += `<div class="appeal-note">⚖️ הערת ערעור: ${escapeHtml(q.appealNote)}</div>`;
+      html += `<div class="appeal-note">הערת ערעור: ${escapeHtml(q.appealNote)}</div>`;
     }
     if (q.explanation || q.topic) {
       const topicHtml = q.topic
-        ? `<span class="q-topic-tag">📌 ${escapeHtml(q.topic)}</span>`
+        ? `<span class="q-topic-tag">${escapeHtml(q.topic)}</span>`
         : "";
       const expHtml = q.explanation ? `<div class="q-explanation-text">${escapeHtml(q.explanation)}</div>` : "";
       html += `<div class="q-explanation">${topicHtml}${expHtml}</div>`;
     }
-    html += `<div class="sim-practice-lock-note">🔒 התשובה ננעלה בתרגול סימולציה.</div>`;
+    html += `<div class="sim-practice-lock-note">התשובה ננעלה בתרגול סימולציה</div>`;
     return `<div class="q-feedback sim-practice-feedback ${isCorrect ? "correct" : "wrong"}" role="status" aria-live="polite">${html}</div>`;
   }
 
@@ -11369,7 +11368,7 @@
     const isCont = Boolean(simState.continuousView);
     btn.classList.toggle("active", isCont);
     btn.setAttribute("aria-pressed", isCont ? "true" : "false");
-    btn.textContent = isCont ? "📄 שאלה אחת" : "📜 ברצף";
+    btn.textContent = isCont ? "שאלה אחת" : "ברצף";
     btn.title = isCont
       ? "עבור לתצוגת שאלה אחת בכל פעם"
       : "הצג את כל השאלות ברצף (גלילה)";
@@ -11742,7 +11741,7 @@
         const isActive = hadInitializedExams ? prevExams.has(ex.name) : true;
         btn.className = "chip" + (isPractice ? " chip-practice" : "") + (isActive ? " active" : "");
         btn.dataset.exam = ex.name;
-        btn.textContent = isPractice ? `🎯 ${ex.name}` : ex.name;
+        btn.textContent = ex.name;
         btn.title = `${ex.name} (${ex.expectedCount} שאלות)`;
         btn.onclick = () => {
           btn.classList.toggle("active");
@@ -12047,7 +12046,7 @@
     startSimTimer();
     if (!simState.active) return;
     renderSimQuestion();
-    showToast("⏱️ הסימולציה שוחזרה מהמקום שבו עצרת!");
+    showToast("הסימולציה שוחזרה");
   }
 
   function startSimulation({
@@ -12178,7 +12177,7 @@
     if (toggleBtn) {
       toggleBtn.classList.remove("hidden");
       toggleBtn.setAttribute("aria-pressed", simState.timerHidden ? "true" : "false");
-      toggleBtn.textContent = simState.timerHidden ? "👁️ הצג" : "הסתר";
+      toggleBtn.textContent = simState.timerHidden ? "הצג" : "הסתר";
       toggleBtn.title = simState.timerHidden ? "הצג את הטיימר" : "הסתר את הטיימר";
       toggleBtn.setAttribute("aria-label", simState.timerHidden ? "הצג טיימר" : "הסתר טיימר");
     }
@@ -12315,7 +12314,7 @@
             <span class="q-position tabular-text">שאלה ${idx + 1} מתוך ${simState.questions.length}</span>
             ${renderQuestionFactsHtml([getSubject(q), q.exam])}
             ${renderDifficultyBadgeHtml(q)}
-            ${simState.practiceMode ? `<span class="q-badge sim-practice-badge">🎯 תרגול סימולציה</span>` : ""}
+            ${simState.practiceMode ? `<span class="q-badge sim-practice-badge">תרגול סימולציה</span>` : ""}
           </div>
         </div>
         <div class="q-flags-wrap" role="group" aria-label="כלים לשאלה">
@@ -12442,7 +12441,7 @@
     footer.className = "continuous-footer card";
     footer.innerHTML = `
       <span id="simContinuousFooterSummary" class="tabular-text">נענו ${simState.answers.size} מתוך ${simState.questions.length} שאלות</span>
-      <button type="button" class="btn-danger" id="btnSubmitSimBottom">🏁 הגש מבחן</button>
+      <button type="button" class="btn-danger" id="btnSubmitSimBottom">הגש מבחן</button>
     `;
     footer.querySelector("#btnSubmitSimBottom").onclick = () => el("btnSubmitSim")?.click();
     list.appendChild(footer);
@@ -12474,13 +12473,13 @@
               <span class="q-position tabular-text">שאלה ${simState.currentIndex + 1} מתוך ${simState.questions.length}</span>
               ${renderQuestionFactsHtml([getSubject(q), q.exam])}
               ${renderDifficultyBadgeHtml(q)}
-              ${simState.practiceMode ? `<span class="q-badge sim-practice-badge">🎯 תרגול סימולציה</span>` : ""}
+              ${simState.practiceMode ? `<span class="q-badge sim-practice-badge">תרגול סימולציה</span>` : ""}
             </div>
           </div>
           <div class="q-flags-wrap" role="group" aria-label="כלים לשאלה">
             <div class="q-flags">
               <button type="button" class="flag-btn drawboard-toggle-btn" id="simDrawBoardBtn" title="לוח ציור אישי לצד השאלה (D)" aria-label="פתח או סגור לוח ציור אישי" aria-pressed="false">
-                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 19l7-7 3 3-7 7-3-3z" />
                   <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
                   <path d="M2 2l7.586 7.586" />
@@ -12511,13 +12510,13 @@
         ${buildSimPracticeFeedbackHtml(q, order)}
         <div class="q-nav-footer">
           <button type="button" class="btn-secondary nav-prev-btn" id="simPrevBtn">
-            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
             <span>הקודמת</span>
           </button>
           <div class="q-nav-center"></div>
           <button type="button" class="btn-primary nav-next-btn" id="simNextBtn">
             <span>הבאה</span>
-            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
           </button>
         </div>
       </article>
@@ -12798,7 +12797,7 @@
       weakStripEl.classList.add("hidden");
       listEl.innerHTML = `
         <div class="exam-history-empty">
-          <div class="exam-history-empty-ico" aria-hidden="true">📝</div>
+          
           <div>
             <strong>עדיין לא הוגשו סימולציות</strong>
             <p class="muted">השלם והגש סימולציה כדי לעקוב כאן אחרי הציונים שלך, לזהות במה טעית ולעבור שוב על כל השאלות והטעויות.</p>
@@ -12853,22 +12852,22 @@
     kpisEl.classList.remove("hidden");
     kpisEl.innerHTML = `
       <div class="kpi-card">
-        <div class="kpi-label">🧪 סימולציות שבוצעו</div>
+        <div class="kpi-label">סימולציות שבוצעו</div>
         <div class="kpi-value">${allHistory.length}</div>
         <div class="kpi-sub">${fullCount} מלאים · ${customCount} מותאמות</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">📈 ציון ממוצע</div>
+        <div class="kpi-label">ציון ממוצע</div>
         <div class="kpi-value">${avgScore}%</div>
         <div class="kpi-sub">${escapeHtml(trendLabel)}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">🏆 הציון הגבוה ביותר</div>
+        <div class="kpi-label">ציון שיא</div>
         <div class="kpi-value">${bestScore}%</div>
         <div class="kpi-sub">מתוך ${allHistory.length} סימולציות</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">❌ סה״כ טעויות ודילוגים</div>
+        <div class="kpi-label">טעויות ודילוגים</div>
         <div class="kpi-value">${totalWrongAndSkipped}</div>
         <div class="kpi-sub">בכל הסימולציות יחד</div>
       </div>
@@ -12888,7 +12887,7 @@
         })
         .join("");
       weakStripEl.innerHTML = `
-        <span class="exam-weak-title">🎯 במה טעית הכי הרבה בסימולציות:</span>
+        <span class="exam-weak-title">נושאים עם מרבית הטעויות בסימולציות</span>
         <div class="exam-weak-pills">${pillsHtml}</div>
       `;
     } else {
@@ -12934,7 +12933,7 @@
                 `<button type="button" class="exam-subj-mistake-pill" data-sim-id="${escapeHtml(entry.id)}" data-subj="${escapeHtml(st.subject)}" title="לחץ כדי לעבור על הטעויות במקצוע זה"><span>${escapeHtml(formatSubject(st.subject))}</span><strong>${st.mistakes}/${st.total}</strong></button>`
             )
             .join("")
-        : `<span class="exam-perfect-pill">🎉 100% הצלחה — ללא טעויות!</span>`;
+        : `<span class="exam-perfect-pill">100% הצלחה ללא טעויות</span>`;
 
       const primaryReviewLabel = analysis.mistakesCount > 0
         ? `❌ הסתכל על הטעויות (${analysis.mistakesCount})`
@@ -12951,19 +12950,19 @@
             <div class="exam-history-title-row">
               <strong class="exam-history-title">${escapeHtml(entry.label || "סימולציה")}</strong>
               <span class="exam-history-type-badge">${typeLabel}</span>
-              ${entry.practiceMode ? `<span class="exam-history-type-badge sim-practice-history-badge">🎯 תרגול סימולציה</span>` : ""}
+              ${entry.practiceMode ? `<span class="exam-history-type-badge sim-practice-history-badge">תרגול סימולציה</span>` : ""}
             </div>
             <div class="exam-history-meta tabular-text">
-              <span>📅 ${escapeHtml(formatSimDate(entry.completedAt))}</span>
+              <span>${escapeHtml(formatSimDate(entry.completedAt))}</span>
               <span>${escapeHtml(timeText)}</span>
-              ${entry.shuffleOpts ? `<span>🎲 מסיחים מעורבבים</span>` : ""}
+              ${entry.shuffleOpts ? `<span>מסיחים מעורבבים</span>` : ""}
             </div>
             <div class="exam-history-counts tabular-text">
-              <span class="hist-stat ok">✅ ${analysis.correctCount} נכונות</span>
-              <span class="hist-stat wrong">❌ ${analysis.wrongCount} טעויות</span>
+              <span class="hist-stat ok">${analysis.correctCount} נכונות</span>
+              <span class="hist-stat wrong">${analysis.wrongCount} טעויות</span>
               ${analysis.skippedCount > 0 ? `<span class="hist-stat skip">⏭️ ${analysis.skippedCount} דילוגים</span>` : ""}
-              ${analysis.unsureCount > 0 ? `<span class="hist-stat unsure">🤔 ${analysis.unsureCount} התלבטויות</span>` : ""}
-              ${analysis.flaggedCount > 0 ? `<span class="hist-stat flag">🚩 ${analysis.flaggedCount} לבדיקה</span>` : ""}
+              ${analysis.unsureCount > 0 ? `<span class="hist-stat unsure">${analysis.unsureCount} התלבטויות</span>` : ""}
+              ${analysis.flaggedCount > 0 ? `<span class="hist-stat flag">${analysis.flaggedCount} לבדיקה</span>` : ""}
             </div>
             <div class="exam-history-mistakes-row">
               <span class="exam-history-mistakes-label">במה טעית:</span>
@@ -12974,8 +12973,8 @@
 
         <div class="exam-history-actions">
           <button type="button" class="btn-primary btn-sm" data-action="review-primary">${primaryReviewLabel}</button>
-          <button type="button" class="btn-secondary btn-sm" data-action="results">👁️ פירוט מלא</button>
-          <button type="button" class="btn-secondary btn-sm" data-action="retake">🔄 בצע שוב</button>
+          <button type="button" class="btn-secondary btn-sm" data-action="results">פירוט מלא</button>
+          <button type="button" class="btn-secondary btn-sm" data-action="retake">בצע שוב</button>
           <button type="button" class="btn-ghost btn-sm exam-history-del-btn" data-action="delete" title="מחק סימולציה מההיסטוריה" aria-label="מחק סימולציה">🗑️</button>
         </div>
       `;
@@ -13028,7 +13027,7 @@
     } else {
       renderExamHistory();
     }
-    showToast("🗑️ הסימולציה נמחקה מההיסטוריה.");
+    showToast("הסימולציה נמחקה");
   }
 
   function retakeSimulation(entry) {
@@ -13127,7 +13126,7 @@
         <div class="sim-results-meta muted tabular-text">
           <span>${escapeHtml(formatSimDate(entry.completedAt))}</span>
           <span>${escapeHtml(timeText)}</span>
-          ${entry.practiceMode ? `<span>🎯 תרגול סימולציה</span>` : ""}
+          ${entry.practiceMode ? `<span>תרגול סימולציה</span>` : ""}
         </div>
       </div>
 
@@ -13144,12 +13143,12 @@
       ${simCatCardHtml}
 
       <div class="sim-results-actions">
-        <button type="button" class="btn-primary" id="btnOpenSimReviewMistakes" ${analysis.mistakesCount === 0 ? "hidden" : ""}>❌ עבור על הטעויות והדילוגים (${analysis.mistakesCount})</button>
+        <button type="button" class="btn-primary" id="btnOpenSimReviewMistakes" ${analysis.mistakesCount === 0 ? "hidden" : ""}>עבור על הטעויות והדילוגים (${analysis.mistakesCount})</button>
         <button type="button" class="${analysis.mistakesCount === 0 && analysis.unsureCount === 0 ? "btn-primary" : "btn-secondary"}" id="btnOpenSimReviewAll">📋 עבור על כל השאלות במבחן (${analysis.totalCount})</button>
         ${analysis.unsureCount > 0 ? `<button type="button" class="${analysis.mistakesCount ? "btn-secondary" : "btn-primary"}" id="btnOpenSimReviewUnsure">🤔 עבור על התלבטויות (${analysis.unsureCount})</button>` : ""}
         <button type="button" class="btn-secondary" id="btnReviewSimWrongPractice" ${wrongAndSkippedIds.length === 0 ? "hidden" : ""}>נסה לפתור אותן שוב (${wrongAndSkippedIds.length})</button>
-        ${showCombinedBtn ? `<button type="button" class="btn-secondary" id="btnReviewSimWrongAndUnsure">🎯 תרגל טעויות והתלבטויות (${wrongOrUnsureIds.length})</button>` : ""}
-        <button type="button" class="btn-secondary" id="btnRetakeSimFromResults">🔄 בצע סימולציה זו שוב</button>
+        ${showCombinedBtn ? `<button type="button" class="btn-secondary" id="btnReviewSimWrongAndUnsure">תרגל טעויות והתלבטויות (${wrongOrUnsureIds.length})</button>` : ""}
+        <button type="button" class="btn-secondary" id="btnRetakeSimFromResults">בצע סימולציה זו שוב</button>
         <button type="button" class="btn-ghost btn-sm" id="btnNewSim">🆕 סימולציה חדשה</button>
       </div>
       <h3 style="margin-top:18px;">פילוח לפי מקצוע (במה טעית וכמה)</h3>
@@ -13260,12 +13259,12 @@
 
     const filterDefs = [
       { key: "all", label: `הכל (${analysis.totalCount})` },
-      { key: "wrong_skipped", label: `❌ טעויות ודילוגים (${analysis.mistakesCount})` },
+      { key: "wrong_skipped", label: `טעויות ודילוגים (${analysis.mistakesCount})` },
       { key: "wrong", label: `טעויות בלבד (${analysis.wrongCount})` },
       { key: "skipped", label: `דילוגים (${analysis.skippedCount})` },
-      { key: "correct", label: `✅ נכונות (${analysis.correctCount})` },
-      { key: "unsure", label: `🤔 התלבטויות (${analysis.unsureCount})` },
-      { key: "flagged", label: `🚩 לבדיקה (${analysis.flaggedCount})` },
+      { key: "correct", label: `נכונות (${analysis.correctCount})` },
+      { key: "unsure", label: `התלבטויות (${analysis.unsureCount})` },
+      { key: "flagged", label: `לבדיקה (${analysis.flaggedCount})` },
     ];
 
     const activeFilters = simReviewState.filters instanceof Set ? simReviewState.filters : new Set();
@@ -13303,8 +13302,8 @@
           </div>
         </div>
         <div class="sim-review-head-actions">
-          <button type="button" class="btn-secondary btn-sm" id="btnToggleSimReviewGrid" aria-expanded="${gridOpen ? "true" : "false"}">🗺️ מפת שאלות</button>
-          <button type="button" class="btn-ghost btn-sm" id="btnOpenSimResultsFromReview">📊 סיכום וגרף</button>
+          <button type="button" class="btn-secondary btn-sm" id="btnToggleSimReviewGrid" aria-expanded="${gridOpen ? "true" : "false"}">מפת שאלות</button>
+          <button type="button" class="btn-ghost btn-sm" id="btnOpenSimResultsFromReview">סיכום וגרף</button>
         </div>
       </div>
       <div class="sim-review-filters-row">
@@ -13416,18 +13415,18 @@
             <span id="simReviewNotesToggleTitle">הערות ופנינים לשאלה זו</span>
             <div class="notes-authors-preview" id="simReviewNotesAuthorsPreview"></div>
           </div>
-          <span class="notes-toggle-arrow" id="simReviewNotesToggleArrow">הצג הערות 🔽</span>
+          <span class="notes-toggle-arrow" id="simReviewNotesToggleArrow">הצג הערות</span>
         </button>
 
         <div class="notes-drawer hidden" id="simReviewNotesDrawer">
           <div class="community-notes-list" id="simReviewCommunityNotesList"></div>
           <div class="my-note-editor">
             <div class="my-note-header">
-              <label for="simReviewNoteInput" id="simReviewMyNoteLabel">📝 ההערה שלי:</label>
+              <label for="simReviewNoteInput" id="simReviewMyNoteLabel">ההערה שלי</label>
               <div class="my-note-actions">
                 <button type="button" class="link-btn hidden" id="btnSimReviewCancelEditNote">ביטול עריכה</button>
-                <span class="note-sync-status" id="simReviewNoteSyncStatus">☁️ מסונכרן</span>
-                <button type="button" class="link-btn" id="btnSimReviewRefreshNotes" title="רענן הערות מהענן">🔄 רענן</button>
+                <span class="note-sync-status" id="simReviewNoteSyncStatus">מסונכרן</span>
+                <button type="button" class="link-btn" id="btnSimReviewRefreshNotes" title="רענן הערות מהענן">רענן</button>
               </div>
             </div>
             <div class="note-draft-images-strip hidden" id="simReviewNoteDraftImages"></div>
@@ -13445,7 +13444,7 @@
               <input type="file" id="simReviewNoteImageInput" accept="image/*" multiple hidden />
               <button type="button" class="btn-ghost note-attach-btn" id="btnSimReviewAttachNoteImage" title="צרף תמונה (או הדבק Ctrl+V / גרור לכאן)" aria-label="צרף תמונה להערה">📷</button>
               <button type="button" class="btn-primary note-send-btn" id="btnSimReviewSendNote" title="שלח ושמור בענן (Enter)" aria-label="שלח הערה">
-                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <line x1="22" y1="2" x2="11" y2="13" />
                   <polygon points="22 2 15 22 11 13 2 9 22 2" />
                 </svg>
@@ -13528,7 +13527,7 @@
 
     const aiNoticeHtml = getAiAnswerNoticeHtml(q);
     let feedbackCls = "correct";
-    let feedbackLead = `<strong>${UI_ICONS.check}<span>ענית נכון בסימולציה!</span></strong>${aiNoticeHtml}`;
+    let feedbackLead = `<strong>${UI_ICONS.check}<span>תשובה נכונה</span></strong>${aiNoticeHtml}`;
     if (item.isWrong) {
       feedbackCls = "wrong";
       const chosenLetter = HEBREW_LETTERS[item.chosen] || item.chosen + 1;
@@ -13581,7 +13580,7 @@
           <div class="q-flags-wrap" role="group" aria-label="כלים לשאלה">
             <div class="q-flags">
               <button type="button" class="flag-btn drawboard-toggle-btn" id="simReviewDrawBoardBtn" title="לוח ציור אישי לצד השאלה (D)" aria-label="פתח או סגור לוח ציור אישי" aria-pressed="false">
-                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 19l7-7 3 3-7 7-3-3z" />
                   <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
                   <path d="M2 2l7.586 7.586" />
@@ -13625,7 +13624,7 @@
 
         <div class="q-nav-footer">
           <button type="button" class="btn-secondary nav-prev-btn" id="simReviewPrevBtn" ${simReviewState.currentIndex === 0 ? "disabled" : ""}>
-            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
             <span>הקודמת</span>
           </button>
           <div class="q-nav-center">
@@ -13633,7 +13632,7 @@
           </div>
           <button type="button" class="btn-primary nav-next-btn" id="simReviewNextBtn" ${simReviewState.currentIndex >= simReviewState.items.length - 1 ? "disabled" : ""}>
             <span>הבאה</span>
-            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
           </button>
         </div>
       </article>
@@ -13723,7 +13722,7 @@
       } else if (isRightOpt) {
         const tag = document.createElement("span");
         tag.className = "sim-opt-tag ok";
-        tag.textContent = "✓ תשובה נכונה";
+        tag.textContent = "תשובה נכונה";
         btn.appendChild(tag);
       }
 
@@ -13778,10 +13777,10 @@
     const starredCount = Object.values(progress.flags).filter((f) => f.star).length;
 
     el("analyticsKpis").innerHTML = `
-      <div class="kpi-card"><div class="kpi-label">📈 התקדמות כוללת</div><div class="kpi-value"><bdi dir="ltr">${totalSolved} / ${QUESTIONS.length}</bdi></div></div>
-      <div class="kpi-card"><div class="kpi-label">🎯 דיוק מצטבר</div><div class="kpi-value">${acc}%</div></div>
-      <div class="kpi-card"><div class="kpi-label">📅 נפתרו היום</div><div class="kpi-value">${today.answered}</div></div>
-      <div class="kpi-card"><div class="kpi-label">⭐ מועדפים לחזרה</div><div class="kpi-value">${starredCount}</div></div>
+      <div class="kpi-card"><div class="kpi-label">התקדמות כוללת</div><div class="kpi-value"><bdi dir="ltr">${totalSolved.toLocaleString("he-IL")} / ${QUESTIONS.length.toLocaleString("he-IL")}</bdi></div></div>
+      <div class="kpi-card"><div class="kpi-label">דיוק מצטבר</div><div class="kpi-value">${acc}%</div></div>
+      <div class="kpi-card"><div class="kpi-label">נפתרו היום</div><div class="kpi-value">${today.answered}</div></div>
+      <div class="kpi-card"><div class="kpi-label">מועדפים לחזרה</div><div class="kpi-value">${starredCount}</div></div>
     `;
 
     // By subject (with expandable sub-topics accordion when classified)
@@ -13827,7 +13826,7 @@
         .map((r) => `
           <div class="prog-subtopic-row">
             <div class="prog-subtopic-info">
-              <span class="prog-subtopic-name">📌 ${escapeHtml(r.topic)} (${r.total})</span>
+              <span class="prog-subtopic-name">${escapeHtml(r.topic)} (${r.total})</span>
               <span class="prog-subtopic-stats">השלמה: ${r.comp}% · דיוק: ${r.acc !== null ? r.acc + "%" : "—"}</span>
             </div>
             <button type="button" class="btn-xs prog-subtopic-btn" data-analytics-topic="${escapeHtml(r.topic)}">תרגל</button>
@@ -13838,7 +13837,7 @@
         <details class="prog-item prog-accordion">
           <summary class="prog-accordion-summary">
             ${headerBlock}
-            <span class="prog-accordion-hint">📌 ${topicRows.length} תתי-נושא מסווגים — לחץ לפירוט</span>
+            <span class="prog-accordion-hint">${topicRows.length} תתי-נושא מסווגים — לחץ לפירוט</span>
           </summary>
           <div class="prog-subtopics-list">${subListHtml}</div>
         </details>`;
@@ -13868,9 +13867,9 @@
       <p class="muted" style="margin-top:8px;">
         ${weakSubjs.length > 0
           ? `המקצוע שדורש הכי הרבה חיזוק כרגע: <strong>${escapeHtml(formatSubject(weakSubjs[0].s))}</strong> (${Math.round(weakSubjs[0].acc * 100)}% דיוק).`
-          : "פתור כמה שאלות כדי לראות המלצות מותאמות אישית!"}
+          : "פתרון מספר שאלות יציג כאן המלצות מותאמות אישית"}
       </p>
-      <p style="margin-top:10px;">יש לך <strong>${getDrillQuestions().length}</strong> שאלות שממתינות בתיקון טעויות 🔥.</p>
+      <p style="margin-top:10px;">יש לך <strong>${getDrillQuestions().length}</strong> שאלות שממתינות בתיקון טעויות</p>
     `;
 
     // Readiness Matrix (Exam x Subject)
@@ -14040,11 +14039,11 @@
       leaderboardLoaded = true;
       leaderboardError = false;
       leaderboardLastFetchedAt = Date.now();
-      if (showFeedback) showToast("🏆 הדירוג עודכן מהענן!");
+      if (showFeedback) showToast("הדירוג עודכן");
       return true;
     } catch {
       leaderboardError = true;
-      if (showFeedback) showToast("⚠️ לא ניתן לרענן את הלידרבורד כרגע.");
+      if (showFeedback) showToast("לא ניתן לרענן את הדירוג כרגע");
       return false;
     } finally {
       leaderboardLoading = false;
@@ -14184,7 +14183,7 @@
         listMountEl.innerHTML = `
           <div class="lb-empty-state">
             <p class="muted">לא ניתן לטעון כרגע את נתוני הלידרבורד מהענן.</p>
-            <button type="button" class="btn-primary btn-sm" id="btnLbRetryLoad">🔄 נסה שוב</button>
+            <button type="button" class="btn-primary btn-sm" id="btnLbRetryLoad">נסה שוב</button>
           </div>
         `;
         el("btnLbRetryLoad")?.addEventListener("click", () => fetchLeaderboard({ force: true, showFeedback: true }));
@@ -14318,7 +14317,7 @@
       listMountEl.innerHTML = `
         <div class="lb-empty-state">
           <p class="muted">${isNotesSort ? "עדיין לא פורסמו הערות בדירוג." : "עדיין אין שאלות פתורות בדירוג."}</p>
-          <button type="button" class="btn-primary btn-sm" id="btnLbGoPractice">📖 עבור לתרגול</button>
+          <button type="button" class="btn-primary btn-sm" id="btnLbGoPractice">עבור לתרגול</button>
         </div>
       `;
       el("btnLbGoPractice")?.addEventListener("click", () => switchMode("practice"));
@@ -14639,7 +14638,7 @@
     replyBtn.type = "button";
     replyBtn.className = "note-card-action-btn";
     replyBtn.title = "הגב להערה זו";
-    replyBtn.textContent = "💬 הגב";
+    replyBtn.textContent = "הגב";
     replyBtn.onclick = () => openReplyComposer(q.id, n.userId, null, `${n.emoji} ${n.author}`);
     headActions.appendChild(replyBtn);
 
@@ -14648,14 +14647,14 @@
       editBtn.type = "button";
       editBtn.className = "note-card-action-btn";
       editBtn.title = "ערוך את ההערה שלי";
-      editBtn.textContent = "✏️ ערוך";
+      editBtn.textContent = "ערוך";
       editBtn.onclick = () => startEditMyNote(q.id);
 
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "note-card-action-btn danger";
       delBtn.title = "מחק את ההערה שלי";
-      delBtn.textContent = "🗑️ מחק";
+      delBtn.textContent = "מחק";
       delBtn.onclick = () => deleteMyNote(q.id);
 
       headActions.append(editBtn, delBtn);
@@ -14667,7 +14666,7 @@
       adminDelBtn.type = "button";
       adminDelBtn.className = "note-card-action-btn danger admin-del";
       adminDelBtn.title = isFullAdmin() ? "מחק הערה כמנהל" : "מחק הערה כמפקח";
-      adminDelBtn.textContent = "🗑️ הסר";
+      adminDelBtn.textContent = "הסר";
       adminDelBtn.onclick = () => adminDeleteNote(q.id, n.userId);
       headActions.appendChild(adminDelBtn);
     }
@@ -14754,7 +14753,7 @@
         rReplyBtn.type = "button";
         rReplyBtn.className = "note-card-action-btn";
         rReplyBtn.title = "הגב לתגובה זו";
-        rReplyBtn.textContent = "💬 הגב";
+        rReplyBtn.textContent = "הגב";
         rReplyBtn.onclick = () => openReplyComposer(q.id, n.userId, r.replyId, `${r.emoji} ${r.author}`);
         rActions.appendChild(rReplyBtn);
 
@@ -14763,14 +14762,14 @@
           rEditBtn.type = "button";
           rEditBtn.className = "note-card-action-btn";
           rEditBtn.title = "ערוך תגובה";
-          rEditBtn.textContent = "✏️ ערוך";
+          rEditBtn.textContent = "ערוך";
           rEditBtn.onclick = () => openEditReplyComposer(q.id, n.userId, r);
 
           const rDelBtn = document.createElement("button");
           rDelBtn.type = "button";
           rDelBtn.className = "note-card-action-btn danger";
           rDelBtn.title = "מחק תגובה";
-          rDelBtn.textContent = "🗑️ מחק";
+          rDelBtn.textContent = "מחק";
           rDelBtn.onclick = () => deleteMyNoteReply(q.id, n.userId, r.replyId);
 
           rActions.append(rEditBtn, rDelBtn);
@@ -14779,7 +14778,7 @@
           rAdminDel.type = "button";
           rAdminDel.className = "note-card-action-btn danger admin-del";
           rAdminDel.title = isFullAdmin() ? "מחק תגובה כמנהל" : "מחק תגובה כמפקח";
-          rAdminDel.textContent = "🗑️ הסר";
+          rAdminDel.textContent = "הסר";
           rAdminDel.onclick = () => adminDeleteNoteReply(q.id, n.userId, r.replyId);
           rActions.appendChild(rAdminDel);
         }
@@ -14924,7 +14923,7 @@
       attachBtn.className = "btn-ghost btn-sm note-attach-btn";
       attachBtn.title = "צרף תמונה (או הדבק Ctrl+V / גרור לכאן)";
       attachBtn.setAttribute("aria-label", "צרף תמונה להערה");
-      attachBtn.textContent = "📷 צרף תמונה";
+      attachBtn.textContent = "צרף תמונה";
       attachBtn.onclick = () => {
         fileInput.value = "";
         fileInput.click();
@@ -14938,7 +14937,7 @@
       const saveBtn = document.createElement("button");
       saveBtn.type = "button";
       saveBtn.className = "btn-primary btn-sm";
-      saveBtn.textContent = "💾 שמור הערה";
+      saveBtn.textContent = "שמור הערה";
       saveBtn.onclick = () => submitNoteFor(q, ta);
       actionsRow.append(attachBtn, fileInput, saveBtn);
 
@@ -14955,7 +14954,7 @@
       const addBtn = document.createElement("button");
       addBtn.type = "button";
       addBtn.className = "note-card-action-btn";
-      addBtn.textContent = "➕ הוסף הערה משלי";
+      addBtn.textContent = "הוסף הערה משלי";
       addBtn.onclick = () => {
         noteDrafts[q.id] = "";
         editingNoteQIds.add(q.id);
@@ -15007,7 +15006,7 @@
     if ((Array.isArray(q.correct) && q.correct.length > 1) || q.allAccepted) {
       const appealBadge = document.createElement("span");
       appealBadge.className = "q-badge appeal-badge";
-      appealBadge.textContent = "⚖️ שאלת ערעור";
+      appealBadge.textContent = "שאלת ערעור";
       metaRow.appendChild(appealBadge);
     }
 
@@ -15018,7 +15017,7 @@
       pdfLink.href = q.pdfPage ? `${encodedPdf}#page=${q.pdfPage}` : encodedPdf;
       pdfLink.target = "_blank";
       pdfLink.rel = "noopener noreferrer";
-      pdfLink.textContent = q.pdfPage ? `📖 עמ׳ ${q.pdfPage} במבחן` : "📖 קובץ המבחן";
+      pdfLink.textContent = q.pdfPage ? `עמ׳ ${q.pdfPage} במבחן` : "קובץ המבחן";
       metaRow.appendChild(pdfLink);
     }
 
@@ -15044,7 +15043,7 @@
         const hint = document.createElement("button");
         hint.type = "button";
         hint.className = "q-image-hint";
-        hint.textContent = "🔍 לחץ לזום";
+        hint.textContent = "לחץ להגדלה";
         const imgLabel = `${q.exam} · שאלה ${q.num}`;
         box.append(img, hint);
         box.onclick = () => {
@@ -15081,7 +15080,7 @@
       if (isCorrect) {
         const pill = document.createElement("span");
         pill.className = "wisdom-correct-pill";
-        pill.textContent = q.aiAnswers ? "✓ נכונה (נקבעה ע״י AI)" : "✓ נכונה";
+        pill.textContent = q.aiAnswers ? "נכונה (נקבעה ע״י AI)" : "נכונה";
         optEl.appendChild(pill);
       }
 
@@ -15324,7 +15323,7 @@
         const resetBtn = document.createElement("button");
         resetBtn.type = "button";
         resetBtn.className = "btn-primary btn-sm";
-        resetBtn.textContent = "🔄 הצג את כל השאלות עם הערות";
+        resetBtn.textContent = "הצג את כל השאלות עם הערות";
         resetBtn.onclick = () => {
           wisdomState.exams.clear();
           wisdomState.subjects.clear();
@@ -15821,7 +15820,7 @@
       const zipBytes = exporter.buildZipArchive(files);
       const blob = new Blob([zipBytes], { type: "application/zip" });
       triggerBlobDownload(blob, `${baseName}.zip`);
-      showToast(`🗂️ הורד ארכיון ZIP עם ${files.length - 1} קבצים (${items.length} שאלות)!`);
+      showToast(`הורד ארכיון ZIP עם ${files.length - 1} קבצים (${items.length} שאלות)`);
       return;
     }
 
@@ -15829,7 +15828,7 @@
       const csv = exporter.buildCsvOutput(items, exportState, ctx);
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
       triggerBlobDownload(blob, `${baseName}.csv`);
-      showToast(`📊 הורד קובץ CSV עם ${items.length} שאלות!`);
+      showToast(`הורד קובץ CSV עם ${items.length} שאלות`);
       return;
     }
 
@@ -15837,7 +15836,7 @@
       const jsonStr = exporter.buildJsonOutput(items, exportState, ctx);
       const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
       triggerBlobDownload(blob, `${baseName}.json`);
-      showToast(`🧾 הורד קובץ JSON עם ${items.length} שאלות!`);
+      showToast(`הורד קובץ JSON עם ${items.length} שאלות`);
       return;
     }
 
@@ -15845,7 +15844,7 @@
     const md = exporter.buildMarkdownDocument(items, exportState, ctx);
     const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
     triggerBlobDownload(blob, `${baseName}.md`);
-    showToast(`📥 הורד קובץ Markdown עם ${items.length} שאלות!`);
+    showToast(`הורד קובץ Markdown עם ${items.length} שאלות`);
   }
 
   async function runExportToObsidianLocal() {
@@ -15881,13 +15880,13 @@
       if (res.ok) {
         showToast(
           isSeparated
-            ? `📓 יוצאו ${data.filesCount || payload.files.length} קבצים (${items.length} שאלות) ל-Obsidian!`
-            : `📓 יוצאו ${data.count} שאלות למחברת ב-Obsidian!`
+            ? `יוצאו ${data.filesCount || payload.files.length} קבצים (${items.length} שאלות) ל-Obsidian`
+            : `יוצאו ${data.count} שאלות ל-Obsidian`
         );
         return;
       }
     } catch {}
-    showToast("❌ השמירה ל-Obsidian נכשלה, ניתן להוריד ישירות כקובץ.");
+    showToast("השמירה ל-Obsidian נכשלה — אפשר להוריד כקובץ");
   }
 
   // Mode switching
@@ -15938,6 +15937,7 @@
     el("wisdomView")?.classList.toggle("hidden", mode !== "wisdom");
 
     if (mode === "flashcard") {
+      setFilterPanelCollapsed(true);
       const activeFilters = getActiveFilters();
       if (el("searchInput")) el("searchInput").value = activeFilters.search;
       el("clearSearchBtn")?.classList.toggle("hidden", !activeFilters.search);
@@ -16177,7 +16177,7 @@
     renderFilterChips();
     applyFilters();
     persistStudySession();
-    showToast(`📌 מסונן לפי מקצוע: ${formatSubject(subject)}`);
+    showToast(`מסונן לפי מקצוע: ${formatSubject(subject)}`);
   }
 
   function handleHomeAction(target) {
@@ -17084,7 +17084,7 @@
           renderSyncModal();
         }
         closeNicknamePickerModal();
-        showToast(`✅ הכינוי שלך עודכן ל־${nextEmoji} ${nextName}`);
+        showToast(`הכינוי עודכן ל-${nextEmoji} ${nextName}`);
       } catch (err) {
         if (errEl) {
           errEl.textContent = `לא ניתן לשנות כינוי כרגע: ${err?.message || "שגיאת רשת"}`;
@@ -17405,12 +17405,12 @@
     el("btnCopySyncCode")?.addEventListener("click", () => {
       if (isCloudApiConfigured() && !userIdentity.syncCodeRegistered) return;
       if (!userIdentity.syncCode) return;
-      copyTextToClipboard(userIdentity.syncCode, "📋 קוד הסנכרון הועתק!");
+      copyTextToClipboard(userIdentity.syncCode, "קוד הסנכרון הועתק");
     });
     el("btnCopyMagicLink")?.addEventListener("click", () => {
       if (isCloudApiConfigured() && !userIdentity.syncCodeRegistered) return;
       if (!userIdentity.syncCode) return;
-      copyTextToClipboard(buildMagicLink(userIdentity.syncCode), "🔗 קישור הקסם הועתק!");
+      copyTextToClipboard(buildMagicLink(userIdentity.syncCode), "קישור הסנכרון הועתק");
     });
     el("btnToggleQr")?.addEventListener("click", () => {
       if (isCloudApiConfigured() && !userIdentity.syncCodeRegistered) return;
@@ -17418,7 +17418,7 @@
       if (!wrap) return;
       const willShow = wrap.classList.contains("hidden");
       wrap.classList.toggle("hidden", !willShow);
-      el("btnToggleQr").textContent = willShow ? "📱 הסתר QR" : "📱 הצג QR לסריקה";
+      el("btnToggleQr").textContent = willShow ? "הסתר QR" : "הצג QR לסריקה";
       if (willShow) renderSyncQrCode();
     });
     el("btnRetrySyncCodeReg")?.addEventListener("click", async () => {
@@ -17483,7 +17483,7 @@
     el("btnCopyPayboxLink")?.addEventListener("click", () => {
       const safeUrl = normalizePayboxUrl(PAYBOX_DONATION_CONFIG.payboxUrl);
       if (safeUrl) {
-        copyTextToClipboard(safeUrl, "📋 קישור ה-PayBox הועתק!");
+        copyTextToClipboard(safeUrl, "קישור PayBox הועתק");
       }
     });
 
@@ -17562,9 +17562,9 @@
           }
           renderResumeSimBanner();
           el("backupModal").classList.add("hidden");
-          showToast("✅ הגיבוי שוחזר ויסתנכרן עם הענן!");
+          showToast("הגיבוי שוחזר");
         } catch {
-          showToast("❌ קובץ גיבוי לא תקין");
+          showToast("קובץ גיבוי לא תקין");
         }
       };
       reader.readAsText(file);
@@ -18112,7 +18112,7 @@
       panelBtn.title = title;
       panelBtn.setAttribute("aria-label", supOnly ? "דאשבורד למפקח" : "לוח בקרה למנהל");
     }
-    if (panelIcon) panelIcon.textContent = supOnly ? "🎓" : "🛡️";
+    if (panelIcon && !panelIcon.querySelector("svg")) panelIcon.textContent = supOnly ? "מ" : "";
     if (panelLabel) panelLabel.textContent = supOnly ? "דאשבורד למפקח" : "מנהל";
 
     el("adminQuestionActions")?.classList.toggle("hidden", !hasPanel);
@@ -18221,7 +18221,7 @@
       updateAdminUI();
       closeAdminDashboardModal();
       closeAdminQuestionModal();
-      showToast("🔒 פג תוקף חיבור המנהל — יש להתחבר מחדש.");
+      showToast("פג תוקף חיבור המנהל — יש להתחבר מחדש");
       openAdminLoginModal();
       throw new Error(data.error || "Unauthorized");
     }
@@ -18352,7 +18352,7 @@
       markCloudIdentityRegistered();
       closeAdminLoginModal();
       updateAdminUI();
-      showToast("🛡️ התחברת בהצלחה כמנהל!");
+      showToast("התחברת כמנהל");
     } catch (err) {
       errEl.textContent = err?.message || "שגיאה בהתחברות";
       errEl.classList.remove("hidden");
@@ -18377,7 +18377,7 @@
     closeAdminDashboardModal();
     closeAdminQuestionModal();
     updateAdminUI();
-    showToast("🚪 התנתקת ממצב מנהל.");
+    showToast("התנתקת ממצב מנהל");
   }
 
   // Admin Question Editor
@@ -18430,7 +18430,7 @@
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "note-card-action-btn danger admin-opt-del-btn";
-      delBtn.textContent = "🗑️";
+      delBtn.textContent = "מחק";
       delBtn.title = "הסר מסיח";
       delBtn.disabled = adminDraftOptions.length <= 2;
       delBtn.onclick = () => {
@@ -18481,7 +18481,7 @@
     }
     const baseQ = rawQ || Q_MAP.get(qId);
     if (!baseQ) {
-      showToast("⚠️ לא ניתן לפתוח עריכה עבור שאלה זו.");
+      showToast("לא ניתן לערוך שאלה זו");
       return;
     }
     activeAdminEditQId = qId;
@@ -18528,7 +18528,7 @@
 
     const isHidden = Boolean(ov?.hidden);
     const hideBtn = el("btnAdminToggleHideQuestion");
-    hideBtn.textContent = isHidden ? "♻️ שחזר שאלה לבנק" : "🗑️ הסר שאלה מהבנק";
+    hideBtn.textContent = isHidden ? "שחזר שאלה לבנק" : "הסר שאלה מהבנק";
     hideBtn.classList.toggle("btn-danger", !isHidden);
     hideBtn.classList.toggle("btn-success", isHidden);
 
@@ -18552,7 +18552,7 @@
     const appealNote = el("adminEditAppealNote").value.trim();
 
     if (!stem) {
-      showToast("❌ נוסח השאלה לא יכול להיות ריק.");
+      showToast("נוסח השאלה לא יכול להיות ריק");
       return;
     }
     const cleanOptions = adminDraftOptions.map((opt, idx) => ({
@@ -18560,7 +18560,7 @@
       text: opt.text.trim(),
     }));
     if (cleanOptions.length < 2 || cleanOptions.some((o) => !o.text)) {
-      showToast("❌ יש למלא נוסח תקין בכל המסיחים (מינימום 2).");
+      showToast("יש למלא לפחות 2 מסיחים תקינים");
       return;
     }
     const correct = [];
@@ -18568,7 +18568,7 @@
       if (opt.isCorrect) correct.push(idx);
     });
     if (correct.length === 0) {
-      showToast("❌ יש לסמן לפחות תשובה נכונה אחת.");
+      showToast("יש לסמן לפחות תשובה נכונה אחת");
       return;
     }
 
@@ -18598,9 +18598,9 @@
         }
       }
       closeAdminQuestionModal();
-      showToast("💾 השאלה עודכנה ונשמרה בענן לכולם!");
+      showToast("השאלה עודכנה ונשמרה בענן");
     } catch (err) {
-      showToast(`❌ שגיאה בשמירה: ${err.message}`);
+      showToast(`שגיאה בשמירה: ${err.message}`);
     } finally {
       saveBtn.disabled = false;
     }
@@ -18620,7 +18620,7 @@
     const cq = rawQ ? null : findCustomQuestionById(qId);
     const baseQ = rawQ || Q_MAP.get(qId) || cq;
     if (!baseQ) {
-      showToast("⚠️ לא ניתן לעדכן שאלה זו.");
+      showToast("לא ניתן לעדכן שאלה זו");
       return;
     }
     const examLabel = baseQ.exam || (baseQ.kind === "practice" ? PRACTICE_EXAM_NAME : baseQ.examName) || PRACTICE_EXAM_NAME;
@@ -18648,9 +18648,9 @@
       if (!el("adminDashboardModal").classList.contains("hidden")) {
         renderAdminOverridesTab();
       }
-      showToast(shouldHide ? "🗑️ השאלה הוסרה מהבנק לכולם." : "♻️ השאלה שוחזרה לבנק!");
+      showToast(shouldHide ? "השאלה הוסרה מהבנק" : "השאלה שוחזרה לבנק");
     } catch (err) {
-      showToast(`❌ שגיאה בעדכון שאלה: ${err.message}`);
+      showToast(`שגיאה בעדכון שאלה: ${err.message}`);
     }
   }
 
@@ -18675,7 +18675,7 @@
       }
       showToast("↩️ השאלה אופסה למקור בהצלחה.");
     } catch (err) {
-      showToast(`❌ שגיאה באיפוס שאלה: ${err.message}`);
+      showToast(`שגיאה באיפוס שאלה: ${err.message}`);
     }
   }
 
@@ -18718,9 +18718,9 @@
       if (!el("adminDashboardModal").classList.contains("hidden")) {
         renderAdminModerationTab();
       }
-      showToast("🗑️ ההערה הוסרה בהצלחה.");
+      showToast("ההערה הוסרה");
     } catch (err) {
-      showToast(`❌ שגיאה במחיקת הערה: ${err.message}`);
+      showToast(`שגיאה במחיקת הערה: ${err.message}`);
     }
   }
 
@@ -18742,9 +18742,9 @@
       if (!el("adminDashboardModal").classList.contains("hidden")) {
         renderAdminModerationTab();
       }
-      showToast("🗑️ התגובה הוסרה בהצלחה.");
+      showToast("התגובה הוסרה");
     } catch (err) {
-      showToast(`❌ שגיאה במחיקת תגובה: ${err.message}`);
+      showToast(`שגיאה במחיקת תגובה: ${err.message}`);
     }
   }
 
@@ -18769,9 +18769,9 @@
       if (!el("adminDashboardModal").classList.contains("hidden")) {
         renderAdminModerationTab();
       }
-      showToast("✓ סימוני האי-דיוק נוקו בהצלחה.");
+      showToast("סימוני האי-דיוק נוקו");
     } catch (err) {
-      showToast(`❌ שגיאה בניקוי סימונים: ${err.message}`);
+      showToast(`שגיאה בניקוי סימונים: ${err.message}`);
     }
   }
 
@@ -18811,9 +18811,9 @@
       if (!el("adminDashboardModal").classList.contains("hidden")) {
         renderAdminModerationTab();
       }
-      showToast("🗑️ הדיווח הוסר בהצלחה.");
+      showToast("הדיווח הוסר");
     } catch (err) {
-      showToast(`❌ שגיאה במחיקת דיווח: ${err.message}`);
+      showToast(`שגיאה במחיקת דיווח: ${err.message}`);
     }
   }
 
@@ -18826,7 +18826,7 @@
     const full = isFullAdmin();
     const titleEl = el("adminDashboardTitle");
     if (titleEl) {
-      titleEl.textContent = full ? "🛡️ לוח בקרה למנהל" : "🎓 דאשבורד למפקח";
+      titleEl.textContent = full ? "לוח בקרה למנהל" : "דאשבורד למפקח";
     }
     el("btnAdminLogout")?.classList.toggle("hidden", !full);
     document.querySelectorAll(".admin-tab-btn").forEach((btn) => {
@@ -18917,9 +18917,9 @@
       });
       saveTakenNamesCache();
       renderAdminUsersTab();
-      if (showFeedback) showToast("🔄 רשימת המשתמשים רועננה.");
+      if (showFeedback) showToast("רשימת המשתמשים רועננה");
     } catch (err) {
-      if (showFeedback) showToast(`❌ שגיאה בטעינת משתמשים: ${err.message}`);
+      if (showFeedback) showToast(`שגיאה בטעינת משתמשים: ${err.message}`);
     }
   }
 
@@ -18948,9 +18948,9 @@
         updateAdminUI();
       }
       renderAdminUsersTab();
-      showToast(isPromoting ? `🎓 "${name}" מונה למפקח!` : `ℹ️ הרשאת המפקח הוסרה מ-"${name}".`);
+      showToast(isPromoting ? `🎓 "${name}" מונה למפקח!` : `"${name}" הוסר מתפקיד מפקח`);
     } catch (err) {
-      showToast(`❌ שגיאה בעדכון תפקיד: ${err.message}`);
+      showToast(`שגיאה בעדכון תפקיד: ${err.message}`);
     }
   }
 
@@ -18975,13 +18975,13 @@
         closeAdminDashboardModal();
         closeAdminQuestionModal();
         updateAdminUI();
-        showToast("🚪 הסשן הנוכחי נותק.");
+        showToast("הסשן נותק");
         return;
       }
       await loadAdminUsers(false);
-      showToast(`🚪 חיבור המנהל של ${label || sessionId} נותק.`);
+      showToast(`חיבור המנהל של ${label || sessionId} נותק`);
     } catch (err) {
-      showToast(`❌ שגיאה בניתוק סשן: ${err.message}`);
+      showToast(`שגיאה בניתוק סשן: ${err.message}`);
     }
   }
 
@@ -19003,9 +19003,9 @@
         saveTakenNamesCache();
       }
       renderAdminUsersTab();
-      showToast(`🔓 הכינוי "${name}" שוחרר.`);
+      showToast(`הכינוי "${name}" שוחרר`);
     } catch (err) {
-      showToast(`❌ שגיאה בשחרור כינוי: ${err.message}`);
+      showToast(`שגיאה בשחרור כינוי: ${err.message}`);
     }
   }
 
@@ -19020,7 +19020,7 @@
       });
       const count = Number(preview.count) || 0;
       if (count === 0) {
-        showToast("✨ אין כרגע כינויים ריקים ולא פעילים לשחרור.");
+        showToast("אין כרגע כינויים ריקים לשחרור");
         return;
       }
       const parts = [];
@@ -19047,9 +19047,9 @@
       });
       const released = Number(res.releasedCount) || 0;
       await loadAdminUsers(false);
-      showToast(`🧹 שוחררו ${released} כינויים ריקים ולא פעילים.`);
+      showToast(`שוחררו ${released} כינויים`);
     } catch (err) {
-      showToast(`❌ שגיאה בניקוי כינויים: ${err.message}`);
+      showToast(`שגיאה בניקוי כינויים: ${err.message}`);
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -19129,7 +19129,7 @@
       closeAdminRenameUserModal();
       await loadAdminUsers(false);
       await bootstrapCloudState(false);
-      showToast(`✏️ שם המשתמש עודכן ל־${updated.emoji || ""} ${updated.name}`);
+      showToast(`שם המשתמש עודכן ל-${updated.emoji || ""} ${updated.name}`);
     } catch (err) {
       if (errEl) {
         errEl.textContent = err?.message || "שגיאה בעדכון שם המשתמש";
@@ -19195,7 +19195,7 @@
       });
       closeAdminAddNameModal();
       await loadAdminUsers(false);
-      showToast(`➕ הכינוי "${emoji} ${name}" נוסף למאגר!`);
+      showToast(`הכינוי "${emoji} ${name}" נוסף למאגר`);
     } catch (err) {
       if (errEl) {
         errEl.textContent = err?.message || "שגיאה בהוספת שם";
@@ -19220,9 +19220,9 @@
         method: "DELETE",
       });
       await loadAdminUsers(false);
-      showToast(`🗑️ "${name}" הוסר ממאגר השמות.`);
+      showToast(`"${name}" הוסר ממאגר השמות`);
     } catch (err) {
-      showToast(`❌ שגיאה בהסרת שם: ${err.message}`);
+      showToast(`שגיאה בהסרת שם: ${err.message}`);
     }
   }
 
@@ -19273,7 +19273,7 @@
         await bootstrapCloudState(false);
         await loadAdminFeedback(false);
       }
-      showToast("🚫 המשתמש נחסם בהצלחה.");
+      showToast("המשתמש נחסם");
     } catch (err) {
       if (errEl) {
         errEl.textContent = err?.message || "שגיאה בחסימת משתמש";
@@ -19297,9 +19297,9 @@
         method: "POST",
       });
       await loadAdminUsers(false);
-      showToast(`✅ החסימה עבור "${name}" בוטלה.`);
+      showToast(`החסימה עבור "${name}" בוטלה`);
     } catch (err) {
-      showToast(`❌ שגיאה בביטול חסימה: ${err.message}`);
+      showToast(`שגיאה בביטול חסימה: ${err.message}`);
     }
   }
 
@@ -19330,7 +19330,7 @@
 
       const statusBadge = document.createElement("span");
       statusBadge.className = "admin-session-status" + (s.isOnline ? " is-online" : "");
-      statusBadge.textContent = s.isOnline ? "🟢 מחובר עכשיו" : "⚪ לא פעיל כעת";
+      statusBadge.textContent = s.isOnline ? "מחובר עכשיו" : "לא פעיל";
 
       const identityLabel = s.name
         ? `${s.emoji || "🛡️"} ${s.name}`
@@ -19370,7 +19370,7 @@
       const revokeBtn = document.createElement("button");
       revokeBtn.type = "button";
       revokeBtn.className = "note-card-action-btn danger";
-      revokeBtn.textContent = "🚪 נתק";
+      revokeBtn.textContent = "נתק";
       revokeBtn.title = "נתק סשן מנהל זה";
       revokeBtn.onclick = () => adminRevokeSession(s.sessionId, s.name || s.userId || s.sessionId);
       meta.appendChild(revokeBtn);
@@ -19401,7 +19401,7 @@
     if (raw === null) return;
     const points = Number(raw.trim());
     if (!raw.trim() || !Number.isInteger(points) || points < 0 || points > 10000000) {
-      showToast("⚠️ יש להזין מספר שלם בין 0 ל־10,000,000");
+      showToast("יש להזין מספר שלם בין 0 ל-10,000,000");
       return;
     }
     try {
@@ -19412,7 +19412,7 @@
       showToast(`⭐ הנקודות של ${u.name} עודכנו ל־${points}`);
       await loadAdminUsers();
     } catch (err) {
-      showToast(`⚠️ עדכון הנקודות נכשל: ${err.message}`);
+      showToast(`עדכון הנקודות נכשל: ${err.message}`);
     }
   }
 
@@ -19433,31 +19433,31 @@
       .sort((a, b) => String(a.name).localeCompare(String(b.name), "he"));
 
     el("adminUsersKpis").innerHTML = `
-      <div class="kpi-card"><div class="kpi-label">👥 סה״כ משתמשים</div><div class="kpi-value tabular-text">${adminUsersCache.length}</div></div>
+      <div class="kpi-card"><div class="kpi-label">סה״כ משתמשים</div><div class="kpi-value tabular-text">${adminUsersCache.length}</div></div>
       <div class="kpi-card">
-        <div class="kpi-label">🏷️ כינויים תפוסים</div>
+        <div class="kpi-label">כינויים תפוסים</div>
         <div class="kpi-value tabular-text">${takenNamesSet.size}</div>
         <div class="muted tabular-text" style="font-size:0.75rem;margin-top:2px;">${takenBaseCount}/${IDENTITY_CATALOG.length} בסיס · ${customPoolList.length} מותאמים${extraUsers.length ? ` · +${extraUsers.length} מיוחדים/ממוספרים` : ""}</div>
       </div>
-      <div class="kpi-card"><div class="kpi-label">🟢 פעילים ב-24 ש׳</div><div class="kpi-value tabular-text">${active24h}</div></div>
+      <div class="kpi-card"><div class="kpi-label">פעילים ב-24 ש׳</div><div class="kpi-value tabular-text">${active24h}</div></div>
       <div class="kpi-card">
-        <div class="kpi-label">🛡️ מחוברים כמנהל</div>
+        <div class="kpi-label">מחוברים כמנהל</div>
         <div class="kpi-value tabular-text">${adminsOnlineCount}</div>
         <div class="muted tabular-text" style="font-size:0.75rem;margin-top:2px;">${adminSessionsCache.length} סשנים פעילים</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">🎓 מפקחים</div>
+        <div class="kpi-label">מפקחים</div>
         <div class="kpi-value tabular-text">${supervisorsList.length}</div>
         <div class="muted tabular-text" style="font-size:0.75rem;margin-top:2px;">${supervisorsOnlineCount} מחוברים עכשיו</div>
       </div>
-      <div class="kpi-card"><div class="kpi-label">🚫 חסומים</div><div class="kpi-value tabular-text">${blockedCount}</div></div>
+      <div class="kpi-card"><div class="kpi-label">חסומים</div><div class="kpi-value tabular-text">${blockedCount}</div></div>
     `;
 
     renderAdminSessionsSection();
 
     const summaryEl = el("adminNamesSummary");
     if (summaryEl) {
-      summaryEl.textContent = `🏷️ מפת הכינויים (${IDENTITY_CATALOG.length} בסיס + ${customPoolList.length} מותאמים)`;
+      summaryEl.textContent = `מפת הכינויים (${IDENTITY_CATALOG.length} בסיס + ${customPoolList.length} מותאמים)`;
     }
 
     const namesGrid = el("adminNamesGrid");
@@ -19542,21 +19542,21 @@
     filteredUsers.forEach((u) => {
       const tr = document.createElement("tr");
       if (u.blocked) tr.className = "is-blocked-user";
-      const syncTag = u.hasSyncCode ? " · ☁️ מסונכרן" : "";
+      const syncTag = u.hasSyncCode ? " · מסונכרן" : "";
       const onlineBadge = u.isOnline
-        ? `<span class="admin-user-badge online" title="פעיל ב-15 הדקות האחרונות">🟢 מחובר</span>`
+        ? `<span class="admin-user-badge online" title="פעיל ב-15 הדקות האחרונות">מחובר</span>`
         : "";
       const adminBadge = u.adminConnected
-        ? `<span class="admin-user-badge admin-role" title="${u.adminOnline ? "מחובר כמנהל עכשיו" : "בעל סשן מנהל פעיל"}">🛡️ ${u.adminOnline ? "מנהל מחובר" : "סשן מנהל"}</span>`
+        ? `<span class="admin-user-badge admin-role" title="${u.adminOnline ? "מחובר כמנהל עכשיו" : "בעל סשן מנהל פעיל"}">${u.adminOnline ? "מנהל מחובר" : "סשן מנהל"}</span>`
         : "";
       const supervisorBadge = !u.blocked && u.role === "supervisor"
-        ? `<span class="admin-user-badge supervisor" title="מפקח — גישה לדאשבורד למפקח (שאלות ומודרציה)">🎓 מפקח</span>`
+        ? `<span class="admin-user-badge supervisor" title="מפקח — גישה לדאשבורד למפקח (שאלות ומודרציה)">מפקח</span>`
         : "";
       const blockedBadge = u.blocked
-        ? `<span class="admin-user-badge blocked" title="${escapeHtml(u.blockedReason || "חסום")}">🚫 חסום</span>`
+        ? `<span class="admin-user-badge blocked" title="${escapeHtml(u.blockedReason || "חסום")}">חסום</span>`
         : "";
       const renamedBadge = u.adminRenamedAt
-        ? `<span class="admin-user-badge renamed" title="שם עודכן ע״י מנהל">✏️ עודכן</span>`
+        ? `<span class="admin-user-badge renamed" title="שם עודכן ע״י מנהל">עודכן</span>`
         : "";
       const reasonLine = u.blocked && u.blockedReason
         ? `<br/><span class="muted" style="font-size:0.72rem;color:var(--danger-ink);">סיבה: ${escapeHtml(u.blockedReason)}</span>`
@@ -19579,7 +19579,7 @@
         const supBtn = document.createElement("button");
         supBtn.type = "button";
         supBtn.className = "note-card-action-btn" + (isSup ? " is-supervisor-active" : "");
-        supBtn.textContent = isSup ? "🎓 הסר מפקח" : "🎓 הפוך למפקח";
+        supBtn.textContent = isSup ? "הסר מפקח" : "הפוך למפקח";
         supBtn.title = isSup
           ? "הסר הרשאת מפקח"
           : "מנה כמפקח — גישה לדאשבורד למפקח (שאלות ומודרציית תגובות ודיווחים)";
@@ -19600,7 +19600,7 @@
         const renameBtn = document.createElement("button");
         renameBtn.type = "button";
         renameBtn.className = "note-card-action-btn";
-        renameBtn.textContent = "✏️ שנה שם";
+        renameBtn.textContent = "שנה שם";
         renameBtn.onclick = () => openAdminRenameUserModal(u.userId);
         actionWrap.appendChild(renameBtn);
       }
@@ -19608,7 +19608,7 @@
       const blockBtn = document.createElement("button");
       blockBtn.type = "button";
       blockBtn.className = u.blocked ? "note-card-action-btn" : "note-card-action-btn danger";
-      blockBtn.textContent = u.blocked ? "✅ בטל חסימה" : "🚫 חסום";
+      blockBtn.textContent = u.blocked ? "בטל חסימה" : "חסום";
       blockBtn.onclick = () => {
         if (u.blocked) adminUnblockUser(u.userId, u.name);
         else openAdminBlockUserModal(u.userId);
@@ -19619,7 +19619,7 @@
         const relBtn = document.createElement("button");
         relBtn.type = "button";
         relBtn.className = "note-card-action-btn danger";
-        relBtn.textContent = "🔓 שחרר";
+        relBtn.textContent = "שחרר";
         relBtn.title = "מחק משתמש ושחרר את הכינוי";
         relBtn.onclick = () => adminReleaseNickname(u.userId, u.name);
         actionWrap.appendChild(relBtn);
@@ -19663,7 +19663,7 @@
   function jumpToQuestionFromAdmin(qId) {
     const q = Q_MAP.get(qId);
     if (!q) {
-      showToast("⚠️ השאלה מוסתרת כרגע — שחזר אותה כדי לצפות בה בתרגול.");
+      showToast("השאלה מוסתרת — יש לשחזר אותה לצפייה בתרגול");
       return;
     }
     closeAdminDashboardModal();
@@ -19736,7 +19736,7 @@
 
       const badge = document.createElement("span");
       badge.className = "admin-status-badge" + (ov.hidden ? " hidden-badge" : "");
-      badge.textContent = rejectedCq ? "❌ נדחתה" : (ov.hidden ? "🗑️ מוסתרת" : "✏️ ערוכה");
+      badge.textContent = rejectedCq ? "נדחתה" : (ov.hidden ? "מוסתרת" : "ערוכה");
 
       const refSpan = document.createElement("strong");
       refSpan.textContent = meta.label;
@@ -19767,7 +19767,7 @@
       if (typeof ov.topic === "string" && !ov.hidden) {
         const topicBadge = document.createElement("span");
         topicBadge.className = "admin-feed-qref";
-        topicBadge.textContent = ov.topic.trim() ? `📌 ${ov.topic.trim()}` : "📌 ללא תת-נושא";
+        topicBadge.textContent = ov.topic.trim() ? `📌 ${ov.topic.trim()}` : "ללא תת-נושא";
         badges.append(topicBadge);
       }
       badges.append(actorSpan, timeSpan);
@@ -19779,7 +19779,7 @@
         const jumpBtn = document.createElement("button");
         jumpBtn.type = "button";
         jumpBtn.className = "note-card-action-btn";
-        jumpBtn.textContent = "🔍 קפוץ לשאלה";
+        jumpBtn.textContent = "מעבר לשאלה";
         jumpBtn.onclick = () => jumpToQuestionFromAdmin(qId);
         actions.appendChild(jumpBtn);
       }
@@ -19787,7 +19787,7 @@
       const editBtn = document.createElement("button");
       editBtn.type = "button";
       editBtn.className = "note-card-action-btn";
-      editBtn.textContent = "✏️ ערוך";
+      editBtn.textContent = "ערוך";
       editBtn.onclick = () => openAdminQuestionModal(qId);
       actions.appendChild(editBtn);
 
@@ -19795,7 +19795,7 @@
         const restoreBtn = document.createElement("button");
         restoreBtn.type = "button";
         restoreBtn.className = "note-card-action-btn";
-        restoreBtn.textContent = "♻️ שחזר";
+        restoreBtn.textContent = "שחזר";
         restoreBtn.onclick = () =>
           rejectedCq ? quickUpdateAdminCustomQStatus(rejectedCq, "approved") : adminToggleHideQuestion(qId, false);
         actions.appendChild(restoreBtn);
@@ -19943,7 +19943,7 @@
       const kindBadge = document.createElement("span");
       if (item.kind === "note") {
         kindBadge.className = "admin-status-badge";
-        kindBadge.textContent = "💬 הערת קהילה";
+        kindBadge.textContent = "הערת קהילה";
       } else if (item.kind === "reply") {
         kindBadge.className = "admin-status-badge";
         kindBadge.textContent = item.replyToAuthor ? `↩️ תגובה ל-${item.replyToAuthor}` : "↩️ תגובה להערה";
@@ -19970,7 +19970,7 @@
       if (item.kind === "problem" && item.flagsCount > 0) {
         const flagBadge = document.createElement("span");
         flagBadge.className = "problem-type-pill distractor_issue";
-        flagBadge.textContent = `⚠️ סומן כלא מדויק (${item.flagsCount})`;
+        flagBadge.textContent = `סומן כלא מדויק (${item.flagsCount})`;
         badges.appendChild(flagBadge);
       }
 
@@ -19980,14 +19980,14 @@
       const jumpBtn = document.createElement("button");
       jumpBtn.type = "button";
       jumpBtn.className = "note-card-action-btn";
-      jumpBtn.textContent = "🔍 קפוץ לשאלה";
+      jumpBtn.textContent = "מעבר לשאלה";
       jumpBtn.onclick = () => jumpToQuestionFromAdmin(item.qId);
 
       if (item.kind === "problem" && item.flagsCount > 0) {
         const clearFlagsBtn = document.createElement("button");
         clearFlagsBtn.type = "button";
         clearFlagsBtn.className = "note-card-action-btn";
-        clearFlagsBtn.textContent = "✓ נקה סימונים";
+        clearFlagsBtn.textContent = "נקה סימונים";
         clearFlagsBtn.onclick = () => adminClearProblemFlags(item.qId, item.userId);
         actions.appendChild(clearFlagsBtn);
       }
@@ -19999,7 +19999,7 @@
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "note-card-action-btn danger admin-del";
-      delBtn.textContent = "🗑️ הסר";
+      delBtn.textContent = "הסר";
       delBtn.onclick = () => {
         if (item.kind === "note") adminDeleteNote(item.qId, item.userId);
         else if (item.kind === "reply") adminDeleteNoteReply(item.qId, item.noteUserId, item.replyId);
@@ -20043,9 +20043,9 @@
       adminFeedbackCache = Array.isArray(data.feedback) ? data.feedback : [];
       updateAdminFeedbackBadge();
       renderAdminFeedbackTab();
-      if (showFeedback) showToast("🔄 רשימת ההצעות והתלונות רועננה.");
+      if (showFeedback) showToast("רשימת ההצעות רועננה");
     } catch (err) {
-      if (showFeedback) showToast(`❌ שגיאה בטעינת הודעות: ${err.message}`);
+      if (showFeedback) showToast(`שגיאה בטעינת הודעות: ${err.message}`);
     }
   }
 
@@ -20064,9 +20064,9 @@
       adminFeedbackCache = adminFeedbackCache.filter((item) => item.feedbackId !== feedbackId);
       updateAdminFeedbackBadge();
       renderAdminFeedbackTab();
-      showToast("🗑️ ההודעה נמחקה.");
+      showToast("ההודעה נמחקה");
     } catch (err) {
-      showToast(`❌ שגיאה במחיקת הודעה: ${err.message}`);
+      showToast(`שגיאה במחיקת הודעה: ${err.message}`);
     }
   }
 
@@ -20114,7 +20114,7 @@
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "note-card-action-btn danger admin-del";
-      delBtn.textContent = "🗑️ מחק";
+      delBtn.textContent = "מחק";
       delBtn.onclick = () => adminDeleteFeedback(item.feedbackId);
 
       actions.appendChild(delBtn);
@@ -20170,9 +20170,9 @@
       const qs = forceRefresh ? "?refresh=1" : "";
       const data = await adminFetch(`/api/admin/metrics${qs}`);
       adminMetricsCache = data;
-      if (showFeedback) showToast("🔄 נתוני הטראפיק והמכסות רועננו.");
+      if (showFeedback) showToast("נתוני הטראפיק רועננו");
     } catch (err) {
-      if (showFeedback) showToast(`❌ שגיאה בטעינת טראפיק ומכסות: ${err.message}`);
+      if (showFeedback) showToast(`שגיאה בטעינת טראפיק ומכסות: ${err.message}`);
     } finally {
       adminMetricsLoading = false;
       renderAdminTrafficTab();
@@ -20221,8 +20221,8 @@
     }
 
     const cfSourcePill = offData
-      ? `<span class="admin-source-pill ok">✓ Cloudflare GraphQL API + טלמטריה</span>`
-      : `<span class="admin-source-pill">⚡ טלמטריית Worker + D1 חיה</span>`;
+      ? `<span class="admin-source-pill ok">Cloudflare GraphQL API + טלמטריה</span>`
+      : `<span class="admin-source-pill">טלמטריית Worker + D1 חיה</span>`;
 
     const endpointEntries = Object.entries(telemetryToday.endpoints || {}).sort((a, b) => (Number(b[1]) || 0) - (Number(a[1]) || 0));
     const maxEndpointHits = endpointEntries.length > 0 ? Math.max(1, Number(endpointEntries[0][1]) || 1) : 1;
@@ -20282,9 +20282,9 @@
     const ghRate = gh.rateLimit || {};
     const ghSourcePill = gh.ok
       ? gh.tokenConfigured
-        ? `<span class="admin-source-pill ok">✓ GitHub API (מאומת)</span>`
-        : `<span class="admin-source-pill ok">✓ GitHub API ציבורי</span>`
-      : `<span class="admin-source-pill warn">⚠️ GitHub API לא זמין כרגע</span>`;
+        ? `<span class="admin-source-pill ok">GitHub API (מאומת)</span>`
+        : `<span class="admin-source-pill ok">GitHub API ציבורי</span>`
+      : `<span class="admin-source-pill warn">GitHub API לא זמין כרגע</span>`;
 
     const ghSizeKb = ghRepo ? Number(ghRepo.sizeKb) || 0 : 0;
     const ghSizeLimitKb = Number(ghQuotas.pagesSiteSizeKb) || 1048576;
@@ -20295,14 +20295,14 @@
     const ghQuotasHtml = ghRepo
       ? `<div class="admin-quota-grid">
           ${renderQuotaCardHtml({
-            label: "📦 גודל ריפו / אתר GitHub Pages",
+            label: "גודל ריפו / אתר GitHub Pages",
             used: ghSizeKb,
             limit: ghSizeLimitKb,
             usedLabel: `${(ghSizeKb / 1024).toFixed(1)} MB`,
             limitLabel: "1,024 MB (1 GB)",
           })}
           ${renderQuotaCardHtml({
-            label: "🔌 מכסת קריאות GitHub API (לשעה)",
+            label: "מכסת קריאות GitHub API (לשעה)",
             used: Math.max(0, (Number(ghRate.limit) || 60) - (Number(ghRate.remaining) ?? (Number(ghRate.limit) || 60))),
             limit: Number(ghRate.limit) || 60,
             usedLabel: `${ghRate.remaining ?? "—"} נותרו`,
@@ -20310,7 +20310,7 @@
           })}
           <div class="admin-quota-card">
             <div class="admin-quota-top">
-              <span class="admin-quota-label">🌐 תקרת GitHub Pages (חינמי)</span>
+              <span class="admin-quota-label">תקרת GitHub Pages (חינמי)</span>
               <span class="admin-quota-pct">Soft Limit</span>
             </div>
             <div class="admin-quota-values tabular-text">100 GB / חודש · 10 בנייות / שעה</div>
@@ -20323,15 +20323,15 @@
 
     const ghTrafficExtraHtml = ghViews || ghClones
       ? `<div class="kpi-grid admin-kpis">
-          ${ghViews ? `<div class="kpi-card"><div class="kpi-label">👁️ צפיות בריפו (14 יום)</div><div class="kpi-value tabular-text">${Number(ghViews.count || 0).toLocaleString()}</div><div class="muted" style="font-size:0.74rem;">${Number(ghViews.uniques || 0).toLocaleString()} ייחודיים</div></div>` : ""}
+          ${ghViews ? `<div class="kpi-card"><div class="kpi-label">צפיות בריפו (14 יום)</div><div class="kpi-value tabular-text">${Number(ghViews.count || 0).toLocaleString()}</div><div class="muted" style="font-size:0.74rem;">${Number(ghViews.uniques || 0).toLocaleString()} ייחודיים</div></div>` : ""}
           ${ghClones ? `<div class="kpi-card"><div class="kpi-label">⬇️ שיבוטים (14 יום)</div><div class="kpi-value tabular-text">${Number(ghClones.count || 0).toLocaleString()}</div><div class="muted" style="font-size:0.74rem;">${Number(ghClones.uniques || 0).toLocaleString()} ייחודיים</div></div>` : ""}
         </div>`
-      : `<div class="muted" style="font-size:0.78rem;">💡 נתוני צפיות/תעבורה פרטיים של GitHub (Views/Clones) זמינים אם מגדירים <code dir="ltr">GITHUB_TOKEN</code> ב-Worker.</div>`;
+      : `<div class="muted" style="font-size:0.78rem;">נתוני צפיות/תעבורה פרטיים של GitHub (Views/Clones) זמינים אם מגדירים <code dir="ltr">GITHUB_TOKEN</code> ב-Worker.</div>`;
 
     const cfHintHtml = !official.configured
-      ? `<div class="muted" style="font-size:0.78rem;">💡 לחיבור אנליטיקה רשמית מלוח הבקרה של Cloudflare, ניתן להגדיר סוד <code dir="ltr">CF_API_TOKEN</code> ב-Worker (<code dir="ltr">npx wrangler secret put CF_API_TOKEN</code>). כרגע מוצגים מדדי הטלמטריה החיים של ה-Worker + D1.</div>`
+      ? `<div class="muted" style="font-size:0.78rem;">לחיבור אנליטיקה רשמית מלוח הבקרה של Cloudflare, ניתן להגדיר סוד <code dir="ltr">CF_API_TOKEN</code> ב-Worker (<code dir="ltr">npx wrangler secret put CF_API_TOKEN</code>). כרגע מוצגים מדדי הטלמטריה החיים של ה-Worker + D1.</div>`
       : !official.available
-      ? `<div class="muted" style="font-size:0.78rem;color:var(--warning-ink);">⚠️ שגיאה בשליפת Cloudflare GraphQL (${escapeHtml(official.error || "שגיאה")}) — מוצגים נתוני טלמטריה פנימיים.</div>`
+      ? `<div class="muted" style="font-size:0.78rem;color:var(--warning-ink);">שגיאה בשליפת Cloudflare GraphQL (${escapeHtml(official.error || "שגיאה")}) — מוצגים נתוני טלמטריה פנימיים.</div>`
       : "";
 
     const r2 = cf.r2 || {};
@@ -20346,39 +20346,39 @@
     const r2ClassBHardCap = Number(r2.classBHardCap) || 9500000;
     const r2Blocked = Boolean(r2.blocked);
     const r2StatusPill = r2Blocked
-      ? `<span class="admin-source-pill warn">🚫 חסום אוטומטית (הגיע למכסה)</span>`
-      : `<span class="admin-source-pill ok">✓ פעיל · הגנה אוטומטית ב-95%</span>`;
+      ? `<span class="admin-source-pill warn">חסום אוטומטית (הגיע למכסה)</span>`
+      : `<span class="admin-source-pill ok">פעיל · הגנה אוטומטית ב-95%</span>`;
 
     contentEl.innerHTML = `
       <section class="admin-section-card">
         <div class="admin-section-head">
-          <h3>☁️ Cloudflare Worker & D1 — מכסות יומיות ואחסון</h3>
+          <h3>Cloudflare Worker & D1 — מכסות יומיות ואחסון</h3>
           ${cfSourcePill}
         </div>
         <div class="admin-quota-grid">
           ${renderQuotaCardHtml({
-            label: "⚡ בקשות Worker היום",
+            label: "בקשות Worker היום",
             used: reqToday,
             limit: reqLimit,
             usedLabel: Number(reqToday).toLocaleString(),
             limitLabel: Number(reqLimit).toLocaleString(),
           })}
           ${renderQuotaCardHtml({
-            label: "📖 קריאות D1 היום (שורות)",
+            label: "קריאות D1 היום (שורות)",
             used: d1ReadsToday,
             limit: readLimit,
             usedLabel: Number(d1ReadsToday).toLocaleString(),
             limitLabel: Number(readLimit).toLocaleString(),
           })}
           ${renderQuotaCardHtml({
-            label: "✍️ כתיבות D1 היום (שורות)",
+            label: "כתיבות D1 היום (שורות)",
             used: d1WritesToday,
             limit: writeLimit,
             usedLabel: Number(d1WritesToday).toLocaleString(),
             limitLabel: Number(writeLimit).toLocaleString(),
           })}
           ${renderQuotaCardHtml({
-            label: "🗄️ נפח מסד הנתונים D1",
+            label: "נפח מסד הנתונים D1",
             used: d1StorageBytes,
             limit: storageLimit,
             usedLabel: formatCompactBytes(d1StorageBytes),
@@ -20387,41 +20387,41 @@
         </div>
         ${cfHintHtml}
         <details class="admin-names-details" open>
-          <summary>📡 פילוח בקשות היום לפי נקודת קצה (Endpoints)</summary>
+          <summary>פילוח בקשות היום לפי נקודת קצה (Endpoints)</summary>
           <div style="margin-top:8px;">${endpointsHtml}</div>
         </details>
         <details class="admin-names-details">
-          <summary>📅 היסטוריית טראפיק יומית (14 ימים אחרונים)</summary>
+          <summary>היסטוריית טראפיק יומית (14 ימים אחרונים)</summary>
           <div style="margin-top:8px;">${dailyTableHtml}</div>
         </details>
         <details class="admin-names-details">
-          <summary>🧱 כמות רשומות לפי טבלה ב-D1 (נפח התקדמות משתמשים: ${escapeHtml(formatCompactBytes(storage.progressBytes || 0))})</summary>
+          <summary>כמות רשומות לפי טבלה ב-D1 (נפח התקדמות משתמשים: ${escapeHtml(formatCompactBytes(storage.progressBytes || 0))})</summary>
           <div class="admin-tables-grid" style="margin-top:8px;">${tableCountsHtml}</div>
         </details>
       </section>
 
       <section class="admin-section-card">
         <div class="admin-section-head">
-          <h3>🪣 Cloudflare R2 — מכסות אחסון ופעולות חודשיות (${escapeHtml(r2.monthUtc || "חודש נוכחי")})</h3>
+          <h3>Cloudflare R2 — מכסות אחסון ופעולות חודשיות (${escapeHtml(r2.monthUtc || "חודש נוכחי")})</h3>
           ${r2StatusPill}
         </div>
         <div class="admin-quota-grid">
           ${renderQuotaCardHtml({
-            label: `🖼️ נפח תמונות R2 (${Number(r2.imagesCount ?? storage.noteImagesCount ?? 0).toLocaleString()} תמונות)`,
+            label: `נפח תמונות R2 (${Number(r2.imagesCount ?? storage.noteImagesCount ?? 0).toLocaleString()} תמונות)`,
             used: r2StorageUsed,
             limit: r2StorageLimit,
             usedLabel: formatCompactBytes(r2StorageUsed),
             limitLabel: `${formatCompactBytes(r2StorageLimit)} (חסימה: ${formatCompactBytes(r2StorageHardCap)})`,
           })}
           ${renderQuotaCardHtml({
-            label: "📤 פעולות כתיבה החודש (Class A)",
+            label: "פעולות כתיבה החודש (Class A)",
             used: r2ClassAUsed,
             limit: r2ClassALimit,
             usedLabel: Number(r2ClassAUsed).toLocaleString(),
             limitLabel: `${Number(r2ClassALimit).toLocaleString()} (חסימה: ${Number(r2ClassAHardCap).toLocaleString()})`,
           })}
           ${renderQuotaCardHtml({
-            label: "📥 פעולות קריאה החודש דרך Worker (Class B)",
+            label: "פעולות קריאה החודש דרך Worker (Class B)",
             used: r2ClassBUsed,
             limit: r2ClassBLimit,
             usedLabel: Number(r2ClassBUsed).toLocaleString(),
@@ -20436,7 +20436,7 @@
 
       <section class="admin-section-card">
         <div class="admin-section-head">
-          <h3>🐙 GitHub & GitHub Pages — מכסות ומצב ריפו</h3>
+          <h3>GitHub & GitHub Pages — מכסות ומצב ריפו</h3>
           ${ghSourcePill}
         </div>
         ${ghQuotasHtml}
@@ -20811,7 +20811,7 @@
           videoEl.classList.add("hidden");
           mediaErrEl?.classList.remove("hidden");
           if (preview) {
-            showToast("⚠️ לא הצלחתי לטעון את הווידאו — כדאי לבדוק את הקישור או הפורמט.");
+            showToast("טעינת הווידאו נכשלה — יש לבדוק את הקישור");
           }
         };
         videoEl.onloadedmetadata = () => {
@@ -20829,7 +20829,7 @@
           imgEl.classList.add("hidden");
           mediaErrEl?.classList.remove("hidden");
           if (preview) {
-            showToast("⚠️ לא הצלחתי לטעון את התמונה או ה-GIF — כדאי לבדוק את הקישור.");
+            showToast("טעינת התמונה נכשלה — יש לבדוק את הקישור");
           }
         };
         imgEl.onload = () => {
@@ -20936,9 +20936,9 @@
     try {
       const data = await adminFetch("/api/admin/announcement");
       adminBroadcastCache = data.announcement || null;
-      if (showFeedback) showToast("🔄 מצב ההודעה רוענן.");
+      if (showFeedback) showToast("מצב ההודעה רוענן");
     } catch (err) {
-      if (showFeedback) showToast(`❌ שגיאה בטעינת הודעה פעילה: ${err.message}`);
+      if (showFeedback) showToast(`שגיאה בטעינת הודעה פעילה: ${err.message}`);
     } finally {
       adminBroadcastLoading = false;
       renderAdminBroadcastTab();
@@ -20960,14 +20960,14 @@
 
     const ann = adminBroadcastCache;
     if (!ann || !ann.id) {
-      statusPill.textContent = "⚪ אין הודעה פעילה";
+      statusPill.textContent = "אין הודעה פעילה";
       statusPill.className = "admin-source-pill";
       currentWrap.innerHTML = `<div class="muted" style="font-size:0.84rem;">אין כרגע פופאפ פעיל באתר. אפשר לפרסם הודעה חדשה בטופס למטה.</div>`;
       return;
     }
 
     const isExpired = Boolean(ann.isExpired || (ann.expiresAt > 0 && Date.now() >= ann.expiresAt));
-    statusPill.textContent = isExpired ? "⌛ פג תוקף" : "🟢 פעילה כעת באתר";
+    statusPill.textContent = isExpired ? "פג תוקף" : "פעילה כעת באתר";
     statusPill.className = isExpired ? "admin-source-pill warn" : "admin-source-pill ok";
 
     currentWrap.innerHTML = "";
@@ -20981,7 +20981,7 @@
     badges.className = "admin-feed-badges";
 
     const titleStrong = document.createElement("strong");
-    titleStrong.textContent = ann.title ? `📢 ${ann.title}` : "📢 הודעה מהמנהל";
+    titleStrong.textContent = ann.title ? `${ann.title}` : "הודעה מהמנהל";
 
     const timeSpan = document.createElement("span");
     timeSpan.className = "muted";
@@ -20998,7 +20998,7 @@
     const clearBtn = document.createElement("button");
     clearBtn.type = "button";
     clearBtn.className = "note-card-action-btn danger admin-del";
-    clearBtn.textContent = "🗑️ הסר מהאתר";
+    clearBtn.textContent = "הסר מהאתר";
     clearBtn.onclick = handleAdminClearBroadcast;
 
     actions.appendChild(clearBtn);
@@ -21138,7 +21138,7 @@
       clearAdminBroadcastMediaDraft();
       updateAdminBroadcastCharCount();
       renderAdminBroadcastTab();
-      showToast("📢 הפופאפ פורסם ויוצג לכל המחוברים באתר!");
+      showToast("ההודעה פורסמה");
     } catch (err) {
       setAdminBroadcastError(err.message || "שגיאה בפרסום ההודעה");
     } finally {
@@ -21162,9 +21162,9 @@
       adminBroadcastCache = null;
       applyServerAnnouncementUpdate(null);
       renderAdminBroadcastTab();
-      showToast("🗑️ ההודעה הוסרה מהאתר.");
+      showToast("ההודעה הוסרה מהאתר");
     } catch (err) {
-      showToast(`❌ שגיאה בהסרת הודעה: ${err.message}`);
+      showToast(`שגיאה בהסרת הודעה: ${err.message}`);
     }
   }
 
@@ -21187,7 +21187,7 @@
       return;
     }
     if (!message && !imageUrl) {
-      showToast("✏️ כתוב תוכן הודעה או צרף תמונה, GIF או וידאו כדי לראות תצוגה מקדימה.");
+      showToast("יש לכתוב תוכן או לצרף מדיה לתצוגה מקדימה");
       el("adminBroadcastMessageInput")?.focus();
       return;
     }
@@ -21593,7 +21593,7 @@
     if (qrWrap) {
       if (!isCloudCodeReady) {
         qrWrap.classList.add("hidden");
-        if (toggleQrBtn) toggleQrBtn.textContent = "📱 הצג QR לסריקה";
+        if (toggleQrBtn) toggleQrBtn.textContent = "הצג QR לסריקה";
       } else if (!qrWrap.classList.contains("hidden")) {
         renderSyncQrCode();
       }
@@ -21682,7 +21682,7 @@
     const ok = await ensureSyncCodeRegistered();
     renderSyncModal();
     if (ok) {
-      showToast("☁️ קוד הסנכרון נרשם בענן בהצלחה!");
+      showToast("קוד הסנכרון נרשם בענן");
     }
     return ok;
   }
@@ -21718,7 +21718,7 @@
       ta.remove();
       showToast(successMsg);
     } catch {
-      showToast("⚠️ לא ניתן להעתיק אוטומטית — סמן והעתק ידנית.");
+      showToast("לא ניתן להעתיק אוטומטית — יש לסמן ולהעתיק ידנית");
     }
   }
 
@@ -22117,7 +22117,7 @@
         }
         cloudProgressSyncState = "error";
         updateSyncStatusUI();
-        if (!silent) showToast("⚠️ חיבור המכשיר בוטל ממכשיר אחר.");
+        if (!silent) showToast("חיבור המכשיר בוטל ממכשיר אחר");
         return false;
       }
       if (!res.ok) {
@@ -22243,7 +22243,7 @@
           updateAdminUI();
           closeAdminDashboardModal();
           closeAdminQuestionModal();
-          showToast("🔒 חיבור המנהל פג או נותק מרחוק.");
+          showToast("חיבור המנהל פג או נותק מרחוק");
         }
 
         if (data.progressStatus === 403) {
@@ -22252,7 +22252,7 @@
           } else {
             cloudProgressSyncState = "error";
             updateSyncStatusUI();
-            if (!silent) showToast("⚠️ חיבור המכשיר בוטל ממכשיר אחר.");
+            if (!silent) showToast("חיבור המכשיר בוטל ממכשיר אחר");
           }
         } else if (data.progressStatus === 200) {
           handleUserBlockedState(false);
@@ -22301,7 +22301,7 @@
 
   async function syncNowManual() {
     if (!isCloudApiConfigured()) {
-      showToast("⚠️ סנכרון הענן אינו זמין כרגע.");
+      showToast("סנכרון הענן לא זמין כרגע");
       return;
     }
     await registerIdentityPing(false);
@@ -22311,15 +22311,15 @@
     lastCloudPollAt = Date.now();
     renderSyncModal();
     if (okProg && okBoot) {
-      showToast("☁️ ההתקדמות וההערות סונכרנו בהצלחה!");
+      showToast("ההתקדמות וההערות סונכרנו");
     } else {
-      showToast("⚠️ הסנכרון לא הושלם — בדוק חיבור לאינטרנט.");
+      showToast("הסנכרון לא הושלם — יש לבדוק חיבור לאינטרנט");
     }
   }
 
   async function rotateSyncCodeFlow() {
     if (!isCloudApiConfigured()) {
-      showToast("⚠️ סנכרון הענן אינו זמין כרגע.");
+      showToast("סנכרון הענן לא זמין כרגע");
       return;
     }
     const ok = await uiConfirm({
@@ -22356,15 +22356,15 @@
       syncCodeRegisterError = "";
       saveUserIdentity();
       renderSyncModal();
-      showToast("🔑 הופק קוד סנכרון חדש!");
+      showToast("הופק קוד סנכרון חדש");
     } catch (err) {
-      showToast(`❌ ${err.message}`);
+      showToast(`${err.message}`);
     }
   }
 
   async function revokeOtherDevicesFlow() {
     if (!isCloudApiConfigured()) {
-      showToast("⚠️ סנכרון הענן אינו זמין כרגע.");
+      showToast("סנכרון הענן לא זמין כרגע");
       return;
     }
     const ok = await uiConfirm({
@@ -22389,9 +22389,9 @@
       if (!res.ok) {
         throw new Error(data.error || "ניתוק מכשירים נכשל");
       }
-      showToast("🧹 כל שאר המכשירים נותקו מפרופיל זה.");
+      showToast("שאר המכשירים נותקו");
     } catch (err) {
-      showToast(`❌ ${err.message}`);
+      showToast(`${err.message}`);
     }
   }
 
@@ -22563,13 +22563,13 @@
       }
       renderResumeSimBanner();
       renderSyncModal();
-      showToast(`✅ התחברת לפרופיל ${userIdentity.emoji} ${userIdentity.name}!`);
+      showToast(`התחברת לפרופיל ${userIdentity.emoji} ${userIdentity.name}`);
     } catch (err) {
       if (errEl) {
         errEl.textContent = err?.message || "שגיאה בחיבור הפרופיל";
         errEl.classList.remove("hidden");
       } else {
-        showToast(`❌ ${err?.message || "שגיאה בחיבור הפרופיל"}`);
+        showToast(`${err?.message || "שגיאה בחיבור הפרופיל"}`);
       }
     } finally {
       if (mergeBtn) mergeBtn.disabled = false;
@@ -22594,13 +22594,13 @@
   async function handleMagicSyncOnStartup(magicCode) {
     if (!magicCode || !isCloudApiConfigured()) return false;
     if (normalizeSyncCode(userIdentity.syncCode || "") === magicCode) {
-      showToast(`☁️ מכשיר זה כבר מחובר לפרופיל ${userIdentity.emoji} ${userIdentity.name}`);
+      showToast(`מכשיר זה כבר מחובר לפרופיל ${userIdentity.emoji} ${userIdentity.name}`);
       return false;
     }
     try {
       const preview = await fetchSyncPreview(magicCode);
       if (preview.identity.userId === userIdentity.userId) {
-        showToast(`☁️ מכשיר זה כבר מחובר לפרופיל ${userIdentity.emoji} ${userIdentity.name}`);
+        showToast(`מכשיר זה כבר מחובר לפרופיל ${userIdentity.emoji} ${userIdentity.name}`);
         return false;
       }
       if (!hasSubstantialLocalProgress(progress)) {
@@ -22611,7 +22611,7 @@
       openSyncModal();
       return true;
     } catch (err) {
-      showToast(`❌ קישור הסנכרון לא תקין: ${err?.message || "שגיאה"}`);
+      showToast(`קישור הסנכרון לא תקין: ${err?.message || "שגיאה"}`);
       return false;
     }
   }
@@ -22696,7 +22696,7 @@
       {
         target: null,
         mode: "home",
-        title: "🩺 ברוכים הבאים למבחני עבר – מקבץ 2",
+        title: "מבחני עבר – מקבץ 2",
         html: `
           <p class="tour-lead">הכינוי האנונימי שלך במכשיר זה הוא <span class="tour-tag">${identityLabel}</span>.</p>
           <ul class="tour-points">
@@ -22734,7 +22734,7 @@
         // The sync button itself sits inside the closed user menu.
         target: "#btnUserMenu",
         mode: "home",
-        title: "☁️ סנכרון ושמירה בין מכשירים",
+        title: "סנכרון ושמירה בין מכשירים",
         html: `
           <ul class="tour-points">
             <li>כאן נמצא <strong>תפריט המשתמש</strong>: הכינוי שלך, סנכרון, תצוגה ועיצוב ומחוברים עכשיו. הנקודה הצבעונית מציגה את מצב השמירה בזמן אמת.</li>
@@ -22746,7 +22746,7 @@
         // With a wide window everything is already in the bar and "עוד" is hidden.
         target: el("navMore")?.classList.contains("hidden") ? "#modeTabs" : "#btnNavMore",
         mode: "home",
-        title: "🛠️ כלים שימושיים בתפריט \"עוד\"",
+        title: "כלים שימושיים בתפריט \"עוד\"",
         html: `
           <ul class="tour-points">
             <li><strong>הוספת שאלות</strong> לבנק, והמדריך הזה בכל רגע.</li>
@@ -22783,7 +22783,7 @@
       {
         target: "#qNotesContainer",
         mode: "practice",
-        title: "💬 הערות ופנינים משותפות",
+        title: "הערות ופנינים משותפות",
         html: `
           <ul class="tour-points">
             <li>המגירה סגורה כברירת מחדל כדי למנוע ספוילרים (לחיצה או <span class="tour-tag">N</span> לפתיחה).</li>
@@ -22942,7 +22942,7 @@
         .join("");
     }
     if (prevBtn) prevBtn.disabled = tourState.stepIndex === 0;
-    if (nextBtn) nextBtn.textContent = tourState.stepIndex === total - 1 ? "סיום!" : "הבא";
+    if (nextBtn) nextBtn.textContent = tourState.stepIndex === total - 1 ? "סיום" : "הבא";
     if (skipBtn) skipBtn.classList.toggle("hidden", tourState.stepIndex === total - 1);
 
     const targetEl = getTourTargetElement(step);
@@ -23339,7 +23339,7 @@
 
     const customOpt = document.createElement("option");
     customOpt.value = CUSTOM_TOPIC_OPTION_VALUE;
-    customOpt.textContent = "➕ תת-נושא חדש...";
+    customOpt.textContent = "תת-נושא חדש...";
     selectEl.appendChild(customOpt);
 
     if (preferredTopic) {
@@ -23558,23 +23558,23 @@
     });
 
     if (kind === "exam" && !examName) {
-      showToast("⚠️ בשאלת מבחן חובה להזין שם מבחן / מועד");
+      showToast("בשאלת מבחן חובה להזין שם מבחן / מועד");
       return;
     }
     if (!subject) {
-      showToast("⚠️ חובה לבחור נושא (מקצוע)");
+      showToast("חובה לבחור מקצוע");
       return;
     }
     if (stem.length < 4) {
-      showToast("⚠️ יש להזין נוסח שאלה");
+      showToast("יש להזין נוסח שאלה");
       return;
     }
     if (cleanOpts.length < 2) {
-      showToast("⚠️ יש להזין לפחות 2 מסיחים");
+      showToast("יש להזין לפחות 2 מסיחים");
       return;
     }
     if (correct.length === 0) {
-      showToast("⚠️ חובה לסמן לפחות תשובה נכונה אחת");
+      showToast("חובה לסמן תשובה נכונה");
       return;
     }
 
@@ -23616,18 +23616,18 @@
       awardCatPoints("upload", data.items?.[0]?.id || stem.slice(0, 80));
       noteOwnCustomQuestionChange(data);
       if (data.autoApproved) {
-        showToast("✅ השאלה פורסמה מיד בבנק השאלות!");
+        showToast("השאלה פורסמה בבנק השאלות");
         await bootstrapCloudState(false);
       } else {
-        showToast("🎉 השאלה נשלחה לבדיקת מנהל! תוכל לעקוב אחריה בלשונית 'ההגשות שלי'.");
+        showToast("השאלה נשלחה לבדיקת מנהל — מעקב בלשונית ההגשות שלי");
       }
       loadMySubmissions(false);
     } catch (err) {
-      showToast(`❌ ${err?.message || "שגיאה בשליחת השאלה"}`);
+      showToast(`${err?.message || "שגיאה בשליחת השאלה"}`);
     } finally {
       if (btn) {
         btn.disabled = false;
-        btn.textContent = canEditQuestions() ? "🚀 פרסם שאלה מיד" : "🚀 שלח שאלה לאישור";
+        btn.textContent = canEditQuestions() ? "פרסם שאלה מיד" : "שלח שאלה לאישור";
       }
     }
   }
@@ -23673,7 +23673,7 @@
       summaryEl.textContent = errors[0] || "לא זוהו שאלות בטקסט";
       listEl.innerHTML = "";
       submitBtn.disabled = true;
-      submitBtn.textContent = canEditQuestions() ? "🚀 פרסם שאלות מיד" : "🚀 שלח שאלות לאישור";
+      submitBtn.textContent = canEditQuestions() ? "פרסם שאלות מיד" : "שלח שאלות לאישור";
       return;
     }
 
@@ -23683,8 +23683,8 @@
         : `זוהו ${validItems.length} שאלות תקינות ומוכנות לשליחה`;
     submitBtn.disabled = validItems.length === 0;
     submitBtn.textContent = canEditQuestions()
-      ? `🚀 פרסם ${validItems.length} שאלות מיד`
-      : `🚀 שלח ${validItems.length} שאלות לאישור`;
+      ? `פרסם ${validItems.length} שאלות מיד`
+      : `שלח ${validItems.length} שאלות לאישור`;
 
     listEl.innerHTML = "";
     contribBulkParsedItems.forEach((item, idx) => {
@@ -23701,7 +23701,7 @@
             ${item.subject ? `<span class="q-badge subject-badge">${escapeHtml(formatSubject(item.subject))}</span>` : ""}
             ${item.topic ? `<span class="q-badge contrib-topic-pill">📌 ${escapeHtml(item.topic)}</span>` : ""}
             ${renderDifficultyBadgeHtml(item)}
-            ${item.explanation ? `<span class="q-badge">💡 כולל הסבר</span>` : ""}
+            ${item.explanation ? `<span class="q-badge">כולל הסבר</span>` : ""}
             <span class="muted tabular-text">#${idx + 1} · ${item.options.length} מסיחים · תשובה: ${escapeHtml(correctLetters || "—")}</span>
           </div>
           <button type="button" class="btn-ghost btn-sm" data-remove-bulk-idx="${idx}" title="הסר שאלה זו מהמקבץ">✕</button>
@@ -23721,7 +23721,7 @@
   async function handleSubmitBulkCustomQuestions() {
     const validItems = contribBulkParsedItems.filter((it) => !it.warnings || it.warnings.length === 0);
     if (validItems.length === 0) {
-      showToast("⚠️ אין שאלות תקינות לשליחה");
+      showToast("אין שאלות תקינות לשליחה");
       return;
     }
     const btn = el("btnContribSubmitBulk");
@@ -23739,14 +23739,14 @@
       renderBulkPreviewList();
       noteOwnCustomQuestionChange(data);
       if (data.autoApproved) {
-        showToast(`✅ פורסמו ${data.count} שאלות חדשות בבנק השאלות!`);
+        showToast(`פורסמו ${data.count} שאלות חדשות`);
         await bootstrapCloudState(false);
       } else {
-        showToast(`🎉 נשלחו ${data.count} שאלות לאישור מנהל!`);
+        showToast(`נשלחו ${data.count} שאלות לאישור מנהל`);
       }
       loadMySubmissions(false);
     } catch (err) {
-      showToast(`❌ ${err?.message || "שגיאה בשליחת המקבץ"}`);
+      showToast(`${err?.message || "שגיאה בשליחת המקבץ"}`);
     } finally {
       if (btn) btn.disabled = contribBulkParsedItems.filter((it) => !it.warnings?.length).length === 0;
     }
@@ -23769,10 +23769,10 @@
       }
       renderMySubmissionsList();
       scheduleCatHistorySync();
-      if (showFeedback) showToast("🔄 רשימת ההגשות רועננה");
+      if (showFeedback) showToast("רשימת ההגשות רועננה");
       return true;
     } catch (err) {
-      if (showFeedback) showToast(`❌ ${err?.message || "שגיאה בטעינה"}`);
+      if (showFeedback) showToast(`${err?.message || "שגיאה בטעינה"}`);
       return false;
     }
   }
@@ -23817,10 +23817,10 @@
             headers: getCustomQuestionAuthHeaders(),
           });
           if (!res.ok) throw new Error("לא ניתן לבטל הגשה זו");
-          showToast("🗑️ ההגשה בוטלה");
+          showToast("ההגשה בוטלה");
           loadMySubmissions(false);
         } catch (err) {
-          showToast(`❌ ${err?.message || "שגיאה"}`);
+          showToast(`${err?.message || "שגיאה"}`);
         }
       });
       wrap.appendChild(card);
@@ -23843,7 +23843,7 @@
   function openContributeModal(preset = null) {
     if (userBlockedInfo.blocked && !isFullAdmin()) {
       const reason = userBlockedInfo.reason ? ` (${userBlockedInfo.reason})` : "";
-      showToast(`🚫 החשבון שלך חסום מהעלאת שאלות${reason}`);
+      showToast(`החשבון חסום מהעלאת שאלות${reason}`);
       return;
     }
     populateContributeSuggestions();
@@ -23882,20 +23882,20 @@
       roleBanner.classList.remove("hidden", "is-admin", "is-friend");
       if (isPriv) {
         roleBanner.classList.add("is-admin");
-        roleBanner.textContent = "🛡️ מצב מנהל/מפקח: שאלות ומבחנים שתעלה כאן יפורסמו מיד לכל המשתמשים באתר.";
+        roleBanner.textContent = "מצב מנהל/מפקח: שאלות ומבחנים יפורסמו מיד לכל המשתמשים";
       } else {
         roleBanner.classList.add("is-friend");
         const who = userIdentity ? `${userIdentity.emoji || "🩺"} ${userIdentity.name || "אנונימי"}` : "אורח";
-        roleBanner.textContent = `👋 מעלה כ-${who} — השאלות יועברו לאישור קצר של מנהל ויפורסמו לכולם עם קרדיט לכינוי שלך.`;
+        roleBanner.textContent = `מעלה כ-${who} — השאלות יועברו לאישור מנהל ויפורסמו עם קרדיט לכינוי שלך`;
       }
     }
     const submitSingleBtn = el("btnContribSubmitSingle");
     if (submitSingleBtn) {
-      submitSingleBtn.textContent = isPriv ? "🚀 פרסם שאלה מיד" : "🚀 שלח שאלה לאישור";
+      submitSingleBtn.textContent = isPriv ? "פרסם שאלה מיד" : "שלח שאלה לאישור";
     }
     const submitBulkBtn = el("btnContribSubmitBulk");
     if (submitBulkBtn && contribBulkParsedItems.length === 0) {
-      submitBulkBtn.textContent = isPriv ? "🚀 פרסם שאלות מיד" : "🚀 שלח שאלות לאישור";
+      submitBulkBtn.textContent = isPriv ? "פרסם שאלות מיד" : "שלח שאלות לאישור";
     }
 
     el("contributeModal")?.classList.remove("hidden");
@@ -23952,9 +23952,9 @@
       if (adminActiveTab === "customQuestions") renderAdminCustomQuestionsTab();
       else if (adminActiveTab === "overrides") renderAdminOverridesTab();
       else if (adminActiveTab === "moderation") renderAdminModerationTab();
-      if (showFeedback) showToast("🔄 תור השאלות רוענן");
+      if (showFeedback) showToast("תור השאלות רוענן");
     } catch (err) {
-      if (showFeedback) showToast(`❌ שגיאה בטעינת שאלות: ${err?.message || ""}`);
+      if (showFeedback) showToast(`שגיאה בטעינת שאלות: ${err?.message || ""}`);
     } finally {
       if (request === adminCustomQuestionsRequest) {
         adminCustomQuestionsLoading = false;
@@ -23974,7 +23974,7 @@
     const bulkApproveBtn = el("btnAdminApproveAllPending");
     if (bulkApproveBtn) {
       bulkApproveBtn.classList.toggle("hidden", pendingCount === 0);
-      bulkApproveBtn.textContent = `✅ אשר את כל הממתינות (${pendingCount})`;
+      bulkApproveBtn.textContent = `אשר את כל הממתינות (${pendingCount})`;
     }
   }
 
@@ -23989,8 +23989,8 @@
       btn.classList.toggle("active", key === adminCustomQuestionsFilter);
       const cnt = counts[key] ?? 0;
       if (key === "pending") btn.textContent = `⏳ ממתין לאישור (${cnt})`;
-      else if (key === "approved") btn.textContent = `✅ אושרו ופורסמו (${cnt})`;
-      else if (key === "rejected") btn.textContent = `❌ נדחו (${cnt})`;
+      else if (key === "approved") btn.textContent = `אושרו ופורסמו (${cnt})`;
+      else if (key === "rejected") btn.textContent = `נדחו (${cnt})`;
       else if (key === "all") btn.textContent = `הכל (${cnt})`;
     });
 
@@ -24078,13 +24078,13 @@
           body: JSON.stringify({ status: nextStatus, reviewNote }),
         })
       );
-      showToast(nextStatus === "approved" ? "✅ השאלה אושרה ופורסמה!" : "❌ השאלה נדחתה");
+      showToast(nextStatus === "approved" ? "השאלה אושרה ופורסמה" : "השאלה נדחתה");
       await loadAdminCustomQuestions(false);
       if (nextStatus === "approved" || item.status === "approved") {
         await bootstrapCloudState(false);
       }
     } catch (err) {
-      showToast(`❌ ${err?.message || "שגיאה בעדכון"}`);
+      showToast(`${err?.message || "שגיאה בעדכון"}`);
     }
   }
 
@@ -24102,13 +24102,13 @@
           method: "DELETE",
         })
       );
-      showToast("🗑️ השאלה נמחקה");
+      showToast("השאלה נמחקה");
       await loadAdminCustomQuestions(false);
       if (!item.status || item.status === "approved") {
         await bootstrapCloudState(false);
       }
     } catch (err) {
-      showToast(`❌ ${err?.message || "שגיאה במחיקה"}`);
+      showToast(`${err?.message || "שגיאה במחיקה"}`);
     }
   }
 
@@ -24241,15 +24241,15 @@
       closeAdminCustomQuestionModal();
       showToast(
         targetStatus === "approved"
-          ? "✅ השאלה נשמרה ופורסמה לכולם!"
+          ? "השאלה נשמרה ופורסמה"
           : targetStatus === "rejected"
-            ? "❌ השאלה נדחתה"
+            ? "השאלה נדחתה"
             : "💾 השינויים נשמרו"
       );
       await loadAdminCustomQuestions(false);
       await bootstrapCloudState(false);
     } catch (err) {
-      showToast(`❌ ${err?.message || "שגיאה בשמירה"}`);
+      showToast(`${err?.message || "שגיאה בשמירה"}`);
     }
   }
 
@@ -24300,7 +24300,7 @@
       });
       try {
         await navigator.clipboard.writeText(url);
-        showToast("🔗 קישור העלאת השאלות הועתק! אפשר לשלוח לחברים בוואטסאפ.");
+        showToast("קישור העלאת השאלות הועתק");
       } catch {
         await uiPrompt({
           title: "קישור לשיתוף",
@@ -24384,7 +24384,7 @@
             bytes: compressed.bytes,
           });
         } catch (err) {
-          showToast(`⚠️ ${err?.message || "שגיאה בעיבוד התמונה"}`);
+          showToast(`${err?.message || "שגיאה בעיבוד התמונה"}`);
         }
       }
       renderContribSingleImages();
@@ -24403,7 +24403,7 @@
         if (el("contribBulkTextarea")) el("contribBulkTextarea").value = text;
         reparseBulkPreview();
       } catch {
-        showToast("❌ לא ניתן לקרוא את הקובץ");
+        showToast("לא ניתן לקרוא את הקובץ");
       }
     });
 
@@ -24463,11 +24463,11 @@
             body: JSON.stringify({ action: "approve", qIds: pendingIds }),
           })
         );
-        showToast(`✅ אושרו ופורסמו ${pendingIds.length} שאלות!`);
+        showToast(`אושרו ופורסמו ${pendingIds.length} שאלות`);
         await loadAdminCustomQuestions(false);
         await bootstrapCloudState(false);
       } catch (err) {
-        showToast(`❌ ${err?.message || "שגיאה באישור"}`);
+        showToast(`${err?.message || "שגיאה באישור"}`);
       }
     });
 

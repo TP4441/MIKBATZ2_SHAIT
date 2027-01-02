@@ -4,115 +4,203 @@
   <meta charset="UTF-8" />
   <title>ד״ר חתול — סטטוס חיבור</title>
   <style>
+    :root {
+      color-scheme: light;
+      --bg: #FAF9FC;
+      --surface: #FFFFFF;
+      --surface-2: #F7F5F9;
+      --surface-hover: #EFEBF5;
+      --border: #E4DDE9;
+      --border-strong: #CEC4DC;
+      --text: #302A38;
+      --text-muted: #5F566C;
+      --primary: #6437A5;
+      --primary-hover: #532B8C;
+      --primary-soft: #EEE5F8;
+      --primary-ink: #532B8C;
+      --success: #15803D;
+      --success-soft: #DCFCE7;
+      --success-ink: #14532D;
+      --danger: #B91C1C;
+      --danger-soft: #FEE2E2;
+      --danger-ink: #991B1B;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --bg: #100B1B;
+        --surface: #191229;
+        --surface-2: #231A38;
+        --surface-hover: #2E2249;
+        --border: #3B2B5C;
+        --border-strong: #503B7A;
+        --text: #F5F3FF;
+        --text-muted: #B7A9D4;
+        --primary: #7C3AED;
+        --primary-hover: #6D28D9;
+        --primary-soft: rgba(139, 92, 246, 0.20);
+        --primary-ink: #C4B5FD;
+        --success: #22C55E;
+        --success-soft: rgba(34, 197, 94, 0.16);
+        --success-ink: #86EFAC;
+        --danger: #EF4444;
+        --danger-soft: rgba(239, 68, 68, 0.18);
+        --danger-ink: #FCA5A5;
+      }
+    }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 14px;
+      padding: 16px;
       width: 280px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Heebo", sans-serif;
-      background: #F9F7F2;
-      color: #162235;
+      font-family: "Heebo", "Segoe UI", Arial, sans-serif;
+      font-style: normal;
+      letter-spacing: 0;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
     }
     .head {
       display: flex;
       align-items: center;
-      gap: 9px;
-      margin-bottom: 12px;
+      gap: 12px;
     }
-    .head img { width: 28px; height: 28px; border-radius: 7px; }
-    .title { font-weight: 800; font-size: 15px; }
-    .sub { font-size: 11.5px; color: #526072; }
+    .head img {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      image-rendering: pixelated;
+    }
+    .title { font-weight: 600; font-size: 15px; line-height: 1.22; }
+    .sub { font-size: 12px; color: var(--text-muted); line-height: 1.4; }
     .card {
-      background: #FFFFFF;
-      border: 1px solid #DFDBD0;
-      border-radius: 10px;
-      padding: 10px 11px;
-      margin-bottom: 9px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
     }
     .row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      font-size: 12.5px;
-      font-weight: 700;
+      font-size: 13px;
+      font-weight: 500;
     }
+    .row-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      flex-shrink: 0;
+    }
+    .dot.ok { background: var(--success); }
+    .dot.off { background: var(--danger); }
     .badge {
       font-size: 11px;
-      padding: 2px 7px;
-      border-radius: 999px;
-      font-weight: 700;
-      background: #E8E4DA;
-      color: #495466;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-weight: 500;
+      background: var(--surface-2);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
     }
-    .badge.ok { background: rgba(22, 163, 74, 0.14); color: #15803d; }
-    .badge.off { background: rgba(220, 38, 38, 0.11); color: #b91c1c; }
-    .meta { font-size: 11.5px; color: #526072; line-height: 1.4; }
-    .actions { display: flex; gap: 6px; }
+    .badge.ok { background: var(--success-soft); color: var(--success-ink); border-color: transparent; }
+    .badge.off { background: var(--danger-soft); color: var(--danger-ink); border-color: transparent; }
+    .meta { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+    .actions { display: flex; gap: 8px; }
     a.btn, button.btn {
       flex: 1;
-      text-align: center;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
       text-decoration: none;
-      padding: 6px 8px;
-      border-radius: 7px;
+      padding: 8px 12px;
+      border-radius: 8px;
       font-family: inherit;
-      font-size: 12px;
-      font-weight: 700;
+      font-size: 13px;
+      font-weight: 500;
       cursor: pointer;
-      border: 1px solid #163A5F;
-      background: #163A5F;
+      border: 1px solid var(--primary);
+      background: var(--primary);
       color: #FFFFFF;
+      transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
     }
+    a.btn:hover, button.btn:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
     a.btn.secondary {
-      background: #FFFFFF;
-      color: #163A5F;
-      border-color: #C7C1B2;
+      background: var(--surface-2);
+      color: var(--text);
+      border-color: var(--border-strong);
     }
+    a.btn.secondary:hover {
+      background: var(--surface-hover);
+      color: var(--primary-ink);
+      border-color: var(--primary);
+    }
+    a.btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .ico { width: 14px; height: 14px; flex-shrink: 0; transform: scaleX(-1); }
     .privacy {
-      margin: 8px 0 0;
-      font-size: 10.5px;
-      line-height: 1.45;
-      color: #647080;
+      margin: 0;
+      font-size: 11px;
+      line-height: 1.5;
+      color: var(--text-muted);
       text-align: center;
     }
   </style>
 </head>
 <body>
   <div class="head">
-    <img src="icons/icon48.png" alt="" />
+    <img src="icons/icon48.png" alt="ד״ר חתול" />
     <div>
       <div class="title">ד״ר חתול</div>
-      <div class="sub">גשר מקומי ל-NotebookLM ו-Ollama</div>
+      <div class="sub">גשר מקומי ל-<bdi dir="ltr">NotebookLM</bdi> ול-<bdi dir="ltr">Ollama</bdi></div>
     </div>
   </div>
 
   <div class="card">
     <div class="row">
-      <span>📓 NotebookLM</span>
-      <span class="badge" id="nlmBadge">בודק...</span>
+      <span class="row-name"><span class="dot" id="nlmDot" aria-hidden="true"></span><bdi dir="ltr">NotebookLM</bdi></span>
+      <span class="badge" id="nlmBadge">בודק</span>
     </div>
-    <div class="meta" id="nlmMeta">בודק התחברות לחשבון שלך בדפדפן...</div>
+    <div class="meta" id="nlmMeta">בודק התחברות לחשבון בדפדפן</div>
     <div class="actions">
-      <a class="btn secondary" href="https://notebook.google.com/" target="_blank" rel="noopener noreferrer">פתח NotebookLM ↗</a>
+      <a class="btn secondary" href="https://notebook.google.com/" target="_blank" rel="noopener noreferrer">
+        <span>פתח <bdi dir="ltr">NotebookLM</bdi></span>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+      </a>
     </div>
   </div>
 
   <div class="card">
     <div class="row">
-      <span>💻 Ollama מקומי</span>
-      <span class="badge" id="ollamaBadge">בודק...</span>
+      <span class="row-name"><span class="dot" id="ollamaDot" aria-hidden="true"></span><bdi dir="ltr">Ollama</bdi> מקומי</span>
+      <span class="badge" id="ollamaBadge">בודק</span>
     </div>
-    <div class="meta" id="ollamaMeta">בודק <bdi dir="ltr">127.0.0.1:11434</bdi>...</div>
+    <div class="meta" id="ollamaMeta">בודק <bdi dir="ltr">127.0.0.1:11434</bdi></div>
   </div>
 
   <div class="actions">
-    <a class="btn" href="https://tp4441.github.io/MIKBATZ2_SHAIT/" target="_blank" rel="noopener noreferrer">פתח את אתר מקבץ 2 ↗</a>
+    <a class="btn" href="https://tp4441.github.io/MIKBATZ2_SHAIT/" target="_blank" rel="noopener noreferrer">
+      <span>פתח את אתר מקבץ 2</span>
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+    </a>
   </div>
 
-  <p class="privacy">אפס שרתים חיצוניים, אפס אנליטיקס. המידע נשאר בדפדפן ובמחשב שלך בלבד.</p>
+  <p class="privacy">אפס שרתים חיצוניים, אפס אנליטיקס. המידע נשאר בדפדפן ובמחשב בלבד.</p>
   <script src="popup.js"></script>
 </body>
 </html>

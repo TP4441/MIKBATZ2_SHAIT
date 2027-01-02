@@ -1,91 +1,205 @@
 <!DOCTYPE html>
-<html lang="he" dir="rtl">
+<html lang="he" dir="rtl" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>מה חדש באתר – מבחני עבר, מקבץ 2</title>
+  <title>מה חדש באתר — מבחני עבר, מקבץ 2</title>
   <link rel="icon" href="favicon.ico" sizes="any" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handjet:wght@500;600;700&family=Heebo:wght@400;500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600&display=swap" />
   <style>
+    :root {
+      color-scheme: light;
+      --bg: #FAF9FC;
+      --surface: #FFFFFF;
+      --surface-2: #F7F5F9;
+      --surface-hover: #EFEBF5;
+      --border: #E4DDE9;
+      --border-strong: #CEC4DC;
+      --text: #302A38;
+      --text-secondary: #4B4358;
+      --text-muted: #5F566C;
+      --shell-bg: #DFD3EE;
+      --shell-border: #D5C6E8;
+      --primary: #6437A5;
+      --primary-hover: #532B8C;
+      --primary-soft: #EEE5F8;
+      --primary-ink: #532B8C;
+      --shadow: 0 1px 2px rgba(48, 42, 56, 0.05);
+      --radius: 12px;
+      --radius-sm: 8px;
+      --radius-xs: 6px;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #100B1B;
+      --surface: #191229;
+      --surface-2: #231A38;
+      --surface-hover: #2E2249;
+      --border: #3B2B5C;
+      --border-strong: #503B7A;
+      --text: #F5F3FF;
+      --text-secondary: #D4CAE8;
+      --text-muted: #B7A9D4;
+      --shell-bg: #241142;
+      --shell-border: #3B2B5C;
+      --primary: #7C3AED;
+      --primary-hover: #6D28D9;
+      --primary-soft: rgba(139, 92, 246, 0.20);
+      --primary-ink: #C4B5FD;
+      --shadow: none;
+    }
     * { box-sizing: border-box; margin: 0; }
     body {
-      background: #f7f4fc;
-      color: #221c2b;
+      background: var(--bg);
+      color: var(--text);
       font-family: "Heebo", "Segoe UI", Arial, sans-serif;
+      font-style: normal;
+      letter-spacing: 0;
+      line-height: 1.55;
     }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--shell-bg);
+      border-bottom: 1px solid var(--shell-border);
+    }
+    .topbar-inner {
+      max-width: 1280px;
+      min-height: 56px;
+      margin: 0 auto;
+      padding: 8px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .brand img {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--shell-border);
+      background: var(--surface);
+      padding: 2px;
+      image-rendering: pixelated;
+    }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      text-decoration: none;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+    }
+    .btn:hover { background: var(--surface-hover); border-color: var(--primary); color: var(--primary-ink); }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #FFFFFF;
+    }
+    .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); color: #FFFFFF; }
+    .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .ico { width: 16px; height: 16px; flex-shrink: 0; }
+
     .board {
       width: 100%;
-      max-width: 1392px;
+      max-width: 1280px;
       margin: 0 auto;
-      padding: 18px;
+      padding: 24px 20px 32px;
       display: grid;
-      gap: 14px;
+      gap: 16px;
       grid-template-columns: repeat(12, minmax(0, 1fr));
     }
 
-    /* Title and section headings */
+    /* Calm release header */
     .title {
       grid-column: 1 / -1;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 24px;
-      padding: 24px 32px;
-      border-radius: 20px;
-      background: #3e206e;
-      border: 2px solid #d99b26;
-      color: #fff;
+      padding: 0 0 20px;
+      border-bottom: 1px solid var(--border);
     }
-    h1 { font-size: 50px; font-weight: 800; line-height: 1.1; }
-    .title p { color: #ece1fb; font-size: 19px; max-width: none; margin-top: 4px; }
-    .title img { width: 104px; height: 104px; border-radius: 14px; border: 2px solid #d99b26; image-rendering: pixelated; }
+    h1 { font-size: 28px; font-weight: 600; line-height: 1.22; color: var(--text); }
+    .title p { color: var(--text-secondary); font-size: 15px; margin-top: 4px; max-width: none; }
+    .title img {
+      width: 72px;
+      height: 72px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      padding: 4px;
+      image-rendering: pixelated;
+    }
     .section {
       grid-column: 1 / -1;
       display: flex;
       align-items: baseline;
-      gap: 14px;
-      padding: 16px 6px 0;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 12px;
     }
-    .section h2 { font-family: "Handjet", "Heebo", sans-serif; font-size: 38px; line-height: 1; color: #49287d; }
-    .section p { margin: 0; font-size: 17px; max-width: none; }
+    .section h2 { font-size: 20px; font-weight: 600; line-height: 1.25; color: var(--text); }
+    .section p { margin: 0; font-size: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
     /* Tiles */
     .tile {
       overflow: hidden;
-      border-radius: 18px;
-      background: #fff;
-      border: 1px solid #dfd6ee;
-      padding: 22px 24px 24px;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      padding: 20px;
       display: flex;
       flex-direction: column;
     }
-    .tile.is-new { border-color: #e4be63; background: #fffdf8; }
-    .tile.is-soft { background: #f1ecf9; border-color: #ddd2ef; }
-    h3 { font-size: 25px; font-weight: 800; line-height: 1.2; color: #241936; text-wrap: balance; }
-    p { font-size: 16.5px; line-height: 1.45; color: #4b4356; margin-top: 6px; max-width: 62ch; text-wrap: pretty; }
+    .tile.is-soft { background: var(--surface-2); }
+    h3 { font-size: 18px; font-weight: 600; line-height: 1.25; color: var(--text); }
+    p { font-size: 14px; line-height: 1.55; color: var(--text-secondary); margin-top: 8px; max-width: 62ch; }
     kbd {
       display: inline-block;
-      font: inherit;
-      font-size: .9em;
-      font-weight: 700;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 500;
       direction: ltr;
       unicode-bidi: isolate;
-      background: #fff;
-      border: 1px solid #cabbe2;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
       border-bottom-width: 2px;
-      border-radius: 6px;
-      padding: 0 5px;
-      color: #49287d;
+      border-radius: var(--radius-xs);
+      padding: 1px 6px;
+      color: var(--text-secondary);
     }
     .art { flex: 1; margin-top: 16px; display: flex; align-items: center; justify-content: center; }
-    .shot { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid #d5c8e8; }
-    /* A long screenshot that runs off the bottom edge of its tile */
+    .shot { display: block; width: 100%; height: auto; border-radius: var(--radius-sm); border: 1px solid var(--border); background: #FFFFFF; }
     .bleed { padding-bottom: 0; }
     .bleed .art { align-items: flex-start; }
-    .bleed .shot { border-radius: 10px 10px 0 0; border-bottom: 0; }
+    .bleed .shot { border-radius: var(--radius-sm) var(--radius-sm) 0 0; border-bottom: 0; }
 
     .home { grid-column: span 7; }
     .home .phone { display: none; }
@@ -93,116 +207,118 @@
     .celebrate { grid-column: span 3; }
     .themes { grid-column: span 4; }
     .stickers { gap: 12px; flex-wrap: wrap; }
-    .stickers img { width: 44%; object-fit: contain; }
-    .stickers img:first-child { width: 62%; }
-    .themes .art { flex-direction: column; gap: 10px; }
+    .stickers img { width: 42%; object-fit: contain; }
+    .stickers img:first-child { width: 58%; }
+    .themes .art { flex-direction: column; gap: 12px; }
     .cards { grid-column: span 7; }
     .shop { grid-column: span 5; }
     .cast { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-    .cast figure { display: flex; align-items: center; gap: 12px; font-size: 16px; font-weight: 700; color: #3f2b63; }
-    .cast img { width: 148px; height: 148px; flex: none; border-radius: 12px; border: 2px solid #dfd4f0; image-rendering: pixelated; }
+    .cast figure { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 500; color: var(--text); }
+    .cast img { width: 112px; height: 112px; flex: none; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); image-rendering: pixelated; }
 
     .practice { grid-column: span 6; grid-row: span 2; }
     .exam { grid-column: span 6; }
-    .exam .art { max-height: 215px; overflow: hidden; }
+    .exam .art { max-height: 216px; overflow: hidden; }
     .stats, .drill { grid-column: span 3; }
-    .streak { flex-direction: column; gap: 12px; }
+    .streak { flex-direction: column; gap: 8px; }
     .streak span {
       width: 100%;
-      padding: 13px 16px;
-      border-radius: 10px;
-      background: #fff;
-      border: 1.5px solid #c9b5e6;
-      font-size: 16.5px;
-      font-weight: 700;
-      color: #4a2882;
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text);
     }
-    .streak .done { background: #5d30a0; border-color: #5d30a0; color: #fff; }
-    .third { grid-column: span 4; flex-direction: row; align-items: flex-start; gap: 18px; }
-    .third .icon { width: 84px; height: 84px; flex: none; object-fit: contain; }
-    .third svg.icon { padding: 18px; border-radius: 16px; background: #e6dbf6; color: #5d30a0; }
+    .streak .done { background: var(--primary); border-color: var(--primary); color: #FFFFFF; }
+    .third { grid-column: span 4; flex-direction: row; align-items: flex-start; gap: 16px; }
+    .third .icon { width: 56px; height: 56px; flex: none; object-fit: contain; }
+    .third svg.icon {
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      background: var(--primary-soft);
+      color: var(--primary-ink);
+    }
 
     .tools {
       grid-column: 1 / -1;
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 18px 32px;
+      gap: 16px 24px;
       list-style: none;
-      padding: 24px;
+      padding: 20px;
     }
-    .tools li { font-size: 16.5px; line-height: 1.45; color: #4b4356; }
-    .tools b { display: block; font-size: 18.5px; color: #241936; }
+    .tools li { font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
+    .tools b { display: block; font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
     .tag {
       display: inline-block;
-      margin-inline-start: 6px;
-      padding: 0 9px;
-      border-radius: 999px;
-      background: #d99b26;
-      color: #2a1a00;
-      font-size: 14px;
-      font-weight: 700;
-      vertical-align: 2px;
+      margin-inline-start: 8px;
+      padding: 1px 8px;
+      border-radius: var(--radius-xs);
+      background: var(--primary-soft);
+      color: var(--primary-ink);
+      font-size: 12px;
+      font-weight: 500;
     }
 
     .foot {
-      max-width: 1392px;
+      max-width: 1280px;
       margin: 0 auto;
-      padding: 2px 24px 28px;
+      padding: 0 20px 32px;
       display: flex;
-      gap: 20px;
+      gap: 16px;
       justify-content: space-between;
       align-items: center;
-      font-size: 15px;
-      color: #5f566c;
+      font-size: 13px;
+      color: var(--text-muted);
     }
-    .foot a {
-      background: #6437a5;
-      color: #fff;
-      text-decoration: none;
-      font-weight: 700;
-      padding: 13px 22px;
-      border-radius: 10px;
-      white-space: nowrap;
-    }
-    .foot a:focus-visible { outline: 3px solid #b79be0; outline-offset: 2px; }
 
-    @media (max-width: 1100px) {
-      .board { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px; max-width: 620px; }
+    @media (max-width: 1024px) {
+      .board { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; max-width: 640px; }
       .board > * { grid-column: 1 / -1; grid-row: auto; }
-      .title { padding: 18px; gap: 12px; }
-      h1 { font-size: 34px; }
-      .title p { font-size: 16px; }
-      .title img { width: 76px; height: 76px; }
-      .section { flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 14px; }
-      .section h2 { font-size: 33px; }
-      .section p { font-size: 16px; }
-      .tile { padding: 18px 16px; border-radius: 16px; }
+      .title { padding-bottom: 16px; gap: 12px; }
+      h1 { font-size: 24px; }
+      .title img { width: 56px; height: 56px; }
+      .section { flex-direction: column; align-items: flex-start; gap: 4px; }
+      .tile { padding: 16px; }
       .bleed { padding-bottom: 0; }
-      h3 { font-size: 22px; }
-      p, .tools li { font-size: 16px; }
       .home .desk { display: none; }
       .home .phone { display: block; }
-      .approve .art { max-height: 330px; overflow: hidden; }
+      .approve .art { max-height: 320px; overflow: hidden; }
       .stickers { flex-wrap: nowrap; }
       .stickers img, .stickers img:first-child { width: 31%; }
-      .exam .art { max-height: 230px; }
+      .exam .art { max-height: 224px; }
       .cast { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-      .cast figure { flex-direction: column; gap: 6px; font-size: 14px; text-align: center; }
+      .cast figure { flex-direction: column; gap: 4px; font-size: 13px; text-align: center; }
       .cast img { width: 100%; height: auto; aspect-ratio: 1; }
-      .third { gap: 14px; }
-      .third .icon { width: 60px; height: 60px; }
-      .third svg.icon { padding: 13px; border-radius: 12px; }
-      .tools { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 18px 16px; }
+      .tools { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; }
       .foot { flex-direction: column; text-align: center; }
     }
   </style>
 </head>
 <body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./">
+        <img src="assets/whats-new/cat-doc.svg" alt="ד״ר חתול" />
+        <span>מבחני עבר – מקבץ 2</span>
+      </a>
+      <div class="topbar-actions">
+        <button type="button" class="btn" id="themeToggle">מצב כהה</button>
+        <a class="btn btn-primary" href="./">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          <span>חזרה לאתר התרגול</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
   <main class="board" id="board">
     <header class="title">
       <div>
         <h1>מה חדש באתר</h1>
-        <p>העדכונים מ־<bdi dir="ltr">24–25.12.2026</bdi>, ואחריהם כל מה שכדאי להכיר</p>
+        <p>עדכוני <bdi dir="ltr">24–25.12.2026</bdi> וסקירת היכולות העיקריות</p>
       </div>
       <img src="assets/whats-new/cat-doc.svg" alt="" />
     </header>
@@ -211,24 +327,24 @@
       <h2>העדכונים האחרונים</h2>
     </div>
 
-    <section class="tile is-new home">
-      <h3>המרפאה של ד״ר חתול: הכול בכרטיס אחד</h3>
-      <p>בראש דף הבית מחכים עכשיו יחד ההמשך מהמקום שעצרת, היעד היומי, הרצף, הדרך לרמה הבאה, הכרטיסיות, ההישגים והחנות.</p>
+    <section class="tile home">
+      <h3>המרפאה של ד״ר חתול בכרטיס אחד</h3>
+      <p>בראש דף הבית מרוכזים ההמשך מהמקום שעצרת, היעד היומי, הרצף, ההתקדמות לרמה הבאה, הכרטיסיות, ההישגים והחנות.</p>
       <div class="art">
         <img class="shot desk" src="assets/whats-new/home-hero.webp" alt="" />
         <img class="shot phone" src="assets/whats-new/home-hero-phone.webp" alt="" />
       </div>
     </section>
 
-    <section class="tile is-new approve bleed">
-      <h3>ד״ר חתול מכין כרטיסייה, ההחלטה שלך</h3>
-      <p>הוא מזקק את השאלה לכרטיסייה ברקע, בלי להפריע לתרגול. אפשר לתקן כל שדה, ורק אחרי אישור היא נשמרת. זמין במחשב.</p>
+    <section class="tile approve bleed">
+      <h3>ד״ר חתול מכין כרטיסייה — ההחלטה שלך</h3>
+      <p>מזקק את השאלה לכרטיסייה ברקע בלי להפריע לתרגול. אפשר לערוך כל שדה, ורק לאחר אישור היא נשמרת.</p>
       <div class="art"><img class="shot" src="assets/whats-new/drcat-approve.webp" alt="" /></div>
     </section>
 
-    <section class="tile is-new celebrate">
-      <h3>השלמת יעד? חוגגים</h3>
-      <p>אנימציה קופצת כשמסיימים את היעד היומי או עולים רמה.</p>
+    <section class="tile is-soft celebrate">
+      <h3>השלמת יעד יומי</h3>
+      <p>אנימציית סיכום בהשלמת היעד היומי או בעליית רמה</p>
       <div class="art stickers">
         <img src="assets/celebrations/olive-poster.webp" alt="" />
         <img src="assets/celebrations/grapes-poster.webp" alt="" />
@@ -236,8 +352,8 @@
       </div>
     </section>
 
-    <section class="tile is-new themes">
-      <h3>שני סגנונות, ביום ובלילה</h3>
+    <section class="tile is-soft themes">
+      <h3>שני סגנונות, בהיר וכהה</h3>
       <p>״עולם דוקטור חתול״ או ״סגול נקי״. <kbd>T</kbd> מחליף סגנון, <kbd>Shift+T</kbd> בהיר או כהה.</p>
       <div class="art">
         <img class="shot" src="assets/whats-new/home-hero-dark.webp" alt="" />
@@ -245,15 +361,15 @@
       </div>
     </section>
 
-    <section class="tile is-new cards bleed">
-      <h3>כרטיסיות שחוזרות בזמן הנכון</h3>
-      <p>חזרה מרווחת בשיטת <bdi>SM-2</bdi>: שולפים מהזיכרון, מדרגים כמה היה קשה, והאתר קובע מתי הכרטיסייה תחזור. שש חפיסות, מצב אמת או שקר, וכרטיסיות אישיות משלך.</p>
+    <section class="tile cards bleed">
+      <h3>כרטיסיות בחזרה מרווחת (<bdi dir="ltr">SM-2</bdi>)</h3>
+      <p>שולפים מהזיכרון, מדרגים קושי והאתר מתזמן את החזרה הבאה. שש חפיסות, מצב אמת או שקר וכרטיסיות אישיות.</p>
       <div class="art"><img class="shot" src="assets/whats-new/flashcards.webp" alt="" /></div>
     </section>
 
-    <section class="tile is-new shop">
+    <section class="tile shop">
       <h3>163 פריטים בחנות</h3>
-      <p>דמויות חדשות, חיות מלוות וסטים שלמים. הנקודות נצברות מתרגול, ומדידה לא עולה כלום.</p>
+      <p>דמויות, חיות מלוות וסטים שלמים. הנקודות נצברות מתרגול ומדידה אינה עולה נקודות.</p>
       <div class="art"><div class="cast">
         <figure><img src="assets/whats-new/char-panda.svg" alt="" />דוקטור פנדה</figure>
         <figure><img src="assets/whats-new/char-dog.svg" alt="" />דוקטור כלב</figure>
@@ -264,30 +380,30 @@
 
     <div class="section">
       <h2>עיקרי האתר</h2>
-      <p>1,081 שאלות מ־14 מבחני עבר, בלי הרשמה</p>
+      <p>1,081 שאלות מ-14 מבחני עבר ללא הרשמה</p>
     </div>
 
     <section class="tile practice bleed">
       <h3>תרגול חופשי</h3>
-      <p>סינון לפי שנה, מקצוע, תת־נושא או סטטוס, ומשוב מיד אחרי התשובה. אפשר למחוק מסיחים ולערבב שאלות.</p>
+      <p>סינון לפי שנה, מקצוע, תת-נושא או סטטוס ומשוב מיידי לאחר כל תשובה. תמיכה בפסילת מסיחים וערבוב שאלות.</p>
       <div class="art"><img class="shot" src="assets/whats-new/practice.webp" alt="" /></div>
     </section>
 
     <section class="tile exam bleed">
       <h3>סימולציית מבחן</h3>
-      <p>מבחן עבר מלא או מבחן בהרכבה אישית, עם טיימר ומפת שאלות. התשובות נחשפות רק אחרי ההגשה.</p>
+      <p>מבחן עבר מלא או בהרכבה אישית, עם טיימר ומפת שאלות. התשובות נחשפות לאחר ההגשה.</p>
       <div class="art"><img class="shot" src="assets/whats-new/simulation.webp" alt="" /></div>
     </section>
 
     <section class="tile is-soft stats bleed">
       <h3>אנליטיקה ומפת מוכנות</h3>
-      <p>דיוק לפי שנה ומקצוע. לחיצה על תא פותחת תרגול שלו.</p>
+      <p>דיוק לפי שנה ומקצוע — לחיצה על תא פותחת תרגול שלו</p>
       <div class="art"><img class="shot" src="assets/whats-new/readiness.webp" alt="" /></div>
     </section>
 
     <section class="tile is-soft drill">
       <h3>תיקון טעויות</h3>
-      <p>כל טעות חוזרת עד שעונים עליה נכון פעמיים ברצף.</p>
+      <p>כל טעות חוזרת עד לשתי תשובות נכונות ברצף</p>
       <div class="art streak">
         <span>תשובה נכונה ראשונה</span>
         <span class="done">שנייה ברצף: הטעות תוקנה</span>
@@ -298,38 +414,62 @@
       <img class="icon" src="assets/whats-new/extension.png" alt="" />
       <div>
         <h3>צ׳אט ד״ר חתול</h3>
-        <p>מסביר את השאלה שמולך מתוך מחברות <bdi>NotebookLM</bdi> לפי מקצוע. במחשב, עם תוסף לדפדפן.</p>
+        <p>הסבר מתוך מחברות <bdi dir="ltr">NotebookLM</bdi> לפי מקצוע. זמין במחשב עם תוסף לדפדפן.</p>
       </div>
     </section>
 
     <section class="tile third">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2-3.2A8 8 0 1 1 21 12Z"/><path d="M9 10.5h7"/><path d="M9 14h4"/></svg>
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2-3.2A8 8 0 1 1 21 12Z"/><path d="M9 10.5h7"/><path d="M9 14h4"/></svg>
       <div>
         <h3>חכמת ההמונים</h3>
-        <p>הערות אנונימיות של סטודנטים על כל שאלה. הן נשארות סגורות עד שפותחים, כדי לא לגלות את התשובה.</p>
+        <p>הערות אנונימיות של סטודנטים לכל שאלה, סגורות כברירת מחדל למניעת ספוילרים.</p>
       </div>
     </section>
 
     <section class="tile third">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="13" height="11" rx="1.5"/><path d="M6 19h6"/><rect x="17" y="9" width="5" height="11" rx="1.2"/></svg>
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="13" height="11" rx="1.5"/><path d="M6 19h6"/><rect x="17" y="9" width="5" height="11" rx="1.2"/></svg>
       <div>
         <h3>סנכרון בין מכשירים</h3>
-        <p>מתחילים במחשב וממשיכים בטלפון עם קוד סנכרון. גם הכרטיסיות והחתול עוברים איתך.</p>
+        <p>המשך בין מחשב לטלפון באמצעות קוד סנכרון, כולל הכרטיסיות וההתקדמות.</p>
       </div>
     </section>
 
     <ul class="tile tools">
-      <li><b>ייצוא שאלות<span class="tag">חדש</span></b>עכשיו גם בלי תשובות, לפתרון נקי מההתחלה.</li>
-      <li><b>חיפוש מהיר</b><kbd>Ctrl+K</kbd> פותח חיפוש מכל מקום באתר.</li>
-      <li><b>מצב ריכוז</b>משאיר על המסך רק את השאלה.</li>
-      <li><b>שאלות משוחזרות</b>גרסאות של אותה שאלה ממועדים אחרים.</li>
-      <li><b>לוח ציור</b>לשרטט, ולסמן ישירות על תמונה קלינית.</li>
-      <li><b>אפליקציה</b>אפשר להתקין למסך הבית ולתרגל גם בלי אינטרנט.</li>
+      <li><b>ייצוא שאלות<span class="tag">חדש</span></b>ייצוא עם תשובות או בגרסה נקייה ללא תשובות</li>
+      <li><b>חיפוש מהיר</b><kbd>Ctrl+K</kbd> פותח חיפוש מכל מקום באתר</li>
+      <li><b>מצב ריכוז</b>מסתיר את כלי העזר ומשאיר את השאלה במרכז</li>
+      <li><b>שאלות משוחזרות</b>גרסאות מקבילות של אותה שאלה ממועדים אחרים</li>
+      <li><b>לוח ציור</b>שרטוט וסימון ישירות על תמונות קליניות</li>
+      <li><b>התקנה למכשיר</b>זמין לשימוש במצב לא מקוון</li>
     </ul>
   </main>
+
   <footer class="foot">
-    <span>המספרים, הדמויות והדירוגים בצילומי המסך הם להמחשה בלבד.</span>
-    <a href="./">לאתר התרגול</a>
+    <span>המספרים, הדמויות והדירוגים בצילומי המסך להמחשה בלבד</span>
+    <a class="btn btn-primary" href="./">לאתר התרגול</a>
   </footer>
+
+  <script>
+    (() => {
+      const KEY = "med_exam_theme_v1";
+      const btn = document.getElementById("themeToggle");
+      function apply(t) {
+        const next = t === "dark" ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", next);
+        if (btn) btn.textContent = next === "dark" ? "מצב בהיר" : "מצב כהה";
+      }
+      let initial = "light";
+      try {
+        initial = localStorage.getItem(KEY) || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      } catch {}
+      apply(initial);
+      btn?.addEventListener("click", () => {
+        const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+        const next = cur === "dark" ? "light" : "dark";
+        apply(next);
+        try { localStorage.setItem(KEY, next); } catch {}
+      });
+    })();
+  </script>
 </body>
 </html>

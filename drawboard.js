@@ -726,7 +726,7 @@
       updateEmptyHint();
       scheduleSave();
       requestRender();
-      notify("🖼️ התמונה נוספה ללוח (דחוסה ונשמרה מקומית)");
+      notify("התמונה נוספה ללוח (דחוסה ונשמרה מקומית)");
     } catch {
       setSaveStatusText("שגיאה בטעינת תמונה", "");
       notify("לא הצלחנו לטעון את התמונה.");
@@ -777,7 +777,7 @@
     updateEmptyHint();
     scheduleSave();
     requestRender();
-    notify("🎨 תמונת השאלה נוספה ללוח — אפשר לסמן מעליה או לשנות גודל");
+    notify("תמונת השאלה נוספה ללוח — אפשר לסמן מעליה או לשנות גודל");
   }
 
   // ============================================================
@@ -1779,7 +1779,7 @@
     updateEmptyHint();
     scheduleSave();
     requestRender();
-    notify("🧹 הלוח נוקה (אפשר לשחזר בלחיצה על ביטול / Undo)");
+    notify("הלוח נוקה (אפשר לשחזר בביטול / Undo)");
   }
 
   function setTool(tool) {

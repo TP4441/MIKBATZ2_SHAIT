@@ -9,12 +9,14 @@ colors:
   border: "#E4DDE9"
   border-strong: "#CEC4DC"
   text: "#302A38"
+  text-secondary: "#4B4358"
   text-muted: "#5F566C"
   shell-bg: "#DFD3EE"
-  shell-border: "#E5DCF2"
+  shell-border: "#D5C6E8"
   primary: "#6437A5"
   primary-hover: "#532B8C"
   primary-soft: "#EEE5F8"
+  primary-ink: "#532B8C"
   success: "#15803D"
   success-soft: "#DCFCE7"
   success-ink: "#14532D"
@@ -31,26 +33,39 @@ colors:
   dark-border: "#3B2B5C"
   dark-border-strong: "#503B7A"
   dark-text: "#F5F3FF"
+  dark-text-secondary: "#D4CAE8"
   dark-text-muted: "#B7A9D4"
   dark-shell-bg: "#241142"
-  dark-shell-border: "#4C1D95"
+  dark-shell-border: "#3B2B5C"
   dark-primary: "#7C3AED"
   dark-primary-hover: "#6D28D9"
   dark-primary-ink: "#C4B5FD"
 typography:
   fontFamily: '"Heebo", "Segoe UI", "Arial", sans-serif'
-  weights: "400, 500, 600, 700, 800"
+  fontMono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+  weights: "400, 500, 600"
   fontFeature: "tnum"
 rounded:
+  xs: "6px"
   sm: "8px"
   md: "12px"
   lg: "16px"
-  pill: "999px"
+  pill: "999px (circles, dots, toggles, progress bars only)"
 gameBridge:
   gold: "#D99B26"
   gold-dark: "#F0B63F"
   xp-cyan: "#189AB4"
   xp-cyan-dark: "#35C9E8"
+  xp-cyan-ink: "#0C6275"
+  xp-cyan-ink-dark: "#67E8F9"
+  btn-secondary-bg: "#F3ECFA"
+  btn-secondary-border: "#D6C5EC"
+  btn-secondary-hover: "#E9DCF7"
+  btn-secondary-border-hover: "#B89CE0"
+  btn-secondary-bg-dark: "#271C3F"
+  btn-secondary-border-dark: "#4A3773"
+  btn-secondary-hover-dark: "#332552"
+  btn-secondary-border-hover-dark: "#6D52A8"
   frame-border: "#D9C8F0"
   frame-border-dark: "#57459C"
   badge-bg: "#F3ECFC"
@@ -77,38 +92,36 @@ gameBridge:
 - **Shell** (`#DFD3EE` בהיר, `#241142` כהה): סרגל עליון וניווט מצבי לימוד.
 - **Semantic states** — ירוק `#15803D` לתשובה נכונה, אדום `#B91C1C` לשגויה,
   ענבר `#B45309` לערעור/סימון, כל אחד עם רקע soft ודיו ink תואמים בשני המצבים.
-  צבעים אלה שמורים למשוב קליני בלבד, לא לקישוט.
+  צבעים אלה שמורים למשוב קליני, מצבי סינון/כלים וכפתורי דירוג SM-2.
+- **Companion palette (Classic + RPG bridge)** — זהב חם (`#D99B26`, כהה `#F0B63F`) לכפתור חנות, מסגרת ד״ר חתול, רצפים ושבועי; טורקיז מרפאה (`#189AB4`, דיו `#0C6275`; כהה `#35C9E8`, דיו `#67E8F9`) למד XP, כרטיסיות וכלי ריכוז; לבנדר רך לכפתורים משניים (`--btn-secondary-bg: #F3ECFA`, גבול `#D6C5EC`, ריחוף `#E9DCF7` / `#B89CE0`; כהה `#271C3F` / `#4A3773` / `#332552` / `#6D52A8`).
 - **Text** (`#302A38` / muted `#5F566C` בהיר; `#F5F3FF` / `#B7A9D4` כהה).
 
 ## Typography
 
-Heebo במשקלים 400–800, עם `tabular-nums` לכל מונה, טיימר, אחוז ותא מטריצה,
-כדי שמספרים לא יזיזו layout. מונחים רפואיים באנגלית וערכי מעבדה מרונדרים
-LTR בתוך הטקסט העברי בלי שיבוש דו־כיווני.
+`Heebo` במשקלים `400–600` (במצב Classic), עם `tabular-nums` לכל מונה, טיימר, אחוז ותא מטריצה, כדי שמספרים לא יזיזו layout. גופן מונוספייס (`--font-mono`) שמור למקשי `<kbd>`, קודי סנכרון, כתובות URL ומדדים טכניים. מונחים רפואיים באנגלית וערכי מעבדה מרונדרים LTR בתוך הטקסט העברי (`<bdi dir="ltr">`) בלי שיבוש דו-כיווני.
 
 ## Rules
 
 - **Dual-Surface Craft Rule:**
-  - **משטחי למידה קליניים** (`תרגול`, `סימולציה`, `תיקון טעויות`, `כרטיסיות`, `אנליטיקה`, `חכמת ההמונים`): שקטים, ממוקדי קריאה, אייקוני SVG אחידים בקו `1.75px`, ללא הסחות דעת וללא חגיגות קופצות באמצע שאלה.
-  - **מעטפת התקדמות משחקית** (`בית`, `סיכום סשן`, `תוצאות סימולציה`, `עליית רמה`, `הישגים`, `לידרבורד`, `חנות ואזור החתולים`): מחברת את פלטת הסגול עם טוקני הגשר (`--game-accent-gold`, `--game-xp-cyan`, `--game-frame-border`, `--game-badge-bg`) ודמות ד״ר חתול.
+  - **משטחי למידה קליניים** (`תרגול`, `סימולציה`, `תיקון טעויות`, `כרטיסיות`, `אנליטיקה`, `חכמת ההמונים`): שקטים, ממוקדי קריאה, משטחים אחידים ללא גרדיאנטים, ללא הילות/צללים סגולים, ללא `backdrop-filter: blur` וללא טקסט גרדיאנט. אייקוני SVG אחידים בקו `1.5px` (`stroke="currentColor"`).
+  - **מעטפת מצב RPG (`data-ui-style="rpg"`):** נשמרת ללא שינוי לבחירת המשתמש (`T`).
+- **Motion Rule:** עקומת easing אחידה (`--ease-out: cubic-bezier(0.22, 1, 0.36, 1)`) ומשכי `--dur-fast` (`140ms`), `--dur-med` (`200ms`), `--dur-enter` (`300ms`). ללא לופים אינסופיים דקורטיביים, ללא `transition: all` וללא עקומות קופצניות; אנימציות נשמרות רק למחווני טעינה/סנכרון חיים ולמשוב פעיל.
 - **Clinical Contrast Rule:** ירוק/אדום/ענבר רק למשוב תשובות, ערעור, סימון
   ומפת מוכנות — לא למיתוג מצבים או לקישוט.
 - **White-Plate Imaging Rule:** תמונות קליניות תמיד על רקע `#FFFFFF`, גם במצב
   כהה, כדי שגרידים ותרשימים לא יתהפכו.
 - **Spoiler Rule:** הערות קהילה סגורות בכניסה לשאלה ונפתחות רק בפעולה מפורשת.
-- **Touch Rule:** יעדי מגע מרכזיים במובייל לפחות 44–46px, עם safe-area
+- **Touch Rule:** יעדי מגע מרכזיים במובייל לפחות 44–48px, עם safe-area
   בסרגל הניווט התחתון.
-- **Focus Rule:** `:focus-visible` נראה בבירור בכל פקד אינטראקטיבי.
-- אייקוני UI הם SVG מוטבעים בקו `1.75px`; אימוג'י שמורים לזהויות אנונימיות
-  ולטון החברי של Dr. Hatul, לא כתחליף לאייקוני פעולה מרכזיים.
+- **Focus & Forced Colors Rule:** `:focus-visible` נראה בבירור בכל פקד אינטראקטיבי, ותמיכה מלאה ב-`@media (forced-colors: active)`.
+- אייקוני UI הם SVG מוטבעים בקו `1.5px`; אימוג׳י שמורים לארבעת אייקוני המקצועות (`SUBJECT_EMOJIS`) ולזהויות סטודנטים אנונימיות בלבד.
 
 ## Components
 
-- **Buttons:** רדיוס `8px`; ראשי סגול מלא עם טקסט לבן, משני על `--surface-2`
-  עם גבול `--border`.
-- **Cards:** רדיוס `12px` (`--radius`) לכרטיסים ומקומות פנימיים, `16px` (`--radius-lg`) למודאלים ודיאלוגים, משטח `--surface`, גבול `1px solid var(--border)`, צל רך `--shadow`; שכבות צפות ב־`--shadow-elevated`.
+- **Buttons & Controls:** רדיוס `8px` (`--radius-sm`); ראשי סגול מלא (`--primary`) עם טקסט לבן והיילייט עליון עדין במצב כהה (`inset 0 1px 0 rgba(255,255,255,0.14)`), משני על לבנדר רך (`--btn-secondary-bg`) עם גבול `--btn-secondary-border` ואייקונים ב-`--primary-ink` (ובריחוף `--btn-secondary-hover` / `--btn-secondary-border-hover`). כפתור דירוג SM-2 "קשה" (`.fc-rate-btn.is-hard`) מוצג בענבר מלא (`--warning` בהיר, `#F59E0B` בכהה) להשלמת ספקטרום הדירוג.
+- **Cards:** רדיוס `12px` (`--radius`) לכרטיסים, `16px` (`--radius-lg`) למודאלים ודיאלוגים, משטח `--surface`, גבול `1px solid var(--border)`, צל נייטרלי קטן בבהיר (`--shadow`) וגבול/שכבה בכהה; שכבות צפות ב-`--shadow-elevated`.
 - **Native Dialogs (`MikbatzDialogs`):** דיאלוגי אישור והזנה בנויים על `<dialog>` נייטיבי (`showModal()`), ללא `confirm()`/`prompt()`, עם `autofocus` על "ביטול" בפעולות הרסניות, הכלה של גלילה (`overscroll-behavior: contain`) ואנימציית כניסה/יציאה המכבדת `prefers-reduced-motion`.
-- **Chips & pills:** רדיוס `999px`; פעיל במילוי `--primary` וטקסט לבן.
+- **Chips, Tabs & Micro-badges:** צ'יפים וטאבים ברדיוס `8px` (`--radius-sm`); מיקרו-תגיות ו-`<kbd>` ברדיוס `6px` (`--radius-xs`). רדיוס `999px` שמור לעיגולים, נקודות סטטוס, מתגים ופסי התקדמות בלבד.
 - **Topbar:** שורה אחת דביקה, רקע `--shell-bg`, גבול תחתון `--shell-border`:
   מותג, ניווט (בית · תרגול · סימולציה · טעויות · עוד), סנכרון, בהיר/כהה, כינוי
   ומספר המחוברים (לחיצה מציגה מי מחובר). במובייל אותם חמישה פריטים בסרגל תחתון קבוע.

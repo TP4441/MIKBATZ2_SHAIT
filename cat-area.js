@@ -243,7 +243,7 @@
       void deps.shareSvg(
         deps.cosmetics.renderCatSvg(cat.equipped, { label: `החתול של ${catEmoji(cat)}` }),
         `הדוקטור חתול של ${catEmoji(cat)}`,
-        `רמה ${cat.level} · ❤️ ${cat.likes} · מקבץ 2`
+        `רמה ${cat.level} · ${cat.likes} לייקים · מקבץ 2`
       );
     });
     detail.querySelector(".cat-area-detail-back").addEventListener("click", () => {

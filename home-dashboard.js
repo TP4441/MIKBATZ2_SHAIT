@@ -37,7 +37,7 @@
   }
 
   function ico(name) {
-    return `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+    return `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
   }
 
   function pct(part, whole) {
@@ -127,29 +127,29 @@
   function buildCatSpeech(model) {
     const kind = heroKind(model);
     if (kind === "sim") {
-      return `יש לך סימולציה פתוחה (${model.activeSim.answered}/${model.activeSim.total}). ממשיכים לפני שהטיימר מתקרר?`;
+      return `סימולציה פתוחה (${model.activeSim.answered}/${model.activeSim.total}) — אפשר להמשיך לפני סיום הטיימר`;
     }
     const g = model.dailyGoal;
     if (g && g.completed) {
-      return "מיאו! היעד היומי הושלם! זמן מצוין לסיבוב קצר בכרטיסיות או ביקור בחנות.";
+      return "היעד היומי הושלם. אפשר לעבור לסבב כרטיסיות או להיכנס לחנות";
     }
     const due = Number(model.flashcards?.dueCount) || 0;
     if (due > 0 && g && g.remaining > 0) {
-      return `עוד ${g.remaining === 1 ? "שאלה אחת" : `${g.remaining} שאלות`} ליעד היומי, ו־${due === 1 ? "כרטיסייה אחת ממתינה" : `${due} כרטיסיות ממתינות`} לחזרה היום.`;
+      return `עוד ${g.remaining === 1 ? "שאלה אחת" : `${g.remaining} שאלות`} ליעד היומי, ו-${due === 1 ? "כרטיסייה אחת ממתינה" : `${due} כרטיסיות ממתינות`} לחזרה היום`;
     }
     if (due > 0) {
-      return `${due === 1 ? "כרטיסייה אחת מחכה" : `${due} כרטיסיות מחכות`} לחזרה היום — שליפה קצרה עכשיו חוסכת שכחה לפני המבחן!`;
+      return `${due === 1 ? "כרטיסייה אחת ממתינה" : `${due} כרטיסיות ממתינות`} לחזרה היום — שליפה קצרה מסייעת לשימור לפני המבחן`;
     }
     if (g && g.todayAnswered > 0 && g.remaining > 0) {
-      return `קצב מעולה! עוד ${g.remaining === 1 ? "שאלה אחת" : `${g.remaining} שאלות`} להשלמת היעד היומי.`;
+      return `עוד ${g.remaining === 1 ? "שאלה אחת" : `${g.remaining} שאלות`} להשלמת היעד היומי`;
     }
     if ((Number(model.streak) || 0) >= 3) {
-      return `רצף של ${model.streak === 1 ? "יום אחד" : `${model.streak} ימים`} ברציפות! שאלה אחת עכשיו ושומרים על הלהבה.`;
+      return `רצף של ${model.streak === 1 ? "יום אחד" : `${model.streak} ימים`} ברציפות — שאלה אחת שומרת עליו`;
     }
     if (kind === "new") {
-      return "ברוכים הבאים למרפאה! בואו נתחיל בשאלה ראשונה או בכרטיסיית שליפה אקטיבית.";
+      return "שאלה ראשונה או סבב כרטיסיות — מאיפה מתחילים?";
     }
-    return "מוכנים למשמרת? עצרנו במקום מעולה — אפשר להמשיך ישר לתרגול או לכרטיסיות.";
+    return "אפשר להמשיך ישר מהמקום שבו עצרנו או לפתוח סבב כרטיסיות";
   }
 
   function renderHero(model) {
@@ -168,16 +168,16 @@
       primaryAction = button("resume-sim", "המשך סימולציה", true) + (sim.running ? "" : button("discard-sim", "מחק", false));
     } else if (kind === "continue") {
       const next = model.next;
-      kicker = "קווסט יומי";
+      kicker = "";
       title = "המרפאה של ד״ר חתול";
       sub = next
-        ? `${model.totalQuestions.toLocaleString("he")} שאלות · עצרת ב${next.modeLabel} · ${next.exam} · שאלה ${next.num}`
-        : `${model.totalQuestions.toLocaleString("he")} שאלות · אפשר לשנות את הסינון בעמוד התרגול`;
-      primaryAction = button("continue", "צא לתרגול!", true);
+        ? `${model.totalQuestions.toLocaleString("he-IL")} שאלות · עצרת ב${next.modeLabel} · ${next.exam} · שאלה ${next.num}`
+        : `${model.totalQuestions.toLocaleString("he-IL")} שאלות · אפשר לשנות סינון בעמוד התרגול`;
+      primaryAction = button("continue", "המשך תרגול", true);
     } else {
-      kicker = "קווסט יומי";
+      kicker = "";
       title = "המרפאה של ד״ר חתול";
-      sub = `${model.totalQuestions.toLocaleString("he")} שאלות ממבחני עבר מחכות לך — מתחילים מכל מקצוע`;
+      sub = `${model.totalQuestions.toLocaleString("he-IL")} שאלות ממבחני עבר — אפשר להתחיל מכל מקצוע`;
       primaryAction = button("continue", "התחל לתרגל", true) + button("tour", "מדריך קצר", false);
     }
     const streakLabel = model.streak === 1 ? "רצף יום אחד" : model.streak > 1 ? `רצף ${model.streak} ימים` : "התחל רצף היום";
@@ -196,7 +196,7 @@
       ? `<div class="hero-meter">
         <div class="hero-meter-head tabular-text">
           <span class="hero-meter-name${g.completed ? " is-done" : ""}">${ico(g.completed ? "check" : "target")}${g.completed ? "יעד יומי הושלם" : "יעד יומי"}</span>
-          <span class="hero-meter-note">${g.completed ? "בונוס רצף שמור!" : `עוד ${g.remaining} להשלמה`}</span>
+          <span class="hero-meter-note">${g.completed ? "בונוס רצף נשמר" : `עוד ${g.remaining} להשלמה`}</span>
           <span class="home-goal-presets" role="group" aria-label="בחירת יעד יומי">${GOAL_OPTIONS.map((n) => `<button type="button" class="home-goal-chip${g.goal === n ? " active" : ""}" data-home-action="daily-goal" data-goal="${n}" aria-pressed="${g.goal === n}" title="יעד של ${n} שאלות ביום">${n}</button>`).join("")}</span>
         </div>
         ${meter(g.completed ? "is-goal is-done" : "is-goal", g.todayAnswered, g.goal, g.pct, "התקדמות ליעד היומי")}
@@ -215,7 +215,7 @@
       </div>
       <div class="home-hero-copy">
         <div class="home-kicker">
-          <span class="hero-kicker-badge">${kicker}</span>
+          ${kicker ? `<span class="hero-kicker-badge">${kicker}</span>` : ""}
           <span class="hero-streak-text tabular-text">${escapeHtml(streakLabel)}</span>
         </div>
         <h2 class="home-title">${escapeHtml(title)}</h2>
@@ -229,7 +229,7 @@
       </div>
       <div class="hero-meters">${xpMeter}${goalMeter}</div>
       <div class="hero-stats">
-        ${stat("shop", COIN, `<span id="catPointsBalance">${points.toLocaleString("he")}</span>`, "נקודות")}
+        ${stat("shop", COIN, `<span id="catPointsBalance">${points.toLocaleString("he-IL")}</span>`, "נקודות")}
         ${stat("flashcard", ico("flashcard"), fc.dueCount, "כרטיסיות לחזרה")}
         ${stat("flashcard-personal", ico("edit"), fc.personalCount, "הכרטיסיות שלי")}
         ${ach ? stat("achievements", ico("trophy"), `<bdi dir="ltr">${ach.unlockedCount}/${ach.totalCount}</bdi>`, "הישגים") : ""}
@@ -249,10 +249,10 @@
         </span>
       </button>`;
     const hasScore = Number.isFinite(model.lastSimScore);
-    const fcBig = fc.dueCount > 0 ? fc.dueCount.toLocaleString("he") : (fc.personalCount > 0 ? fc.personalCount.toLocaleString("he") : "—");
+    const fcBig = fc.dueCount > 0 ? fc.dueCount.toLocaleString("he-IL") : (fc.personalCount > 0 ? fc.personalCount.toLocaleString("he-IL") : "—");
     const fcCap = fc.dueCount > 0 ? "לחזרה היום" : (fc.personalCount > 0 ? "כרטיסיות אישיות" : "שליפה אקטיבית + SRS");
     return `<div class="home-entries">
-      ${entry("practice", "practice", "תרגול חופשי", model.unsolved.toLocaleString("he"), "שאלות טרם נפתרו", "is-door-practice")}
+      ${entry("practice", "practice", "תרגול חופשי", model.unsolved.toLocaleString("he-IL"), "שאלות טרם נפתרו", "is-door-practice")}
       ${entry("flashcard", "flashcard", "כרטיסיות", fcBig, fcCap, "is-door-flashcard")}
       ${entry("exam", "exam", "סימולציית מבחן", hasScore ? `${model.lastSimScore}%` : "—", hasScore ? "ציון אחרון" : "עדיין לא נעשתה", "is-door-exam")}
       ${entry("drill", "drill", "תיקון טעויות", model.drillCount || "—", model.drillCount ? "ממתינות לתיקון" : "אין טעויות להשלים", "is-door-drill")}
@@ -295,7 +295,7 @@
     if (!total && !model.streak) {
       return `<section class="card home-card">
         <div class="home-card-head"><h2>השבוע שלי</h2>${headBadge}</div>
-        <p class="home-empty">לא נענו שאלות בשבעת הימים האחרונים.</p>
+        <p class="home-empty">לא נענו שאלות בשבעת הימים האחרונים</p>
       </section>`;
     }
     const max = Math.max(1, ...model.week.map((d) => d.count));
@@ -318,7 +318,7 @@
   function renderRanking(model) {
     const c = model.community;
     if (c.status !== "ready") {
-      return `<p class="home-empty">${c.status === "loading" ? "טוען את הדירוג…" : "הדירוג לא זמין כרגע (אין חיבור לענן)."}</p>`;
+      return `<p class="home-empty">${c.status === "loading" ? "טוען את הדירוג…" : "הדירוג לא זמין כרגע (אין חיבור לענן)"}</p>`;
     }
     const row = (entry, me) =>
       `<li class="${me ? "me" : ""}"><span>${entry.rank}. ${escapeHtml(entry.emoji)} ${escapeHtml(entry.name)}</span><span class="tabular-text">${entry.score}</span></li>`;
@@ -334,7 +334,7 @@
       ? `<ul class="home-list">${notes
           .map((n) => `<li><button type="button" class="home-note" data-home-action="note" data-qid="${escapeHtml(n.qId)}"><span>${escapeHtml(n.emoji)} ${escapeHtml(n.author)}</span><span class="home-cap tabular-text">${escapeHtml(n.where)}</span></button></li>`)
           .join("")}</ul>`
-      : '<p class="home-empty">אין עדיין הערות להצגה.</p>';
+      : '<p class="home-empty">אין עדיין הערות להצגה</p>';
     return `<div class="home-subhead">הערות אחרונות</div>${list}`;
   }
 
@@ -474,7 +474,7 @@
         : `${ico("edit")}<span>עריכת סדר הבלוקים</span>`;
       editBtn.setAttribute("aria-pressed", String(on));
       resetBtn.classList.toggle("hidden", !on);
-      status.textContent = on ? "גררו בלוק למקום הרצוי, או השתמשו בחצים." : "";
+      status.textContent = on ? "גררו בלוק למקום הרצוי או השתמשו בחצים" : "";
     }
 
     // With a mouse the whole block drags; on touch only the handle, so the page still scrolls.
@@ -543,7 +543,7 @@
       order = DEFAULT_ORDER.slice();
       try { localStorage.removeItem(LAYOUT_KEY); } catch { /* ignore */ }
       applyOrder();
-      status.textContent = "הוחזר סדר ברירת המחדל.";
+      status.textContent = "הוחזר סדר ברירת המחדל";
     });
     document.addEventListener("keydown", (event) => {
       if (!editing || event.key !== "Escape") return;

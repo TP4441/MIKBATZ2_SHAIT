@@ -4,21 +4,21 @@
   const HEBREW_LETTERS = ["א", "ב", "ג", "ד", "ה", "ו"];
 
   const EXTRA_FILTER_LABELS = {
-    starred: "⭐ מועדפים",
-    unsure: "🤔 התלבטתי",
-    problematic: "⚠️ בעייתיות",
-    with_image: "🖼️ עם תמונה",
-    with_note: "📝 עם הערה שלי",
-    with_any_note: "💬 עם הערות באתר",
-    appeal: "⚖️ שאלות ערעור",
-    drill: "🔄 לתיקון טעויות",
-    highlighted: "🖍️ עם מרקור שלי",
+    starred: "מועדפים",
+    unsure: "התלבטתי",
+    problematic: "בעייתיות",
+    with_image: "עם תמונה",
+    with_note: "עם הערה שלי",
+    with_any_note: "עם הערות באתר",
+    appeal: "שאלות ערעור",
+    drill: "לתיקון טעויות",
+    highlighted: "עם מרקור שלי",
   };
 
   const ATTEMPT_LABELS = {
-    wrong: "❌ טעיתי בהן",
-    correct: "✅ עניתי נכון",
-    unsolved: "⏳ טרם עניתי",
+    wrong: "טעיתי בהן",
+    correct: "עניתי נכון",
+    unsolved: "טרם עניתי",
   };
 
   const GROUP_BY_LABELS = {

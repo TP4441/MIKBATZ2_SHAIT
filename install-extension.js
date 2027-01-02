@@ -7,20 +7,20 @@
     chrome: {
       name: "Chrome",
       url: "chrome://extensions",
-      loadLabel: "📂 טעינת פריט לא ארוז (Load unpacked)",
-      devHint: "ב־Chrome המתג נמצא למעלה בצד שמאל (בממשק עברי) או ימין (בממשק אנגלי).",
+      loadLabel: "טעינת פריט לא ארוז (Load unpacked)",
+      devHint: "ב-Chrome המתג נמצא למעלה בצד שמאל (ממשק עברי) או ימין (ממשק אנגלי)",
     },
     edge: {
       name: "Edge",
       url: "edge://extensions",
-      loadLabel: "📂 טען את הפריט ללא אריזה (Load unpacked)",
-      devHint: "ב־Edge המתג נמצא בתפריט הצד (למטה או למעלה לפי שפת הממשק).",
+      loadLabel: "טען את הפריט ללא אריזה (Load unpacked)",
+      devHint: "ב-Edge המתג נמצא בתפריט הצד (למטה או למעלה לפי שפת הממשק)",
     },
     brave: {
       name: "Brave",
       url: "brave://extensions",
-      loadLabel: "📂 טעינת פריט לא ארוז (Load unpacked)",
-      devHint: "ב־Brave המתג נמצא למעלה בצד שמאל (עברית) או ימין (אנגלית).",
+      loadLabel: "טעינת פריט לא ארוז (Load unpacked)",
+      devHint: "ב-Brave המתג נמצא למעלה בצד שמאל (עברית) או ימין (אנגלית)",
     },
   };
 
@@ -31,7 +31,7 @@
     const next = theme === "dark" ? "dark" : "light";
     document.documentElement.setAttribute("data-theme", next);
     const btn = document.getElementById("themeToggleBtn");
-    if (btn) btn.textContent = next === "dark" ? "☀️ מצב בהיר" : "🌙 מצב כהה";
+    if (btn) btn.textContent = next === "dark" ? "מצב בהיר" : "מצב כהה";
   }
 
   function initTheme() {
@@ -93,22 +93,22 @@
     if (activeOs === "mac") {
       if (unzipText) {
         unzipText.innerHTML =
-          'אחרי שלחצתם על <strong>הורד את התוסף</strong> למעלה, פתחו את תיקיית <bdi dir="ltr">Downloads</bdi> ב־Finder ולחצו <strong>לחיצה כפולה</strong> על הקובץ <span class="nowrap-ltr">dr-hatul-extension-v1.1.0.zip</span>. העבירו את התיקייה שנוצרה לתיקיית <bdi dir="ltr">Documents</bdi>.';
+          'לאחר ההורדה, פתחו את תיקיית <bdi dir="ltr">Downloads</bdi> ב-<bdi dir="ltr">Finder</bdi> ולחצו <strong>לחיצה כפולה</strong> על הקובץ <span class="nowrap-ltr">dr-hatul-extension-v1.1.0.zip</span>. העבירו את התיקייה שנוצרה לתיקיית <bdi dir="ltr">Documents</bdi>.';
       }
       if (unzipMockBtn) unzipMockBtn.textContent = "לחיצה כפולה לפתיחה ב-Finder";
       if (unzipMockHint) {
         unzipMockHint.innerHTML =
-          'בסיום תתקבל תיקייה רגילה (לא ZIP) שבתוכה מופיע הקובץ <bdi dir="ltr">manifest.json</bdi>.';
+          'בסיום תתקבל תיקייה רגילה (לא <bdi dir="ltr">ZIP</bdi>) המכילה את הקובץ <bdi dir="ltr">manifest.json</bdi>';
       }
     } else {
       if (unzipText) {
         unzipText.innerHTML =
-          'אחרי שלחצתם על <strong>הורד את התוסף</strong> למעלה, פתחו את תיקיית <strong>הורדות</strong> (<bdi dir="ltr">Downloads</bdi>), לחצו <strong>קליק ימני</strong> על הקובץ <span class="nowrap-ltr">dr-hatul-extension-v1.1.0.zip</span> ← <strong>חלץ הכל…</strong> (<bdi dir="ltr">Extract All…</bdi>).';
+          'לאחר ההורדה, פתחו את תיקיית <strong>הורדות</strong> (<bdi dir="ltr">Downloads</bdi>), לחצו קליק ימני על הקובץ <span class="nowrap-ltr">dr-hatul-extension-v1.1.0.zip</span> ובחרו <strong>חלץ הכל</strong> (<bdi dir="ltr">Extract All</bdi>).';
       }
-      if (unzipMockBtn) unzipMockBtn.textContent = "קליק ימני ← חלץ הכל (Extract All)";
+      if (unzipMockBtn) unzipMockBtn.textContent = "קליק ימני — חלץ הכל (Extract All)";
       if (unzipMockHint) {
         unzipMockHint.innerHTML =
-          'בסיום תתקבל תיקייה רגילה (לא ZIP) שבתוכה מופיע הקובץ <bdi dir="ltr">manifest.json</bdi>.';
+          'בסיום תתקבל תיקייה רגילה (לא <bdi dir="ltr">ZIP</bdi>) המכילה את הקובץ <bdi dir="ltr">manifest.json</bdi>';
       }
     }
   }
@@ -116,6 +116,7 @@
   async function copyExtUrl() {
     const info = BROWSERS[activeBrowser] || BROWSERS.chrome;
     const btn = document.getElementById("copyExtUrlBtn");
+    const label = btn?.querySelector("span") || btn;
     let ok = false;
     try {
       if (navigator.clipboard?.writeText) {
@@ -136,10 +137,10 @@
         document.body.removeChild(ta);
       } catch {}
     }
-    if (btn) {
-      btn.textContent = ok ? "✓ הועתק! עכשיו הדביקו למעלה" : "סמנו והעתיקו ידנית";
+    if (label) {
+      label.textContent = ok ? "הכתובת הועתקה — הדביקו בשורת הכתובת" : "סמנו והעתיקו ידנית";
       setTimeout(() => {
-        btn.textContent = "📋 העתק כתובת";
+        label.textContent = "העתקת כתובת";
       }, 2400);
     }
   }
@@ -154,12 +155,12 @@
       if (installed) {
         banner.classList.remove("is-missing");
         banner.classList.add("is-installed");
-        text.textContent = "✓ יש! תוסף ד״ר חתול מותקן ופעיל בדפדפן זה — אפשר לחזור לאתר התרגול ולהתחיל לשאול.";
+        text.textContent = "תוסף ד״ר חתול מותקן ופעיל בדפדפן זה — אפשר לחזור לאתר התרגול";
         if (mascot) mascot.src = "assets/dr-gemma/happy.png";
       } else {
         banner.classList.remove("is-installed");
         banner.classList.add("is-missing");
-        text.textContent = "התוסף עדיין לא זוהה בדפדפן זה. עקבו אחרי 5 הצעדים למטה — ובסוף לחצו „בדוק שוב” או רעננו את הדף.";
+        text.textContent = "התוסף טרם זוהה בדפדפן זה — לאחר 5 הצעדים למטה לחצו על בדוק שוב";
         if (mascot) mascot.src = "assets/dr-gemma/idle.png";
       }
     }
@@ -188,7 +189,6 @@
     document.getElementById("copyExtUrlBtn")?.addEventListener("click", copyExtUrl);
     document.getElementById("recheckBtn")?.addEventListener("click", checkBridgeStatus);
 
-    // Re-check shortly after load in case content script injects late.
     setTimeout(checkBridgeStatus, 400);
   }
 

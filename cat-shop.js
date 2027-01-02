@@ -507,7 +507,7 @@
     if (modalEl && !modalEl.classList.contains("hidden")) renderShop();
     const levelAfter = levelForLifetime(state.lifetime).level;
     if (levelAfter > levelBefore) {
-      showShopMessage(`🎉 עלית לרמה ${levelAfter}! פריטים חדשים נפתחו בחנות`);
+      showShopMessage(`עודכנה רמה ${levelAfter} — פריטים חדשים נפתחו בחנות`);
       document.dispatchEvent(new CustomEvent("cat-level-up", { detail: { level: levelAfter } }));
     }
     return granted;
@@ -779,7 +779,7 @@
     showShopMessage(
       enabled
         ? ok
-          ? "🐱 החתול שלך מוצג עכשיו באזור החתולים"
+          ? "החתול שלך מוצג עכשיו באזור החתולים"
           : "הבחירה נשמרה במכשיר, אבל הפרסום לא הצליח כרגע — ננסה שוב בטעינה הבאה"
         : ok
           ? "החתול שלך הוסר מאזור החתולים"
@@ -816,7 +816,7 @@
     updateBalanceUI();
     announceEquipped();
     scheduleSync(URGENT_SYNC_MS);
-    showShopMessage("נפתח ונלבש!", entry.name);
+    showShopMessage("נפתח ונלבש", entry.name);
     renderShop();
     // The buy button is gone now: keep the keyboard on the item.
     modalEl?.querySelector(`[data-item="${entry.id}"]`)?.focus({ preventScroll: true });
@@ -1134,7 +1134,7 @@
       card.classList.toggle("is-locked", locked);
       card.classList.toggle("can-buy", !owned && !locked && state.points >= entry.price);
       card.setAttribute("aria-pressed", String(chosen));
-      card.querySelector(".cat-shop-item-state").innerHTML = worn ? "לבוש ✓"
+      card.querySelector(".cat-shop-item-state").innerHTML = worn ? "לבוש"
         : owned ? "שלך"
         : locked ? `${cosmetics.icon("lock")}רמה ${entry.level}`
         : `${entry.price}${cosmetics.icon("coin")}`;
@@ -1145,7 +1145,7 @@
     log.innerHTML = "";
     const recent = [...state.log].slice(-10).reverse();
     if (!recent.length) {
-      log.innerHTML = `<li class="muted">עוד לא נצברו נקודות — ענו על שאלה ראשונה!</li>`;
+      log.innerHTML = `<li class="muted">עוד לא נצברו נקודות — ניתן להתחיל משאלה ראשונה</li>`;
     } else {
       for (const entry of recent) {
         const li = document.createElement("li");
@@ -1249,14 +1249,14 @@
       if (!png) throw new Error("canvas");
       const file = new File([png], "dr-cat.png", { type: "image/png" });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title, text: `${title} ממקבץ 2 🐱` });
+        await navigator.share({ files: [file], title, text: `${title} ממקבץ 2` });
       } else {
         const link = document.createElement("a");
         link.href = URL.createObjectURL(png);
         link.download = "dr-cat.png";
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 4000);
-        showShopMessage("התמונה הורדה — אפשר לשתף אותה בקבוצה 📣");
+        showShopMessage("התמונה הורדה ואפשר לשתף אותה בקבוצה");
       }
     } catch (err) {
       if (err && err.name === "AbortError") return;

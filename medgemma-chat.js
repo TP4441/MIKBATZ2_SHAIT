@@ -782,7 +782,7 @@
       } catch {}
     }
     if (btn) {
-      btn.textContent = ok ? "✓ הועתק!" : "סמן והעתק";
+      btn.textContent = ok ? "הועתק" : "סמן והעתק";
       setTimeout(() => {
         btn.textContent = defaultLabel;
       }, 2000);
@@ -1756,7 +1756,7 @@
               bridge.loadedModels
             );
             warmupActiveModel();
-            setTransientMood("happy", 2200, "מיאו! מחובר ומוכן 🩺");
+            setTransientMood("happy", 2200, "מחובר ומוכן");
             return true;
           }
           // Bridge is running and Ollama is off — start Ollama via bridge
@@ -1784,7 +1784,7 @@
                   after.loadedModels
                 );
                 warmupActiveModel();
-                setTransientMood("happy", 2200, "מיאו! מחובר ומוכן 🩺");
+                setTransientMood("happy", 2200, "מחובר ומוכן");
                 return true;
               }
             }
@@ -1811,7 +1811,7 @@
         isStartingOllama = false;
         applyConnectedState(direct.models, "direct", "", isLocalHostOrigin(), []);
         warmupActiveModel();
-        setTransientMood("happy", 2200, "מיאו! מחובר ומוכן 🩺");
+        setTransientMood("happy", 2200, "מחובר ומוכן");
         return true;
       }
 
@@ -2275,7 +2275,7 @@
         skipNextMoodPop = false;
       } else if (prevMood === "sleeping" && mood === "idle") {
         triggerMascotReact("stretch", 820);
-        if (!drawerOpen) showMiniBubble("בוקר טוב! חזרנו לעבוד 🐾", 2400);
+        if (!drawerOpen) showMiniBubble("חזרנו לעבוד", 2400);
       } else {
         triggerMascotReact("mood-pop", 280);
       }
@@ -2339,7 +2339,7 @@
 
   function resolveSubjectSkill({ question = null, subject = "", topic = "", text = "" } = {}) {
     const skills = getSkillsApi();
-    if (!skills) return { id: "general", label: "מקבץ 2", icon: "📚", prompt: "" };
+    if (!skills) return { id: "general", label: "מקבץ 2", icon: "", prompt: "" };
     if (question) return skills.detectSubjectSkill(question, topic);
     if (subject) {
       const declared = skills.detectSubjectSkill({ subject }, topic);
@@ -2392,20 +2392,20 @@
     const statusEl = el("medgemmaNlmStatusText");
     if (statusEl) {
       if (nlmState.loading) {
-        statusEl.textContent = "⏳ טוען מחברות NotebookLM...";
+        statusEl.textContent = "טוען מחברות NotebookLM...";
       } else if (!nlmState.loaded) {
         statusEl.textContent = "ממתין לבדיקת חיבור לתוסף ד״ר חתול";
       } else if (nlmState.transport === "none" && !nlmState.installed) {
         statusEl.textContent = extensionState.installed
-          ? "⚠️ לא נמצא חיבור פעיל ל-NotebookLM"
+          ? "לא נמצא חיבור פעיל ל-NotebookLM"
           : "ℹ️ נדרש תוסף Chrome/Edge (ד״ר חתול)";
       } else if (!nlmState.authenticated) {
         statusEl.textContent =
           nlmState.transport === "bridge"
-            ? "⚠️ נדרשת התחברות (notebooklm login)"
-            : "⚠️ יש להתחבר ל-NotebookLM בלשונית Google";
+            ? "נדרשת התחברות (notebooklm login)"
+            : "יש להתחבר ל-NotebookLM בלשונית Google";
       } else {
-        statusEl.textContent = `✓ מחובר (${nlmState.notebooks.length} מחברות)`;
+        statusEl.textContent = `מחובר (${nlmState.notebooks.length} מחברות)`;
       }
     }
 
@@ -2558,7 +2558,7 @@
     const prevText = triggerBtn ? triggerBtn.textContent : "";
     if (triggerBtn) {
       triggerBtn.disabled = true;
-      triggerBtn.textContent = "⏳ פותח חלון התחברות...";
+      triggerBtn.textContent = "פותח חלון התחברות...";
     }
     try {
       const res = await fetch(`${getBridgeBaseUrl()}/api/ai/notebook/login`, {
@@ -2573,7 +2573,7 @@
       nlmState.error = "נפתח חלון דפדפן להתחברות ל-Google. לאחר ההתחברות החיבור יתחדש אוטומטית.";
       renderNlmSettingsUI();
       if (triggerBtn) {
-        triggerBtn.textContent = "🌐 התחבר בחלון שנפתח...";
+        triggerBtn.textContent = "התחבר בחלון שנפתח";
       }
 
       stopNlmLoginPolling();
@@ -2584,11 +2584,11 @@
         if (st.authenticated || attempts >= 60) {
           stopNlmLoginPolling();
           if (st.authenticated) {
-            setTransientMood("happy", 2500, "NotebookLM מחובר ומוכן!");
+            setTransientMood("happy", 2500, "NotebookLM מחובר ומוכן");
           }
           if (triggerBtn) {
             triggerBtn.disabled = false;
-            triggerBtn.textContent = prevText || "🔑 פתח חלון התחברות";
+            triggerBtn.textContent = prevText || "פתח חלון התחברות";
           }
         }
       }, 3000);
@@ -2597,7 +2597,7 @@
       renderNlmSettingsUI();
       if (triggerBtn) {
         triggerBtn.disabled = false;
-        triggerBtn.textContent = prevText || "🔑 פתח חלון התחברות";
+        triggerBtn.textContent = prevText || "פתח חלון התחברות";
       }
       if (drawerOpen) renderMessages();
     }
@@ -2617,7 +2617,7 @@
     });
     if (btn) {
       btn.disabled = true;
-      btn.textContent = "⏳ שומר...";
+      btn.textContent = "שומר...";
     }
     try {
       // Always persist personal mapping in localStorage (mikbatz2_nlm_map_v1)
@@ -2635,16 +2635,16 @@
           nlmState.map = saveLocalNlmMap(data.map);
         }
       }
-      if (btn) btn.textContent = "✓ המיפוי נשמר";
+      if (btn) btn.textContent = "המיפוי נשמר";
       renderContextBar();
       renderStatusUI();
       if (drawerOpen) renderMessages();
     } catch {
-      if (btn) btn.textContent = "⚠️ שגיאה בשמירה";
+      if (btn) btn.textContent = "שגיאה בשמירה";
     } finally {
       setTimeout(() => {
         if (btn) {
-          btn.textContent = "💾 שמור מיפוי מחברות";
+          btn.textContent = "שמור מיפוי מחברות";
           btn.disabled = false;
         }
       }, 2000);
@@ -3056,12 +3056,12 @@
       const hasGemini = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
       if (ttsState.status === "loading") {
         statusEl.textContent =
-          ttsState.activeEngine === "local" ? "⏳ מסנתז מקומית (BlueTTS)..." : "⏳ מפיק קול (Gemini)...";
+          ttsState.activeEngine === "local" ? "מסנתז מקומית (BlueTTS)..." : "מפיק קול (Gemini)...";
       } else if (ttsState.status === "playing") {
         statusEl.textContent =
-          ttsState.activeEngine === "local" ? "🔊 מנגן (BlueTTS מקומי)" : "🔊 מנגן (Gemini 3.8)";
+          ttsState.activeEngine === "local" ? "מנגן (BlueTTS מקומי)" : "מנגן (Gemini 3.8)";
       } else if (ttsState.lastError) {
-        statusEl.textContent = `⚠️ ${ttsState.lastError}`;
+        statusEl.textContent = `${ttsState.lastError}`;
       } else if (!ttsState.localChecked) {
         statusEl.textContent = hasGemini ? "Gemini מוכן · בודק BlueTTS..." : "בודק BlueTTS מקומי...";
       } else {
@@ -3089,16 +3089,16 @@
         btn.classList.toggle("is-speaking", isActive && ttsState.status === "playing");
         btn.classList.toggle("is-loading", isActive && ttsState.status === "loading");
         if (isActive && ttsState.status === "loading") {
-          btn.textContent = "⏳ מכין...";
+          btn.textContent = "מכין...";
           btn.title = "לחץ לביטול";
         } else if (isActive && ttsState.status === "playing") {
-          btn.textContent = "⏹ עצור";
+          btn.textContent = "עצור";
           btn.title =
             ttsState.activeEngine === "local"
               ? "מנגן ב-BlueTTS מקומי — לחץ לעצירה"
               : "מנגן ב-Gemini 3.8 TTS — לחץ לעצירה";
         } else {
-          btn.textContent = "🔊 השמע";
+          btn.textContent = "השמע";
           btn.title = "הקרא תשובה זו (Gemini 3.8 Free / BlueTTS מקומי)";
         }
       });
@@ -3392,7 +3392,7 @@
           }
           if (idx > 0 && c === 0 && !ttsState.fallbackNotified) {
             ttsState.fallbackNotified = true;
-            showMiniBubble("עברתי להקראה מקומית (BlueTTS) 🔊", 2600);
+            showMiniBubble("עברתי להקראה מקומית (BlueTTS)", 2600);
           }
           await playAudioUrl(url, { rate: settings.ttsRate, seq });
         }
@@ -3417,7 +3417,7 @@
           return false;
         }
         if (err?.name === "NotAllowedError") {
-          ttsState.lastError = "הדפדפן חסם הפעלה אוטומטית — לחץ 🔊 השמע";
+          ttsState.lastError = "הדפדפן חסם הפעלה אוטומטית — לחץ השמע";
           ttsState.status = "idle";
           ttsState.activeMsgId = "";
           ttsState.abortController = null;
@@ -3595,15 +3595,15 @@
     if (startSrvBtn) {
       startSrvBtn.disabled = isStartingOllama || isStoppingOllama;
       startSrvBtn.textContent = isStartingOllama
-        ? "⏳ מדליק ומחבר..."
+        ? "מדליק ומחבר..."
         : st === "connected"
-          ? "✓ דולק ומחובר"
-          : "⚡ הדלק וחבר";
+          ? "דולק ומחובר"
+          : "הדלק וחבר";
     }
     if (stopSrvBtn) {
       stopSrvBtn.classList.toggle("hidden", !canStopServer || st !== "connected");
       stopSrvBtn.disabled = isStoppingOllama;
-      stopSrvBtn.textContent = isStoppingOllama ? "⏳ מכבה..." : "⏻ כבה Ollama";
+      stopSrvBtn.textContent = isStoppingOllama ? "מכבה..." : "כבה Ollama";
     }
     if (headerStopBtn) {
       headerStopBtn.classList.toggle("hidden", st !== "connected");
@@ -3732,16 +3732,16 @@
     if (activeTab === "general" || !currentCtx.question) {
       prompts = [
         { label: "🃏 צור כרטיסייה מנושא", text: "צור כרטיסיית לימוד ממוקדת למבחן (בפורמט :::flashcard) על:" },
-        { label: "🧠 סכם לי נושא מרכזי", text: "תן לי סיכום קליני ממוקד למבחן על:" },
-        { label: "⚖️ השוואה בין אבחנות", text: "עזור לי להבדיל במבחן בין..." },
+        { label: "סכם נושא מרכזי", text: "תן לי סיכום קליני ממוקד למבחן על:" },
+        { label: "השוואה בין אבחנות", text: "עזור לי להבדיל במבחן בין..." },
       ];
     } else if (!currentCtx.isRevealed || toggles.hintMode) {
       prompts = [
-        { label: "💡 תן לי רמז עדין", text: "תן לי רמז קליני עדין בלי לחשוף את התשובה." },
-        { label: "🔎 פרק את המקרה", text: "פרק לי את הממצאים החשובים בשאלה (בלי לגלות את התשובה)." },
+        { label: "רמז עדין", text: "תן לי רמז קליני עדין בלי לחשוף את התשובה." },
+        { label: "פירוק המקרה", text: "פרק לי את הממצאים החשובים בשאלה (בלי לגלות את התשובה)." },
       ];
       if (currentCtx.imageUrls?.length > 0) {
-        prompts.push({ label: "🖼️ פענח את התמונה", text: "עזור לי לפענח מה רואים בתמונה הקלינית (בלי ספוילר)." });
+        prompts.push({ label: "פענוח התמונה", text: "עזור לי לפענח מה רואים בתמונה הקלינית (בלי ספוילר)." });
       }
     } else {
       const fcPrompt = {
@@ -3750,13 +3750,13 @@
       };
       prompts = [
         fcPrompt,
-        { label: "✨ הסבר מלא + שלילת מסיחים", text: "תן לי הסבר מלא על השאלה ושלול כל אחד מהמסיחים." },
-        { label: "🧠 פנינה לזיכרון", text: "תן לי פנינה קלינית או טריק זיכרון לשאלה הזו." },
-        { label: "📋 טבלת אבחנה מבדלת", text: "בנה טבלת אבחנה מבדלת קצרה בין האפשרויות בשאלה." },
+        { label: "הסבר מלא ושלילת מסיחים", text: "תן לי הסבר מלא על השאלה ושלול כל אחד מהמסיחים." },
+        { label: "פנינה לזיכרון", text: "תן לי פנינה קלינית או טריק זיכרון לשאלה הזו." },
+        { label: "טבלת אבחנה מבדלת", text: "בנה טבלת אבחנה מבדלת קצרה בין האפשרויות בשאלה." },
       ];
       if (currentCtx.selectedIndex !== null && currentCtx.selectedIndex !== currentCtx.question.answer) {
         prompts.unshift({
-          label: "⚖️ למה לא מה שבחרתי?",
+          label: "למה לא מה שבחרתי?",
           text: "הסבר לי במיוחד למה האפשרות שבחרתי שגויה ואיך לא ליפול בזה שוב.",
         });
       }
@@ -3792,13 +3792,13 @@
     if (hasFindings) {
       blocks.push(
         `<details class="mg-thought mg-thought-findings"${m.streaming && !m.content ? " open" : ""}>` +
-          `<summary>🔬 ממצאי תמונה (MedGemma 2)</summary>` +
+          `<summary>ממצאי תמונה (MedGemma 2)</summary>` +
           `<div class="mg-thought-body" dir="ltr">${renderSafeMarkdown(m.imageFindings)}</div>` +
         `</details>`
       );
     }
     if (hasThink) {
-      const label = m.streaming && !m.content ? "🧠 חושב קלינית (אנגלית)..." : "🧠 תהליך חשיבה קלינית (אנגלית)";
+      const label = m.streaming && !m.content ? "חושב קלינית (אנגלית)..." : "תהליך חשיבה קלינית (אנגלית)";
       blocks.push(
         `<details class="mg-thought"${m.streaming && !m.content ? " open" : ""}>` +
           `<summary>${escapeHtml(label)}</summary>` +
@@ -3835,7 +3835,7 @@
     return `<div class="mg-update-banner" role="status">
       <span>יצאה גרסה חדשה לתוסף (<bdi dir="ltr">v${escapeHtml(DR_HATUL_EXPECTED_EXT_VERSION)}</bdi>, מותקן <bdi dir="ltr">v${escapeHtml(extensionState.version)}</bdi>).</span>
       <div class="mg-step-actions">
-        <a class="mg-btn-primary mg-btn-compact mg-btn-link" href="${DR_HATUL_EXTENSION_URL}" download="dr-hatul-extension-v${DR_HATUL_EXPECTED_EXT_VERSION}.zip">⬇️ הורד עדכון (חינם)</a>
+        <a class="mg-btn-primary mg-btn-compact mg-btn-link" href="${DR_HATUL_EXTENSION_URL}" download="dr-hatul-extension-v${DR_HATUL_EXPECTED_EXT_VERSION}.zip">הורד עדכון</a>
         <a class="mg-btn-secondary mg-btn-compact mg-btn-link" href="${DR_HATUL_INSTALL_GUIDE_URL}#update" target="_blank" rel="noopener noreferrer">איך מעדכנים?</a>
       </div>
     </div>`;
@@ -3855,8 +3855,8 @@
 
     const switcherHtml = `
       <div class="mg-onboarding-switcher" role="tablist" aria-label="בחירת חיבור">
-        <button type="button" class="mg-onboarding-tab${activeTabMode === "notebooklm" ? " active" : ""}" id="mgOnboardTabNlm" role="tab" aria-selected="${activeTabMode === "notebooklm"}">📓 NotebookLM (מומלץ)</button>
-        <button type="button" class="mg-onboarding-tab${activeTabMode === "ollama" ? " active" : ""}" id="mgOnboardTabOllama" role="tab" aria-selected="${activeTabMode === "ollama"}">💻 מודל מקומי (Ollama)</button>
+        <button type="button" class="mg-onboarding-tab${activeTabMode === "notebooklm" ? " active" : ""}" id="mgOnboardTabNlm" role="tab" aria-selected="${activeTabMode === "notebooklm"}"><bdi dir="ltr">NotebookLM</bdi> (מומלץ)</button>
+        <button type="button" class="mg-onboarding-tab${activeTabMode === "ollama" ? " active" : ""}" id="mgOnboardTabOllama" role="tab" aria-selected="${activeTabMode === "ollama"}">מודל מקומי (<bdi dir="ltr">Ollama</bdi>)</button>
       </div>
     `;
 
@@ -3872,22 +3872,22 @@
       const step1Done = extInstalled || isBridgeAdmin;
       const step1Badge = step1Done ? "✓" : "1";
       const step1Status = step1Done
-        ? `<span class="mg-step-status">${nlmState.transport === "bridge" ? "✓ גשר מנהל" : "✓ מותקן"}</span>`
+        ? `<span class="mg-step-status">${nlmState.transport === "bridge" ? "גשר מנהל" : "מותקן"}</span>`
         : "";
       const step1Actions = step1Done
         ? ""
         : `<div class="mg-step-actions">
-             <a class="mg-btn-primary mg-btn-compact mg-btn-link" href="${DR_HATUL_EXTENSION_URL}" download="dr-hatul-extension-v${DR_HATUL_EXPECTED_EXT_VERSION}.zip">⬇️ הורד תוסף (חינם)</a>
-             <a class="mg-btn-secondary mg-btn-compact mg-btn-link" href="${DR_HATUL_INSTALL_GUIDE_URL}" target="_blank" rel="noopener noreferrer">📖 מדריך מפורט</a>
-             <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgRetryNlmBtn">🔄 בדוק שוב</button>
+             <a class="mg-btn-primary mg-btn-compact mg-btn-link" href="${DR_HATUL_EXTENSION_URL}" download="dr-hatul-extension-v${DR_HATUL_EXPECTED_EXT_VERSION}.zip">הורד תוסף (חינם)</a>
+             <a class="mg-btn-secondary mg-btn-compact mg-btn-link" href="${DR_HATUL_INSTALL_GUIDE_URL}" target="_blank" rel="noopener noreferrer">מדריך מפורט</a>
+             <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgRetryNlmBtn">בדוק שוב</button>
            </div>
            <ol class="mg-mini-install-steps">
-             <li><strong>חילוץ:</strong> קליק ימני על קובץ ה־ZIP ← <strong>חלץ הכל</strong> (לא למחוק את התיקייה!).</li>
+             <li><strong>חילוץ:</strong> קליק ימני על קובץ ה־ZIP ← <strong>חלץ הכל</strong> (יש לשמור את התיקייה).</li>
              <li>
                <strong>פתיחת עמוד התוספים:</strong> הדביקו בשורת הכתובת למעלה:
                <span class="mg-inline-copy">
                  <code dir="ltr">${escapeHtml(extUrl)}</code>
-                 <button type="button" class="mg-copy-chip" id="mgCopyExtUrlBtn">📋 העתק</button>
+                 <button type="button" class="mg-copy-chip" id="mgCopyExtUrlBtn">העתק</button>
                </span>
              </li>
              <li><strong>מצב מפתח:</strong> הפעילו את המתג <strong>מצב מפתח</strong> (<bdi dir="ltr">Developer mode</bdi>) בפינה העליונה.</li>
@@ -3898,12 +3898,12 @@
       const step2Actions =
         nlmState.transport === "bridge"
           ? `<div class="mg-step-actions">
-               <button type="button" class="mg-btn-primary mg-btn-compact" id="mgLoginNlmBtn">🔑 פתח חלון התחברות</button>
-               <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgRetryNlmBtn2">🔄 בדוק חיבור</button>
+               <button type="button" class="mg-btn-primary mg-btn-compact" id="mgLoginNlmBtn">פתח חלון התחברות</button>
+               <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgRetryNlmBtn2">בדוק חיבור</button>
              </div>`
           : `<div class="mg-step-actions">
                <a class="mg-btn-${step1Done && !step2Done ? "primary" : "secondary"} mg-btn-compact mg-btn-link" href="${NOTEBOOKLM_HOME_URL}" target="_blank" rel="noopener noreferrer">פתח NotebookLM להתחברות ↗</a>
-               <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgRetryNlmBtn2">🔄 בדוק חיבור</button>
+               <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgRetryNlmBtn2">בדוק חיבור</button>
              </div>`;
 
       bodyHtml = `
@@ -3921,7 +3921,7 @@
           <li class="mg-onboarding-step${step2Done ? " is-done" : ""}">
             <span class="mg-step-badge">${step2Done ? "✓" : "2"}</span>
             <div class="mg-step-body">
-              <div class="mg-step-title"><span>התחברות ל־<bdi dir="ltr">NotebookLM</bdi></span>${step2Done ? `<span class="mg-step-status">✓ מחובר (${nlmState.notebooks.length})</span>` : ""}</div>
+              <div class="mg-step-title"><span>התחברות ל־<bdi dir="ltr">NotebookLM</bdi></span>${step2Done ? `<span class="mg-step-status">מחובר (${nlmState.notebooks.length})</span>` : ""}</div>
               <p class="mg-step-desc">משתמש בהתחברות ה־<bdi dir="ltr">Google</bdi> הקיימת שלך בדפדפן זה.</p>
               ${step2Actions}
             </div>
@@ -3929,10 +3929,10 @@
           <li class="mg-onboarding-step${hasMap ? " is-done" : ""}">
             <span class="mg-step-badge">${hasMap ? "✓" : "3"}</span>
             <div class="mg-step-body">
-              <div class="mg-step-title"><span>מיפוי מחברות לפי נושא</span>${hasMap ? `<span class="mg-step-status">✓ נשמר</span>` : ""}</div>
+              <div class="mg-step-title"><span>מיפוי מחברות לפי נושא</span>${hasMap ? `<span class="mg-step-status">נשמר</span>` : ""}</div>
               <p class="mg-step-desc">בחירת מחברת לכל מקצוע. נשמר מקומית בדפדפן שלך בלבד.</p>
               <div class="mg-step-actions">
-                <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgOpenNlmSettingsBtn">⚙️ פתח מיפוי מחברות</button>
+                <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgOpenNlmSettingsBtn">פתח מיפוי מחברות</button>
               </div>
             </div>
           </li>
@@ -3947,7 +3947,7 @@
         connectionState.bridgeAvailable ||
           (permissions.allowLocalBridgeAutoProbe && isLocalHostOrigin())
       );
-      const startLabel = isStartingOllama ? "⏳ מדליק ומחבר..." : "⚡ הדלק וחבר";
+      const startLabel = isStartingOllama ? "מדליק ומחבר..." : "הדלק וחבר";
       const showManualCmd = !extInstalled && !hasBridge;
       bodyHtml = `
         <ol class="mg-onboarding-steps">
@@ -3956,7 +3956,7 @@
             <div class="mg-step-body">
               <div class="mg-step-title">
                 <span>${extInstalled ? "זיהוי אוטומטי דרך התוסף" : "הרצת Ollama במחשב"}</span>
-                ${extInstalled ? `<span class="mg-step-status">✓ תוסף מותקן</span>` : ""}
+                ${extInstalled ? `<span class="mg-step-status">תוסף מותקן</span>` : ""}
               </div>
               <p class="mg-step-desc">
                 ${
@@ -3969,7 +3969,7 @@
                 showManualCmd
                   ? `<div class="mg-offline-helper">
                        <code dir="ltr">${escapeHtml(OLLAMA_CORS_COMMAND)}</code>
-                       <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgCopyOllamaCmdBtn">📋 העתק פקודה</button>
+                       <button type="button" class="mg-btn-secondary mg-btn-compact" id="mgCopyOllamaCmdBtn">העתק פקודה</button>
                      </div>`
                   : ""
               }
@@ -3978,14 +3978,14 @@
           <li class="mg-onboarding-step${ollamaConnected ? " is-done" : ""}">
             <span class="mg-step-badge">${ollamaConnected ? "✓" : "2"}</span>
             <div class="mg-step-body">
-              <div class="mg-step-title"><span>בדיקת חיבור</span>${ollamaConnected ? `<span class="mg-step-status">✓ מחובר</span>` : ""}</div>
+              <div class="mg-step-title"><span>בדיקת חיבור</span>${ollamaConnected ? `<span class="mg-step-status">מחובר</span>` : ""}</div>
               <div class="mg-step-actions">
                 ${
                   hasBridge
                     ? `<button type="button" class="mg-btn-primary mg-btn-compact" id="mgStartOllamaBtn" ${isStartingOllama ? "disabled" : ""}>${startLabel}</button>`
                     : ""
                 }
-                <button type="button" class="mg-btn-${hasBridge ? "secondary" : "primary"} mg-btn-compact" id="mgRetryConnBtn" ${isStartingOllama ? "disabled" : ""}>🔄 בדוק חיבור</button>
+                <button type="button" class="mg-btn-${hasBridge ? "secondary" : "primary"} mg-btn-compact" id="mgRetryConnBtn" ${isStartingOllama ? "disabled" : ""}>בדוק חיבור</button>
               </div>
             </div>
           </li>
@@ -3997,7 +3997,7 @@
     list.innerHTML = `
       <div class="mg-onboarding-card">
         <div class="mg-onboarding-head">
-          <div class="mg-onboarding-title">חיבור ד״ר חתול 🐾</div>
+          <div class="mg-onboarding-title">חיבור ד״ר חתול</div>
           <p class="mg-onboarding-sub">בחר איך לחבר את העוזר — הכל רץ ישירות מהדפדפן או מהמחשב שלך.</p>
         </div>
         ${switcherHtml}
@@ -4046,11 +4046,11 @@
     if (retryBtn) retryBtn.onclick = () => checkConnection({ userInitiated: true });
     const copyExtUrlBtn = el("mgCopyExtUrlBtn");
     if (copyExtUrlBtn) {
-      copyExtUrlBtn.onclick = () => copyTextWithFeedback(getExtensionsPageUrl(), copyExtUrlBtn, "📋 העתק");
+      copyExtUrlBtn.onclick = () => copyTextWithFeedback(getExtensionsPageUrl(), copyExtUrlBtn, "העתק");
     }
     const copyCmdBtn = el("mgCopyOllamaCmdBtn");
     if (copyCmdBtn) {
-      copyCmdBtn.onclick = () => copyTextWithFeedback(OLLAMA_CORS_COMMAND, copyCmdBtn, "📋 העתק פקודה");
+      copyCmdBtn.onclick = () => copyTextWithFeedback(OLLAMA_CORS_COMMAND, copyCmdBtn, "העתק פקודה");
     }
   }
 
@@ -4070,12 +4070,12 @@
     if (permissions.allowCloudProviders && settings.provider === "gemini" && !hasGeminiKey) {
       list.innerHTML = `
         <div class="mg-offline-card">
-          <div class="mg-offline-title">נדרש מפתח Gemini API חינמי ✨</div>
+          <div class="mg-offline-title">נדרש מפתח <bdi dir="ltr">Gemini API</bdi> חינמי</div>
           <p class="mg-offline-desc">
             כדי להפעיל את מצב Gemini Free, הזן מפתח מ-<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> בהגדרות (נשמר בדפדפן בלבד).
           </p>
           <div class="mg-offline-actions">
-            <button type="button" class="mg-btn-primary" id="mgOpenSettingsFromCardBtn">⚙️ פתח הגדרות והזן מפתח</button>
+            <button type="button" class="mg-btn-primary" id="mgOpenSettingsFromCardBtn">פתח הגדרות והזן מפתח</button>
           </div>
         </div>
       `;
@@ -4185,7 +4185,7 @@
             `<div class="mg-fc-section"><div class="mg-fc-label">חזית</div><div class="mg-fc-text">${wrapEnglishBdi(escapeHtml(enrichedCard.front || "...")).replace(/\n/g, "<br>")}</div></div>` +
             `<div class="mg-fc-section"><div class="mg-fc-label">גב</div><div class="mg-fc-text">${wrapEnglishBdi(escapeHtml(enrichedCard.back || (parsedFc.isIncomplete ? "כותב תשובה..." : ""))).replace(/\n/g, "<br>")}</div></div>` +
             (enrichedCard.pearl
-              ? `<div class="mg-fc-pearl"><strong>💡 פנינה:</strong> ${wrapEnglishBdi(escapeHtml(enrichedCard.pearl))}</div>`
+              ? `<div class="mg-fc-pearl"><strong>פנינה:</strong> ${wrapEnglishBdi(escapeHtml(enrichedCard.pearl))}</div>`
               : "");
 
           if (!m.streaming && !parsedFc.isIncomplete && enrichedCard.front && enrichedCard.back) {
@@ -4195,7 +4195,7 @@
             const saveFcBtn = document.createElement("button");
             saveFcBtn.type = "button";
             saveFcBtn.className = `mg-fc-btn is-primary${m.savedCardId ? " is-saved" : ""}`;
-            saveFcBtn.textContent = m.savedCardId ? "✓ נשמר ב״הכרטיסיות שלי״" : "💾 שמור לכרטיסיות שלי";
+            saveFcBtn.textContent = m.savedCardId ? "נשמר ב״הכרטיסיות שלי״" : "שמור לכרטיסיות שלי";
             saveFcBtn.disabled = Boolean(m.savedCardId);
 
             const openDeckBtn = document.createElement("button");
@@ -4216,7 +4216,7 @@
                   saveHistory();
                   saveFcBtn.disabled = true;
                   saveFcBtn.classList.add("is-saved");
-                  saveFcBtn.textContent = "✓ נשמר ב״הכרטיסיות שלי״";
+                  saveFcBtn.textContent = "נשמר ב״הכרטיסיות שלי״";
                   openDeckBtn.classList.remove("hidden");
                   setTransientMood("happy", 1800);
                 }
@@ -4226,7 +4226,7 @@
             const editFcBtn = document.createElement("button");
             editFcBtn.type = "button";
             editFcBtn.className = "mg-fc-btn";
-            editFcBtn.textContent = "✏️ ערוך ושמור";
+            editFcBtn.textContent = "ערוך ושמור";
             editFcBtn.onclick = () => {
               if (typeof window !== "undefined" && typeof window.MikbatzOpenCustomFlashcardDialog === "function") {
                 window.MikbatzOpenCustomFlashcardDialog(enrichedCard, (saved) => {
@@ -4235,7 +4235,7 @@
                     saveHistory();
                     saveFcBtn.disabled = true;
                     saveFcBtn.classList.add("is-saved");
-                    saveFcBtn.textContent = "✓ נשמר ב״הכרטיסיות שלי״";
+                    saveFcBtn.textContent = "נשמר ב״הכרטיסיות שלי״";
                     openDeckBtn.classList.remove("hidden");
                     setTransientMood("happy", 1800);
                   }
@@ -4246,7 +4246,7 @@
             const refineFcBtn = document.createElement("button");
             refineFcBtn.type = "button";
             refineFcBtn.className = "mg-fc-btn";
-            refineFcBtn.textContent = "🎯 שנה מיקוד";
+            refineFcBtn.textContent = "שנה מיקוד";
             refineFcBtn.onclick = () => {
               const input = el("medgemmaInput");
               if (input) {
@@ -4270,7 +4270,7 @@
           const citDetails = document.createElement("details");
           citDetails.className = "mg-citations";
           const citSummary = document.createElement("summary");
-          citSummary.textContent = `📚 מקורות מ-NotebookLM (${m.citations.length})`;
+          citSummary.textContent = `מקורות מ-NotebookLM (${m.citations.length})`;
           citDetails.appendChild(citSummary);
           const citList = document.createElement("ol");
           citList.className = "mg-citations-list";
@@ -4305,7 +4305,7 @@
             const reAuthBtn = document.createElement("button");
             reAuthBtn.type = "button";
             reAuthBtn.className = "mg-save-note-btn";
-            reAuthBtn.textContent = "🔑 פתח חלון התחברות ל-NotebookLM";
+            reAuthBtn.textContent = "פתח חלון התחברות ל-NotebookLM";
             reAuthBtn.onclick = () => startNotebookLmLogin(reAuthBtn);
             authActions.appendChild(reAuthBtn);
           } else {
@@ -4314,7 +4314,7 @@
             openNlmLink.href = NOTEBOOKLM_HOME_URL;
             openNlmLink.target = "_blank";
             openNlmLink.rel = "noopener noreferrer";
-            openNlmLink.textContent = "🔑 פתח NotebookLM להתחברות ↗";
+            openNlmLink.textContent = "פתח NotebookLM להתחברות";
             authActions.appendChild(openNlmLink);
           }
           bubble.appendChild(authActions);
@@ -4327,7 +4327,7 @@
           const retryNlmBtn = document.createElement("button");
           retryNlmBtn.type = "button";
           retryNlmBtn.className = "mg-save-note-btn";
-          retryNlmBtn.textContent = "🔄 נסה שוב ב-NotebookLM";
+          retryNlmBtn.textContent = "נסה שוב ב-NotebookLM";
           retryNlmBtn.onclick = () =>
             sendMessage(m.nlmRetryText, {
               providerOverride: "notebooklm",
@@ -4338,10 +4338,10 @@
           const resetNlmBtn = document.createElement("button");
           resetNlmBtn.type = "button";
           resetNlmBtn.className = "mg-save-note-btn";
-          resetNlmBtn.textContent = "🧹 פתח שיחה חדשה במחברת ונסה שוב";
+          resetNlmBtn.textContent = "פתח שיחה חדשה במחברת ונסה שוב";
           resetNlmBtn.onclick = async () => {
             resetNlmBtn.disabled = true;
-            resetNlmBtn.textContent = "⏳ מאפס שיחה...";
+            resetNlmBtn.textContent = "מאפס שיחה...";
             const tKey = getActiveThreadKey();
             try {
               await resetNotebookLmConversation({
@@ -4356,7 +4356,7 @@
               });
             } catch {
               resetNlmBtn.disabled = false;
-              resetNlmBtn.textContent = "🧹 פתח שיחה חדשה במחברת ונסה שוב";
+              resetNlmBtn.textContent = "פתח שיחה חדשה במחברת ונסה שוב";
             }
           };
           limitActions.appendChild(resetNlmBtn);
@@ -4365,7 +4365,7 @@
             const gemFallbackBtn = document.createElement("button");
             gemFallbackBtn.type = "button";
             gemFallbackBtn.className = "mg-save-note-btn";
-            gemFallbackBtn.textContent = "✨ שאל את Gemini במקום";
+            gemFallbackBtn.textContent = "שאל את Gemini במקום";
             gemFallbackBtn.onclick = () =>
               sendMessage(m.nlmRetryText, {
                 providerOverride: "gemini",
@@ -4377,7 +4377,7 @@
           const ollamaFallbackBtn = document.createElement("button");
           ollamaFallbackBtn.type = "button";
           ollamaFallbackBtn.className = "mg-save-note-btn";
-          ollamaFallbackBtn.textContent = "🐱 שאל את MedGemma מקומי";
+          ollamaFallbackBtn.textContent = "שאל את MedGemma מקומי";
           ollamaFallbackBtn.onclick = () =>
             sendMessage(m.nlmRetryText, {
               providerOverride: "ollama",
@@ -4403,14 +4403,14 @@
               (ttsState.status === "playing" || ttsState.status === "loading");
             if (isThisActive && ttsState.status === "loading") {
               ttsBtn.classList.add("is-loading");
-              ttsBtn.textContent = "⏳ מכין...";
+              ttsBtn.textContent = "מכין...";
               ttsBtn.title = "לחץ לביטול";
             } else if (isThisActive && ttsState.status === "playing") {
               ttsBtn.classList.add("is-speaking");
-              ttsBtn.textContent = "⏹ עצור";
+              ttsBtn.textContent = "עצור";
               ttsBtn.title = "לחץ לעצירת ההקראה";
             } else {
-              ttsBtn.textContent = "🔊 השמע";
+              ttsBtn.textContent = "השמע";
               ttsBtn.title = "הקרא תשובה זו (Gemini 3.8 Free / BlueTTS מקומי)";
             }
             ttsBtn.onclick = () => {
@@ -4422,16 +4422,16 @@
           const copyBtn = document.createElement("button");
           copyBtn.type = "button";
           copyBtn.className = "mg-save-note-btn mg-copy-btn";
-          copyBtn.textContent = "📋 העתק תשובה";
+          copyBtn.textContent = "העתק תשובה";
           copyBtn.title = "העתק תשובה נקייה ללא מספרי ציטוט";
           copyBtn.onclick = async () => {
             const cleanedText = stripNotebookCitations(m.content);
             if (!cleanedText) return;
             try {
               await navigator.clipboard?.writeText(cleanedText);
-              copyBtn.textContent = "✓ הועתק";
+              copyBtn.textContent = "הועתק";
               setTimeout(() => {
-                copyBtn.textContent = "📋 העתק תשובה";
+                copyBtn.textContent = "העתק תשובה";
               }, 1800);
             } catch {}
           };
@@ -4444,8 +4444,8 @@
             const qNumLabel = currentCtx.question.num ? `שאלה ${currentCtx.question.num}` : "השאלה הנוכחית";
             const defaultLabel =
               activeTab === "general" && currentCtx.question.num
-                ? `🐱 פרסם כהערת קהילה (${qNumLabel})`
-                : "🐱 פרסם כהערת קהילה";
+                ? `פרסם כהערת קהילה (${qNumLabel})`
+                : "פרסם כהערת קהילה";
             saveBtn.textContent = defaultLabel;
             saveBtn.title =
               activeTab === "general"
@@ -4456,11 +4456,11 @@
               const cleanedText = stripNotebookCitations(m.content);
               if (!cleanedText) return;
               saveBtn.disabled = true;
-              saveBtn.textContent = "⏳ מפרסם...";
+              saveBtn.textContent = "מפרסם...";
               try {
                 const saved = await callbacks.onSaveToNote(cleanedText, currentCtx.question.id);
                 if (saved !== false) {
-                  saveBtn.textContent = "✓ פורסם לקהילה";
+                  saveBtn.textContent = "פורסם לקהילה";
                   setTransientMood("happy", 2000);
                   return;
                 }
@@ -4495,7 +4495,7 @@
 
   async function sendMessage(rawText, options = {}) {
     if (!options.backgroundThinking) return runSendMessage(rawText, options);
-    beginBackgroundThinking("חושב על כרטיסייה... 💭");
+    beginBackgroundThinking("מכין כרטיסייה...");
     try {
       return await runSendMessage(rawText, options);
     } finally {
@@ -4599,7 +4599,7 @@
     const skills = getSkillsApi();
     const modeCfg = skills
       ? skills.getModeConfig(settings.mode)
-      : { id: "fast", label: "קל", icon: "⚡", think: false, twoStage: false, outputLang: "he" };
+      : { id: "fast", label: "קל", icon: "", think: false, twoStage: false, outputLang: "he" };
     const isGeneral = tab === "general" || !includeQ;
     const cardSubject = tab === "question" && !ctx.question ? ctx.subject : "";
     const ignoreManualNotebook = Boolean(options.ignoreManualNotebook || cardSubject);
@@ -4666,18 +4666,18 @@
     const activeModelName = settings.model || DEFAULT_MODEL;
     const coldLoadNotice =
       !isNlmProvider && !useGemini && !isActiveModelLoaded(activeModelName)
-        ? "⏳ טוען את המודל לזיכרון (כ-10 שניות בפעם הראשונה)..."
+        ? "טוען את המודל לזיכרון (כ-10 שניות בפעם הראשונה)..."
         : "";
     const phaseStatusText = isNlmProvider
-      ? `📓 שואל את NotebookLM (${subjectSkill.label})...`
+      ? `שואל את NotebookLM (${subjectSkill.label})...`
       : useHybridImage
-      ? "🔬 שלב 1/2: מפענח תמונה מקומית (MedGemma 2)..."
+      ? "שלב 1/2: מפענח תמונה מקומית (MedGemma 2)..."
       : useGemini
-        ? "✨ חושב ומנסח תשובה (Gemini Free)..."
+        ? "מנסח תשובה (Gemini Free)..."
         : modeCfg.twoStage
-          ? "🎯 שלב 1/2: מנתח ופותר קלינית באנגלית..."
+          ? "שלב 1/2: מנתח ופותר קלינית באנגלית..."
           : modeCfg.think
-            ? "🧠 חושב קלינית באנגלית..."
+            ? "חושב קלינית באנגלית..."
             : "";
     const assistantMsg = {
       id: `stream_${Date.now()}`,
@@ -4785,7 +4785,7 @@
               }
               englishDraft += token;
               assistantMsg.englishDraft = englishDraft;
-              assistantMsg.statusText = "🎯 שלב 1/2: משלים פתרון קליני באנגלית...";
+              assistantMsg.statusText = "שלב 1/2: משלים פתרון קליני באנגלית...";
               updateLiveBubble();
             },
             onMeta: (m) => {
@@ -4797,7 +4797,7 @@
         );
 
         // Stage 2: Fast medical Hebrew translation/adaptation (streaming directly to user)
-        assistantMsg.statusText = "🔄 שלב 2/2: מתרגם לעברית רפואית טבעית...";
+        assistantMsg.statusText = "שלב 2/2: מתרגם לעברית רפואית טבעית...";
         updateLiveBubble();
 
         const transMessages = skills.buildTranslationMessages(englishDraft, { hintMode: isHint });
@@ -4875,11 +4875,11 @@
           activeAbortController.signal
         );
       }
-      return "🐱 Ollama";
+      return "Ollama";
     };
 
     try {
-      let providerLabel = "🐱 Ollama";
+      let providerLabel = "Ollama";
       if (isNlmProvider) {
         const selectedNbId = resolveEffectiveNotebookId({
           threadKey,
@@ -4918,7 +4918,7 @@
             },
             onThinking: () => {
               if (firstVisibleAt) return;
-              assistantMsg.statusText = `🧠 NotebookLM מאתר מקורות ומנסח (${subjectSkill.label})...`;
+              assistantMsg.statusText = `NotebookLM מאתר מקורות ומנסח (${subjectSkill.label})...`;
               if (!streamIsThinking) {
                 streamIsThinking = true;
                 renderMascotUI();
@@ -4959,7 +4959,7 @@
         if (!firstVisibleAt) firstVisibleAt = Date.now();
         assistantMsg.content = nlmRes.answer || "";
         assistantMsg.citations = Array.isArray(nlmRes.citations) ? nlmRes.citations : [];
-        providerLabel = "📓 NotebookLM";
+        providerLabel = "NotebookLM";
       } else if (useGemini) {
         let imageFindingsText = "";
         if (useHybridImage) {
@@ -4996,7 +4996,7 @@
             if (stage1Err?.name === "AbortError") throw stage1Err;
             // If local MedGemma fails mid-flight, continue cleanly to Gemini with the image
           }
-          assistantMsg.statusText = "✨ שלב 2/2: משלב ממצאים ומנסח תשובה (Gemini Free)...";
+          assistantMsg.statusText = "שלב 2/2: משלב ממצאים ומנסח תשובה (Gemini Free)...";
           updateLiveBubble();
         }
 
@@ -5058,13 +5058,13 @@
             },
             activeAbortController.signal
           );
-          providerLabel = imageFindingsText.trim() ? "🔬+✨ היברידי" : `✨ ${geminiCfg.model}`;
+          providerLabel = imageFindingsText.trim() ? "היברידי" : `${geminiCfg.model}`;
         } catch (geminiErr) {
           if (geminiErr?.name === "AbortError") throw geminiErr;
           if (provider === "hybrid" && connectionState.status === "connected") {
             assistantMsg.content = "";
             assistantMsg.thinking = "";
-            assistantMsg.statusText = "⚠️ Gemini לא זמין — עובר ל-Ollama המקומי...";
+            assistantMsg.statusText = "Gemini לא זמין — עובר ל-Ollama המקומי...";
             updateLiveBubble();
             providerLabel = await runOllamaPipeline();
           } else {
@@ -5096,19 +5096,19 @@
         lastErrorMessage = errMsg;
         lastErrorCode = errCode;
         if (isNlmAuthErrorMessage(errMsg, errCode)) {
-          assistantMsg.content = `⚠️ נדרשת התחברות מחדש ל-NotebookLM: ${errMsg}`;
+          assistantMsg.content = `נדרשת התחברות מחדש ל-NotebookLM: ${errMsg}`;
           assistantMsg.isNlmAuthError = true;
           nlmState.authenticated = false;
           nlmState.error = errMsg;
         } else if (isNlmProvider && isNlmRetryableErrorMessage(errMsg, errCode)) {
           assistantMsg.content =
-            "⚠️ NotebookLM לא הצליח להחזיר תשובה כרגע גם לאחר ניסיונות חוזרים (עומס רגעי בשרת או מגבלת קצב). אפשר לנסות שוב, לפתוח שיחה חדשה במחברת, או להמשיך עם מודל אחר:";
+            "NotebookLM לא הצליח להחזיר תשובה כרגע גם לאחר ניסיונות חוזרים (עומס רגעי בשרת או מגבלת קצב). אפשר לנסות שוב, לפתוח שיחה חדשה במחברת, או להמשיך עם מודל אחר:";
           assistantMsg.isNlmLimitError = true;
           assistantMsg.nlmRetryText = text;
           assistantMsg.nlmNotebookId = activeNlmNotebookId;
           assistantMsg.nlmSubjectId = subjectSkill.id;
         } else {
-          assistantMsg.content = `⚠️ שגיאה בתקשורת: ${errMsg}`;
+          assistantMsg.content = `שגיאה בתקשורת: ${errMsg}`;
         }
       }
     } finally {
@@ -5323,23 +5323,23 @@
           correctStreak += 1;
           const streakMsg =
             correctStreak === 10
-              ? 'רצף של 10! ד"ר חתול גאה בך! 🏆'
+              ? 'רצף של 10'
               : correctStreak === 5
-                ? "רצף של 5! מכונה רפואית! 🩺✨"
+                ? "רצף של 5"
                 : correctStreak === 3
-                  ? "רצף של 3! יפה מאוד! 🐾"
-                  : "כל הכבוד! 🩺✨";
+                  ? "רצף של 3"
+                  : "תשובה נכונה";
           const isMilestone = correctStreak === 3 || correctStreak === 5 || correctStreak === 10;
           if (isMilestone) skipNextMoodPop = true;
           setTransientMood("happy", isMilestone ? 3200 : 2500, !drawerOpen ? streakMsg : "");
           if (isMilestone) triggerMascotReact("poke", 620);
         } else {
           correctStreak = 0;
-          setTransientMood("sad", 2800, !drawerOpen ? "אוי, לא נורא! רוצה הסבר?" : "");
+          setTransientMood("sad", 2800, !drawerOpen ? "רוצה הסבר?" : "");
         }
       }
     } else if (prevId && nextId && prevId !== nextId && !prevRevealed) {
-      setTransientMood("confused", 2500, !drawerOpen ? "דילגנו? בוא נמשיך!" : "");
+      setTransientMood("confused", 2500, !drawerOpen ? "ממשיכים לשאלה הבאה" : "");
     }
 
     if (drawerOpen) {
@@ -5373,7 +5373,7 @@
         return;
       }
       skipNextMoodPop = true;
-      setTransientMood("happy", 1800, "מיאו! בהצלחה במבחן 🐾");
+      setTransientMood("happy", 1800, "בהצלחה במבחן");
       triggerMascotReact("poke", 620);
     });
     if (typeof document !== "undefined") {
@@ -5533,13 +5533,13 @@
       }
       if (btn) {
         btn.disabled = true;
-        btn.textContent = "⏳ בודק...";
+        btn.textContent = "בודק...";
       }
       const res = await testGeminiConnection(settings.geminiApiKey);
       if (btn) {
-        btn.textContent = res.ok ? "✓ מפתח תקין" : `⚠️ ${res.error || "שגיאה"}`;
+        btn.textContent = res.ok ? "מפתח תקין" : `${res.error || "שגיאה"}`;
         setTimeout(() => {
-          btn.textContent = "🧪 בדוק מפתח";
+          btn.textContent = "בדוק מפתח";
           btn.disabled = false;
         }, 2500);
       }
@@ -5553,16 +5553,16 @@
       const btn = el("medgemmaUnloadBtn");
       if (btn) {
         btn.disabled = true;
-        btn.textContent = "⏳ פורק...";
+        btn.textContent = "פורק...";
       }
       const ok = await unloadModel();
       if (ok) {
         setTransientMood("sleeping", 3500, "Zzz... המודל פורק מהזיכרון");
       }
       if (btn) {
-        btn.textContent = ok ? "✓ פורק מהזיכרון" : "⚠️ לא פורק (לא מחובר)";
+        btn.textContent = ok ? "פורק מהזיכרון" : "לא פורק (לא מחובר)";
         setTimeout(() => {
-          btn.textContent = "💤 פרוק מודל מהזיכרון";
+          btn.textContent = "פרוק מודל מהזיכרון";
           btn.disabled = connectionState.status !== "connected";
         }, 2000);
       }

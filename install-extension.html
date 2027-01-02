@@ -5,26 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'" />
-  <title>התקנת תוסף ד״ר חתול (חינם) — מקבץ 2</title>
+  <title>התקנת תוסף ד״ר חתול — מקבץ 2</title>
   <link rel="icon" href="favicon.ico?v=20261130-cat-cutout" sizes="any" />
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png?v=20261130-cat-cutout" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/favicon-192x192.png?v=20261130-cat-cutout" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600&display=swap" />
   <style>
     :root {
+      color-scheme: light;
       --bg: #FAF9FC;
       --surface: #FFFFFF;
-      --surface-2: #F4F0FA;
-      --border: #E2D9EE;
-      --border-strong: #C9B9DF;
-      --text: #2C2438;
-      --text-muted: #5F5470;
+      --surface-2: #F7F5F9;
+      --surface-hover: #EFEBF5;
+      --border: #E4DDE9;
+      --border-strong: #CEC4DC;
+      --text: #302A38;
+      --text-secondary: #4B4358;
+      --text-muted: #5F566C;
+      --shell-bg: #DFD3EE;
+      --shell-border: #D5C6E8;
       --primary: #6437A5;
       --primary-hover: #532B8C;
       --primary-soft: #EEE5F8;
-      --primary-ink: #5A2E9C;
+      --primary-ink: #532B8C;
       --success: #15803D;
       --success-soft: #DCFCE7;
       --success-ink: #14532D;
@@ -33,60 +38,76 @@
       --warning-ink: #92400E;
       --chrome-bar: #EFEBF5;
       --chrome-pill: #FFFFFF;
-      --shadow: 0 4px 18px rgba(48, 42, 56, 0.08);
-      --radius: 16px;
-      --radius-sm: 10px;
+      --shadow: 0 1px 2px rgba(48, 42, 56, 0.05);
+      --radius-lg: 16px;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --radius-xs: 6px;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     [data-theme="dark"] {
+      color-scheme: dark;
       --bg: #100B1B;
       --surface: #191229;
       --surface-2: #231A38;
+      --surface-hover: #2E2249;
       --border: #3B2B5C;
-      --border-strong: #533E7E;
+      --border-strong: #503B7A;
       --text: #F5F3FF;
-      --text-muted: #B9ACD4;
+      --text-secondary: #D4CAE8;
+      --text-muted: #B7A9D4;
+      --shell-bg: #241142;
+      --shell-border: #3B2B5C;
       --primary: #7C3AED;
       --primary-hover: #6D28D9;
-      --primary-soft: rgba(139, 92, 246, 0.22);
-      --primary-ink: #D8C9FF;
+      --primary-soft: rgba(139, 92, 246, 0.20);
+      --primary-ink: #C4B5FD;
       --success: #22C55E;
       --success-soft: rgba(34, 197, 94, 0.16);
       --success-ink: #86EFAC;
       --warning: #F59E0B;
       --warning-soft: rgba(245, 158, 11, 0.18);
       --warning-ink: #FDE68A;
-      --chrome-bar: #2B2044;
-      --chrome-pill: #140E22;
-      --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+      --chrome-bar: #231A38;
+      --chrome-pill: #191229;
+      --shadow: none;
     }
 
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     body {
       margin: 0;
-      font-family: "Heebo", system-ui, -apple-system, sans-serif;
+      font-family: "Heebo", "Segoe UI", Arial, sans-serif;
+      font-style: normal;
+      letter-spacing: 0;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.6;
+      line-height: 1.55;
       min-height: 100vh;
     }
+
+    .ico {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+    }
+    .ico-rtl-flip { transform: scaleX(-1); }
 
     .page-header {
       position: sticky;
       top: 0;
       z-index: 10;
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
-      backdrop-filter: blur(8px);
+      background: var(--shell-bg);
+      border-bottom: 1px solid var(--shell-border);
     }
 
     .header-inner {
-      max-width: 860px;
+      max-width: 880px;
+      min-height: 56px;
       margin: 0 auto;
-      padding: 12px 20px;
+      padding: 8px 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -96,20 +117,22 @@
     .brand-link {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
       text-decoration: none;
       color: var(--text);
-      font-weight: 800;
-      font-size: 1rem;
+      font-weight: 600;
+      font-size: 16px;
     }
 
     .brand-link img {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      background: var(--primary-soft);
-      padding: 3px;
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--shell-border);
+      background: var(--surface);
+      padding: 2px;
       object-fit: contain;
+      image-rendering: pixelated;
     }
 
     .header-actions {
@@ -121,29 +144,36 @@
     .btn-ghost {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 7px 13px;
-      border-radius: 999px;
+      gap: 8px;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
       border: 1px solid var(--border-strong);
-      background: var(--surface-2);
+      background: var(--surface);
       color: var(--text);
       text-decoration: none;
       font-family: inherit;
-      font-size: 0.86rem;
-      font-weight: 600;
+      font-size: 14px;
+      font-weight: 500;
       cursor: pointer;
+      transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
     }
 
     .btn-ghost:hover {
-      background: var(--primary-soft);
+      background: var(--surface-hover);
       border-color: var(--primary);
       color: var(--primary-ink);
     }
 
+    .btn-ghost:focus-visible, .btn-primary:focus-visible, .btn-copy:focus-visible, .seg-tab:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
     .container {
-      max-width: 860px;
+      max-width: 880px;
       margin: 0 auto;
-      padding: 28px 20px 64px;
+      padding: 24px 20px 64px;
       display: flex;
       flex-direction: column;
       gap: 20px;
@@ -154,9 +184,9 @@
       border: 1px solid var(--border);
       border-radius: var(--radius);
       box-shadow: var(--shadow);
-      padding: 26px 24px;
+      padding: 20px;
       display: grid;
-      grid-template-columns: auto 1fr;
+      grid-template-columns: 96px 1fr;
       gap: 20px;
       align-items: center;
     }
@@ -164,9 +194,9 @@
     .hero-mascot {
       width: 96px;
       height: 96px;
-      border-radius: 24px;
-      background: var(--primary-soft);
-      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -181,55 +211,56 @@
     }
 
     .hero h1 {
-      margin: 0 0 6px;
-      font-size: 1.65rem;
-      line-height: 1.25;
-      font-weight: 800;
+      margin: 0 0 8px;
+      font-size: 26px;
+      line-height: 1.22;
+      font-weight: 600;
     }
 
     .hero p {
-      margin: 0 0 14px;
-      color: var(--text-muted);
-      font-size: 0.98rem;
+      margin: 0 0 16px;
+      color: var(--text-secondary);
+      font-size: 15px;
+      max-width: 64ch;
     }
 
     .hero-cta-row {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
     }
 
     .btn-primary {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 12px 22px;
-      border-radius: 12px;
+      min-height: 40px;
+      padding: 0 16px;
+      border-radius: var(--radius-sm);
       background: var(--primary);
       color: #FFFFFF;
       text-decoration: none;
       font-family: inherit;
-      font-size: 0.98rem;
-      font-weight: 700;
-      border: none;
+      font-size: 15px;
+      font-weight: 500;
+      border: 1px solid var(--primary);
       cursor: pointer;
-      transition: background 0.15s ease, transform 0.1s ease;
+      transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), transform 140ms var(--ease-out);
     }
 
     .btn-primary:hover {
       background: var(--primary-hover);
-      transform: translateY(-1px);
+      border-color: var(--primary-hover);
     }
 
-    .pill-meta {
-      font-size: 0.82rem;
-      font-weight: 600;
+    .btn-primary:active { transform: scale(0.98); }
+
+    .meta-caption {
+      font-size: 13px;
+      font-weight: 400;
       color: var(--text-muted);
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      padding: 6px 11px;
-      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
     }
 
     .status-banner {
@@ -238,12 +269,12 @@
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 12px;
-      padding: 14px 18px;
-      border-radius: var(--radius-sm);
+      padding: 12px 16px;
+      border-radius: var(--radius);
       border: 1px solid var(--border);
       background: var(--surface);
-      font-size: 0.92rem;
-      font-weight: 600;
+      font-size: 14px;
+      font-weight: 500;
     }
 
     .status-banner.is-installed {
@@ -253,9 +284,9 @@
     }
 
     .status-banner.is-missing {
-      background: var(--primary-soft);
+      background: var(--surface-2);
       border-color: var(--border-strong);
-      color: var(--primary-ink);
+      color: var(--text-secondary);
     }
 
     .selectors-card {
@@ -267,7 +298,7 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
+      gap: 16px;
     }
 
     .seg-group {
@@ -278,8 +309,8 @@
     }
 
     .seg-label {
-      font-size: 0.85rem;
-      font-weight: 700;
+      font-size: 13px;
+      font-weight: 500;
       color: var(--text-muted);
     }
 
@@ -287,7 +318,7 @@
       display: inline-flex;
       gap: 4px;
       padding: 4px;
-      border-radius: 10px;
+      border-radius: var(--radius-sm);
       background: var(--surface-2);
       border: 1px solid var(--border);
     }
@@ -297,10 +328,11 @@
       background: transparent;
       color: var(--text-muted);
       font-family: inherit;
-      font-size: 0.85rem;
-      font-weight: 700;
-      padding: 6px 12px;
-      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 500;
+      min-height: 32px;
+      padding: 0 12px;
+      border-radius: var(--radius-xs);
       cursor: pointer;
     }
 
@@ -315,7 +347,7 @@
       padding: 0;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
     }
 
     .step-card {
@@ -325,102 +357,114 @@
       box-shadow: var(--shadow);
       padding: 20px;
       display: grid;
-      grid-template-columns: 42px 1fr;
+      grid-template-columns: 32px 1fr;
       gap: 16px;
       align-items: start;
     }
 
     .step-num {
-      width: 42px;
-      height: 42px;
-      border-radius: 50%;
-      background: var(--primary);
-      color: #FFFFFF;
-      font-size: 1.15rem;
-      font-weight: 800;
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      background: var(--primary-soft);
+      border: 1px solid var(--primary);
+      color: var(--primary-ink);
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 600;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
     }
 
     .step-content h2 {
-      margin: 0 0 6px;
-      font-size: 1.12rem;
-      font-weight: 800;
+      margin: 0 0 8px;
+      font-size: 17px;
+      line-height: 1.25;
+      font-weight: 600;
     }
 
     .step-content p {
-      margin: 0 0 10px;
-      color: var(--text);
-      font-size: 0.94rem;
+      margin: 0 0 12px;
+      color: var(--text-secondary);
+      font-size: 15px;
     }
 
     .warning-chip {
-      display: block;
-      padding: 9px 13px;
-      border-radius: 9px;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 12px;
+      border-radius: var(--radius-sm);
       background: var(--warning-soft);
       color: var(--warning-ink);
-      font-size: 0.85rem;
-      font-weight: 600;
+      font-size: 14px;
+      font-weight: 400;
       line-height: 1.5;
-      margin-bottom: 10px;
+      margin-bottom: 12px;
     }
+
+    .warning-chip .ico { margin-top: 3px; }
 
     .nowrap-ltr {
       white-space: nowrap;
       unicode-bidi: isolate;
       direction: ltr;
       display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 0.92em;
     }
 
     .copy-box {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
-      padding: 10px 14px;
-      border-radius: 10px;
+      gap: 12px;
+      padding: 12px;
+      border-radius: var(--radius-sm);
       background: var(--surface-2);
-      border: 1px dashed var(--border-strong);
+      border: 1px solid var(--border);
       margin-bottom: 12px;
     }
 
     .copy-box code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.98rem;
-      font-weight: 700;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 500;
       color: var(--primary-ink);
       user-select: all;
       background: var(--surface);
-      padding: 4px 10px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
+      padding: 4px 12px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border-strong);
     }
 
     .btn-copy {
-      padding: 8px 14px;
-      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
       border: 1px solid var(--primary);
       background: var(--primary);
       color: #FFFFFF;
       font-family: inherit;
-      font-size: 0.86rem;
-      font-weight: 700;
+      font-size: 13px;
+      font-weight: 500;
       cursor: pointer;
     }
 
-    .btn-copy:hover {
-      background: var(--primary-hover);
-    }
+    .btn-copy:hover { background: var(--primary-hover); }
 
     .mock-ui {
-      border: 1px solid var(--border-strong);
-      border-radius: 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
       background: var(--chrome-bar);
-      padding: 12px 14px;
-      font-size: 0.84rem;
+      padding: 12px;
+      font-size: 13px;
       color: var(--text);
     }
 
@@ -429,11 +473,17 @@
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 12px;
       background: var(--chrome-pill);
       border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+    }
+
+    .mock-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
     }
 
     .mock-address {
@@ -441,26 +491,27 @@
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.85rem;
+      font-family: var(--font-mono);
+      font-size: 13px;
       color: var(--primary-ink);
-      font-weight: 700;
+      font-weight: 500;
     }
 
     .mock-toggle {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      font-weight: 700;
+      font-weight: 500;
       padding: 4px 8px;
-      border-radius: 8px;
-      outline: 2px dashed var(--primary);
-      outline-offset: 2px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--primary);
+      background: var(--primary-soft);
+      color: var(--primary-ink);
     }
 
     .switch-pill {
-      width: 38px;
-      height: 22px;
+      width: 36px;
+      height: 20px;
       border-radius: 999px;
       background: var(--primary);
       position: relative;
@@ -470,8 +521,8 @@
     .switch-pill::after {
       content: "";
       position: absolute;
-      top: 3px;
-      right: 3px;
+      top: 2px;
+      right: 2px;
       width: 16px;
       height: 16px;
       border-radius: 50%;
@@ -481,19 +532,19 @@
     .mock-btn {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 6px 12px;
-      border-radius: 8px;
-      border: 2px dashed var(--primary);
+      gap: 8px;
+      padding: 4px 12px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--primary);
       background: var(--primary-soft);
       color: var(--primary-ink);
-      font-weight: 800;
-      font-size: 0.84rem;
+      font-weight: 500;
+      font-size: 13px;
     }
 
     .mock-hint {
       margin-top: 8px;
-      font-size: 0.8rem;
+      font-size: 13px;
       color: var(--text-muted);
     }
 
@@ -501,25 +552,24 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 20px 22px;
+      padding: 20px;
     }
 
     .info-card h2 {
       margin: 0 0 12px;
-      font-size: 1.15rem;
-      font-weight: 800;
+      font-size: 18px;
+      line-height: 1.25;
+      font-weight: 600;
     }
 
     .info-card ol {
       margin: 0;
       padding-inline-start: 20px;
-      font-size: 0.93rem;
-      color: var(--text);
+      font-size: 15px;
+      color: var(--text-secondary);
     }
 
-    .info-card li {
-      margin-bottom: 6px;
-    }
+    .info-card li { margin-bottom: 8px; }
 
     .faq-list {
       display: flex;
@@ -531,43 +581,43 @@
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
       background: var(--surface-2);
-      padding: 10px 14px;
+      padding: 12px 16px;
     }
 
     details.faq-item summary {
-      font-weight: 700;
-      font-size: 0.93rem;
+      font-weight: 500;
+      font-size: 15px;
       cursor: pointer;
       list-style-position: inside;
     }
 
     details.faq-item p {
-      margin: 8px 0 2px;
-      font-size: 0.89rem;
-      color: var(--text-muted);
+      margin: 8px 0 0;
+      font-size: 14px;
+      color: var(--text-secondary);
     }
 
     .footer-note {
       text-align: center;
-      font-size: 0.8rem;
+      font-size: 13px;
       color: var(--text-muted);
       padding-top: 8px;
     }
 
+    .footer-note a { color: inherit; }
+
+    @media (forced-colors: active) {
+      .btn-primary, .btn-ghost, .btn-copy, .step-card, .selectors-card, .hero, .info-card {
+        border: 1px solid ButtonText;
+      }
+      .seg-tab.active { outline: 2px solid Highlight; }
+    }
+
     @media (max-width: 640px) {
-      .hero {
-        grid-template-columns: 1fr;
-        text-align: center;
-      }
-      .hero-mascot {
-        margin: 0 auto;
-      }
-      .hero-cta-row {
-        justify-content: center;
-      }
-      .step-card {
-        grid-template-columns: 1fr;
-      }
+      .hero { grid-template-columns: 1fr; text-align: center; }
+      .hero-mascot { margin: 0 auto; }
+      .hero-cta-row { justify-content: center; }
+      .step-card { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -579,8 +629,11 @@
         <span>תוסף ד״ר חתול — מקבץ 2</span>
       </a>
       <div class="header-actions">
-        <button type="button" class="btn-ghost" id="themeToggleBtn" aria-label="החלף מצב תצוגה">🌙 מצב כהה</button>
-        <a class="btn-ghost" href="index.html">← חזרה לאתר התרגול</a>
+        <button type="button" class="btn-ghost" id="themeToggleBtn" aria-label="החלפת מצב תצוגה">מצב כהה</button>
+        <a class="btn-ghost" href="index.html">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          <span>חזרה לאתר התרגול</span>
+        </a>
       </div>
     </div>
   </header>
@@ -591,28 +644,32 @@
         <img id="heroMascotImg" src="assets/dr-gemma/idle.png" alt="ד״ר חתול" />
       </div>
       <div>
-        <h1>מתקינים את תוסף ד״ר חתול — בחינם לגמרי! 🐾</h1>
+        <h1>התקנת תוסף ד״ר חתול לדפדפן</h1>
         <p>
-          כדי לחסוך תשלום לחנות של גוגל, התוסף יורד ישירות מכאן כקובץ <bdi dir="ltr">ZIP</bdi> קטן.
-          ההתקנה חד־פעמית ולוקחת כ־30 שניות — בלי הרשמה, בלי כרטיס אשראי ובלי שרתים חיצוניים.
+          התוסף יורד ישירות מכאן כקובץ <bdi dir="ltr">ZIP</bdi> קטן.
+          ההתקנה חד-פעמית ונמשכת כ-30 שניות — ללא הרשמה, ללא תשלום וללא שרתים חיצוניים.
         </p>
         <div class="hero-cta-row">
           <a class="btn-primary" href="downloads/dr-hatul-extension-v1.1.0.zip" download="dr-hatul-extension-v1.1.0.zip">
-            ⬇️ הורד את התוסף (<bdi dir="ltr">v1.1.0</bdi>, חינם)
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>הורדת התוסף (<bdi dir="ltr">v1.1.0</bdi>)</span>
           </a>
-          <span class="pill-meta"><bdi dir="ltr">42 KB</bdi> · <bdi dir="ltr">Chrome / Edge / Brave</bdi> · דסקטופ</span>
+          <span class="meta-caption"><bdi dir="ltr">42 KB</bdi> · <bdi dir="ltr">Chrome / Edge / Brave</bdi> · דסקטופ</span>
         </div>
       </div>
     </section>
 
     <section class="status-banner is-missing" id="liveStatusBanner" role="status">
-      <span id="liveStatusText">בודק אם התוסף כבר מותקן בדפדפן זה…</span>
-      <button type="button" class="btn-ghost" id="recheckBtn">🔄 בדוק שוב</button>
+      <span id="liveStatusText">בודק אם התוסף מותקן בדפדפן זה</span>
+      <button type="button" class="btn-ghost" id="recheckBtn">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+        <span>בדוק שוב</span>
+      </button>
     </section>
 
     <section class="selectors-card" aria-label="בחירת דפדפן ומערכת הפעלה">
       <div class="seg-group">
-        <span class="seg-label">הדפדפן שלי:</span>
+        <span class="seg-label">דפדפן</span>
         <div class="seg-tabs" role="tablist">
           <button type="button" class="seg-tab active" data-browser="chrome">Google Chrome</button>
           <button type="button" class="seg-tab" data-browser="edge">Microsoft Edge</button>
@@ -620,7 +677,7 @@
         </div>
       </div>
       <div class="seg-group">
-        <span class="seg-label">מערכת הפעלה:</span>
+        <span class="seg-label">מערכת הפעלה</span>
         <div class="seg-tabs" role="tablist">
           <button type="button" class="seg-tab active" data-os="windows">Windows</button>
           <button type="button" class="seg-tab" data-os="mac">Mac</button>
@@ -632,21 +689,25 @@
       <li class="step-card">
         <span class="step-num">1</span>
         <div class="step-content">
-          <h2>מורידים ומחלצים את הקובץ לתיקייה קבועה</h2>
+          <h2>הורדה וחילוץ לתיקייה קבועה</h2>
           <p id="unzipInstructionText">
-            אחרי שלחצתם על <strong>הורד את התוסף</strong> למעלה, פתחו את תיקיית <strong>הורדות</strong> (<bdi dir="ltr">Downloads</bdi>),
-            לחצו <strong>קליק ימני</strong> על הקובץ <span class="nowrap-ltr">dr-hatul-extension-v1.1.0.zip</span> ← <strong>חלץ הכל…</strong> (<bdi dir="ltr">Extract All…</bdi>).
+            לאחר ההורדה, פתחו את תיקיית <strong>הורדות</strong> (<bdi dir="ltr">Downloads</bdi>),
+            לחצו קליק ימני על הקובץ <span class="nowrap-ltr">dr-hatul-extension-v1.1.0.zip</span> ובחרו <strong>חלץ הכל</strong> (<bdi dir="ltr">Extract All</bdi>).
           </p>
           <div class="warning-chip">
-            ⚠️ חשוב: בחרו תיקייה קבועה (למשל בתוך <strong>מסמכים</strong>) ו<strong>אל תמחקו אותה</strong> אחרי ההתקנה — הדפדפן קורא ממנה את התוסף.
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+            <span>בחרו תיקייה קבועה (למשל בתוך <strong>מסמכים</strong>) ושמרו עליה — הדפדפן טוען ממנה את התוסף בכל הפעלה.</span>
           </div>
           <div class="mock-ui">
             <div class="mock-bar">
-              <span>📁 <bdi dir="ltr">dr-hatul-extension-v1.1.0.zip</bdi></span>
-              <span class="mock-btn" id="unzipMockBtn">קליק ימני ← חלץ הכל (Extract All)</span>
+              <span class="mock-label">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+                <bdi dir="ltr">dr-hatul-extension-v1.1.0.zip</bdi>
+              </span>
+              <span class="mock-btn" id="unzipMockBtn">קליק ימני — חלץ הכל (Extract All)</span>
             </div>
             <div class="mock-hint" id="unzipMockHint">
-              בסיום תתקבל תיקייה רגילה (לא ZIP) שבתוכה מופיע הקובץ <bdi dir="ltr">manifest.json</bdi>.
+              בסיום תתקבל תיקייה רגילה (לא <bdi dir="ltr">ZIP</bdi>) המכילה את הקובץ <bdi dir="ltr">manifest.json</bdi>
             </div>
           </div>
         </div>
@@ -655,19 +716,25 @@
       <li class="step-card">
         <span class="step-num">2</span>
         <div class="step-content">
-          <h2>פותחים את עמוד התוספים בדפדפן</h2>
+          <h2>פתיחת עמוד התוספים בדפדפן</h2>
           <p>
-            מטעמי אבטחה, הדפדפן לא נותן ללחוץ על קישור ישיר לעמוד ההגדרות — אז פשוט לחצו <strong>העתק כתובת</strong>,
-            הדביקו בשורת הכתובת למעלה (<bdi dir="ltr">Ctrl+V</bdi> ב־Windows או <bdi dir="ltr">Cmd+V</bdi> ב־Mac) ולחצו <strong>Enter</strong>.
+            מטעמי אבטחה הדפדפן חוסם קישור ישיר לעמוד ההגדרות. העתיקו את הכתובת,
+            הדביקו בשורת הכתובת למעלה (<bdi dir="ltr">Ctrl+V</bdi> ב-<bdi dir="ltr">Windows</bdi> או <bdi dir="ltr">Cmd+V</bdi> ב-<bdi dir="ltr">Mac</bdi>) ולחצו <bdi dir="ltr">Enter</bdi>.
           </p>
           <div class="copy-box">
             <code id="extPageUrlCode" dir="ltr">chrome://extensions</code>
-            <button type="button" class="btn-copy" id="copyExtUrlBtn">📋 העתק כתובת</button>
+            <button type="button" class="btn-copy" id="copyExtUrlBtn">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              <span>העתקת כתובת</span>
+            </button>
           </div>
           <div class="mock-ui">
             <div class="mock-bar">
-              <span class="mock-address">🔒 <span id="extMockAddress">chrome://extensions</span></span>
-              <span>← הדביקו כאן ולחצו Enter</span>
+              <span class="mock-address">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <span id="extMockAddress">chrome://extensions</span>
+              </span>
+              <span class="meta-caption">הדבקה כאן ולחיצה על <bdi dir="ltr">Enter</bdi></span>
             </div>
           </div>
         </div>
@@ -676,9 +743,9 @@
       <li class="step-card">
         <span class="step-num">3</span>
         <div class="step-content">
-          <h2>מדליקים את המתג „מצב מפתח”</h2>
+          <h2>הפעלת המתג ״מצב מפתח״</h2>
           <p id="devModeInstructionText">
-            בעמוד שנפתח, חפשו בפינה העליונה מתג בשם <strong>מצב מפתח</strong> (<bdi dir="ltr">Developer mode</bdi>) והדליקו אותו.
+            בעמוד שנפתח, הפעילו בפינה העליונה את המתג <strong>מצב מפתח</strong> (<bdi dir="ltr">Developer mode</bdi>).
           </p>
           <div class="mock-ui">
             <div class="mock-bar">
@@ -689,7 +756,7 @@
               </span>
             </div>
             <div class="mock-hint" id="devModeLocationHint">
-              ב־Chrome המתג נמצא למעלה בצד שמאל (בממשק עברי) או ימין (בממשק אנגלי).
+              ב-<bdi dir="ltr">Chrome</bdi> המתג נמצא למעלה בצד שמאל (ממשק עברי) או ימין (ממשק אנגלי)
             </div>
           </div>
         </div>
@@ -698,15 +765,15 @@
       <li class="step-card">
         <span class="step-num">4</span>
         <div class="step-content">
-          <h2>טוענים את התיקייה שחילצתם</h2>
+          <h2>טעינת התיקייה שחולצה</h2>
           <p>
-            אחרי שהמתג דלוק יופיע כפתור חדש למעלה בשם <strong>טעינת פריט לא ארוז</strong> (<bdi dir="ltr">Load unpacked</bdi>).
-            לחצו עליו ובחרו את <strong>התיקייה שחולצה</strong> בשלב 1 (לא את קובץ ה־ZIP עצמו).
+            לאחר הפעלת המתג יופיע כפתור <strong>טעינת פריט לא ארוז</strong> (<bdi dir="ltr">Load unpacked</bdi>).
+            לחצו עליו ובחרו את התיקייה שחולצה בשלב 1 (לא את קובץ ה-<bdi dir="ltr">ZIP</bdi>).
           </p>
           <div class="mock-ui">
             <div class="mock-bar">
-              <span class="mock-btn" id="loadBtnLabel">📂 טעינת פריט לא ארוז (Load unpacked)</span>
-              <span>← בוחרים את התיקייה עם <bdi dir="ltr">manifest.json</bdi></span>
+              <span class="mock-btn" id="loadBtnLabel">טעינת פריט לא ארוז (Load unpacked)</span>
+              <span class="meta-caption">בחירת התיקייה עם <bdi dir="ltr">manifest.json</bdi></span>
             </div>
           </div>
         </div>
@@ -715,80 +782,83 @@
       <li class="step-card">
         <span class="step-num">5</span>
         <div class="step-content">
-          <h2>חוזרים לאתר התרגול ומרעננים את הדף 🎉</h2>
+          <h2>חזרה לאתר התרגול ורענון הדף</h2>
           <p>
-            עוברים חזרה לאתר המבחנים (או לוחצים למטה), מרעננים פעם אחת (<bdi dir="ltr">F5</bdi> / <bdi dir="ltr">Cmd+R</bdi>),
-            פותחים את ד״ר חתול ומתחברים ל־<bdi dir="ltr">NotebookLM</bdi> עם חשבון ה־<bdi dir="ltr">Google</bdi> שלכם.
+            חזרו לאתר המבחנים, רעננו פעם אחת (<bdi dir="ltr">F5</bdi> / <bdi dir="ltr">Cmd+R</bdi>),
+            פתחו את ד״ר חתול והתחברו ל-<bdi dir="ltr">NotebookLM</bdi> עם חשבון <bdi dir="ltr">Google</bdi>.
           </p>
           <div class="hero-cta-row">
-            <a class="btn-primary" href="index.html">🐾 חזור לאתר התרגול</a>
-            <a class="btn-ghost" href="https://notebook.google.com/" target="_blank" rel="noopener noreferrer">פתח NotebookLM ↗</a>
+            <a class="btn-primary" href="index.html">חזרה לאתר התרגול</a>
+            <a class="btn-ghost" href="https://notebook.google.com/" target="_blank" rel="noopener noreferrer">
+              <span>פתח <bdi dir="ltr">NotebookLM</bdi></span>
+              <svg class="ico ico-rtl-flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+            </a>
           </div>
         </div>
       </li>
     </ol>
 
     <section class="info-card" id="update">
-      <h2>איך מעדכנים כשיוצאת גרסה חדשה?</h2>
+      <h2>עדכון לגרסה חדשה</h2>
       <ol>
-        <li>מורידים את קובץ ה־<bdi dir="ltr">ZIP</bdi> החדש מהכפתור בראש העמוד.</li>
-        <li>מחלצים אותו <strong>לתוך אותה תיקייה קיימת</strong> ומאשרים להחליף קבצים.</li>
-        <li>פותחים את <code dir="ltr" id="updateUrlHint">chrome://extensions</code> ולוחצים על סמל הרענון (🔄) בכרטיס של <strong>ד״ר חתול</strong>.</li>
+        <li>מורידים את קובץ ה-<bdi dir="ltr">ZIP</bdi> החדש מראש העמוד.</li>
+        <li>מחלצים אותו לתוך אותה תיקייה קיימת ומאשרים החלפת קבצים.</li>
+        <li>פותחים את <code dir="ltr" id="updateUrlHint">chrome://extensions</code> ולוחצים על סמל הרענון בכרטיס <strong>ד״ר חתול</strong>.</li>
         <li>חוזרים לאתר התרגול ומרעננים.</li>
       </ol>
     </section>
 
     <section class="info-card">
-      <h2>נתקעתם? שאלות נפוצות</h2>
+      <h2>שאלות נפוצות</h2>
       <div class="faq-list">
         <details class="faq-item">
-          <summary>הדפדפן כותב שגיאה: <bdi dir="ltr">Manifest file is missing or unreadable</bdi></summary>
+          <summary>הדפדפן מציג שגיאה: <bdi dir="ltr">Manifest file is missing or unreadable</bdi></summary>
           <p>
-            זה קורה בדרך כלל כשבוחרים את קובץ ה־<bdi dir="ltr">ZIP</bdi> במקום התיקייה שחולצה, או כשנכנסים לתיקייה חיצונית נוספת.
+            בדרך כלל מדובר בבחירת קובץ ה-<bdi dir="ltr">ZIP</bdi> במקום התיקייה שחולצה, או בתיקייה חיצונית נוספת.
             ודאו שהתיקייה שבחרתם מכילה ישירות את הקובץ <bdi dir="ltr">manifest.json</bdi> ואת התיקייה <bdi dir="ltr">icons</bdi>.
           </p>
         </details>
         <details class="faq-item">
-          <summary>לחצתי על <bdi dir="ltr">chrome://extensions</bdi> כקישור ולא קרה כלום</summary>
+          <summary>לחיצה על <bdi dir="ltr">chrome://extensions</bdi> לא פותחת כלום</summary>
           <p>
-            כרום ו־Edge חוסמים לחיצה אוטומטית על כתובות פנימיות מתוך אתרים. השתמשו בכפתור <strong>📋 העתק כתובת</strong> בשלב 2 והדביקו ידנית בשורת הכתובת למעלה.
+            <bdi dir="ltr">Chrome</bdi> ו-<bdi dir="ltr">Edge</bdi> חוסמים לחיצה אוטומטית על כתובות פנימיות מתוך אתרים. השתמשו בכפתור <strong>העתקת כתובת</strong> בשלב 2 והדביקו בשורת הכתובת.
           </p>
         </details>
         <details class="faq-item">
-          <summary>כרום מציג הודעה „השבת תוספים במצב מפתח” — זה מסוכן?</summary>
+          <summary>מוצגת הודעת ״השבת תוספים במצב מפתח״ — האם זה מסוכן?</summary>
           <p>
-            לא — זו תזכורת רגילה של כרום לכל תוסף שלא הורד מהחנות בתשלום. פשוט לוחצים על <strong>ביטול / השאר</strong> (לא „השבת”).
-            התוסף של ד״ר חתול פועל מקומית בלבד ואינו שולח מידע לאף שרת חיצוני.
+            זו תזכורת שגרתית של הדפדפן לכל תוסף שלא הותקן מהחנות. בחרו <strong>ביטול / השאר</strong>.
+            התוסף של ד״ר חתול פועל מקומית בלבד ואינו שולח מידע לשרתים חיצוניים.
           </p>
         </details>
         <details class="faq-item">
-          <summary>מותר למחוק את התיקייה שחילצתי כדי „לנקות” את המחשב?</summary>
+          <summary>האם אפשר למחוק את התיקייה שחולצה?</summary>
           <p>
-            את קובץ ה־<bdi dir="ltr">ZIP</bdi> המקורי אפשר למחוק, אבל את <strong>התיקייה שחולצה</strong> חייבים להשאיר — אם מוחקים אותה התוסף נעלם וצריך לטעון מחדש.
+            את קובץ ה-<bdi dir="ltr">ZIP</bdi> המקורי אפשר למחוק, אבל את <strong>התיקייה שחולצה</strong> יש להשאיר — מחיקה שלה מסירה את התוסף מהדפדפן.
           </p>
         </details>
         <details class="faq-item">
-          <summary>עדיין מופיע „התוסף לא זוהה” אחרי ההתקנה</summary>
+          <summary>עדיין מופיע ״התוסף לא זוהה״ אחרי ההתקנה</summary>
           <p>
             רעננו את העמוד (<bdi dir="ltr">F5</bdi> או <bdi dir="ltr">Ctrl+R</bdi> / <bdi dir="ltr">Cmd+R</bdi>) — התוסף מזוהה בזמן טעינת הדף.
-            ודאו גם שהמתג בכרטיס של <strong>ד״ר חתול</strong> בעמוד התוספים דלוק.
+            ודאו גם שהמתג בכרטיס <strong>ד״ר חתול</strong> בעמוד התוספים דלוק.
           </p>
         </details>
         <details class="faq-item">
-          <summary>האם התוסף בטוח? למה הוא מבקש גישה ל־<bdi dir="ltr">NotebookLM</bdi>?</summary>
+          <summary>למה התוסף מבקש גישה ל-<bdi dir="ltr">NotebookLM</bdi>?</summary>
           <p>
-            התוסף רץ רק על אתר התרגול, על <bdi dir="ltr">notebook.google.com</bdi> (<bdi dir="ltr">notebooklm.google.com</bdi>) ועל <bdi dir="ltr">Ollama</bdi> מקומי במחשב שלך (<bdi dir="ltr">127.0.0.1:11434</bdi>).
-            הוא לא קורא אתרים אחרים, לא אוסף סטטיסטיקה ולא שולח סיסמאות או מחברות לאף גורם חיצוני.
+            התוסף רץ רק על אתר התרגול, על <bdi dir="ltr">notebook.google.com</bdi> (<bdi dir="ltr">notebooklm.google.com</bdi>) ועל <bdi dir="ltr">Ollama</bdi> מקומי (<bdi dir="ltr">127.0.0.1:11434</bdi>).
+            הוא לא קורא אתרים אחרים, לא אוסף אנליטיקה ולא שולח סיסמאות או מחברות לגורם חיצוני.
           </p>
         </details>
       </div>
     </section>
 
     <p class="footer-note">
-      תוסף ד״ר חתול הוא כלי עזר קהילתי לא־רשמי ואינו קשור ל־Google או ל־NotebookLM. · <a href="extension/PRIVACY.md" style="color: inherit;">מדיניות פרטיות</a>
+      תוסף ד״ר חתול הוא כלי עזר קהילתי לא-רשמי ואינו קשור ל-<bdi dir="ltr">Google</bdi> או ל-<bdi dir="ltr">NotebookLM</bdi> · <a href="extension/PRIVACY.md">מדיניות פרטיות</a>
     </p>
   </main>
 
-  <script src="install-extension.js?v=1.1.0"></script>
+  <script src="install-extension.js?v=20270102-unslop"></script>
 </body>
 </html>
