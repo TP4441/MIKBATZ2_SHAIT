@@ -1,9 +1,10 @@
 (() => {
   "use strict";
-  // Dr. Cat public cat area (stage B). Shows only currently online users' cats
-  // (15-min window matching /api/online) not hidden by their owners, served by
-  // the Worker (/api/cats?online=1) with client-side /api/online fallback if an
-  // older Worker is deployed. Nicknames are used only for matching and never shown.
+  // Dr. Cat public cat area (stage B). Grid view ("רשת") shows all visible cats
+  // not hidden by their owners. Living Room view ("חדר חי") shows only currently
+  // online users' cats (15-min window matching /api/online), served by the Worker
+  // (/api/cats?online=1) with client-side /api/online fallback if an older Worker
+  // is deployed. Nicknames are used only for matching and never shown.
   // Loaded lazily together with the "cat" module.
 
   let deps = null; // { cosmetics, apiContext, shareSvg, toast }
@@ -15,11 +16,12 @@
   let cats = [];
   let hasMore = false;
   let serverOnlineOnly = false;
-  let requestSeq = 0; // only the latest search/sort/refresh request may render
+  let requestSeq = 0; // only the latest search/sort/view/refresh request may render
   let searchTimer = null;
   let refreshTimer = null;
   let roomCtrl = null;
-  const PAGE_SIZE = 100;
+  const GRID_PAGE_SIZE = 60;
+  const ROOM_PAGE_SIZE = 100;
   const MAX_FALLBACK_PAGES = 10;
   const ONLINE_REFRESH_MS = 60 * 1000;
   const AREA_VIEW_KEY = "med_exam_cluster2_cat_area_view_v1";
@@ -147,14 +149,16 @@
     return namesSetFromUsers(data.onlineUsers);
   }
 
-  async function fetchCatsPage(ctx, { sortMode, q, offset, limit }) {
+  async function fetchCatsPage(ctx, { sortMode, q, offset, limit, onlineOnly }) {
     if (ctx?.simplePost) {
-      const payload = { sort: sortMode, limit, online: true };
+      const payload = { sort: sortMode, limit };
+      if (onlineOnly) payload.online = true;
       if (q) payload.q = q;
       if (offset > 0) payload.offset = offset;
       return simplePostFetch("/api/cats/list", payload);
     }
-    const params = new URLSearchParams({ sort: sortMode, limit: String(limit), online: "1" });
+    const params = new URLSearchParams({ sort: sortMode, limit: String(limit) });
+    if (onlineOnly) params.set("online", "1");
     if (q) params.set("q", q);
     if (offset > 0) params.set("offset", String(offset));
     return apiFetch(`/api/cats?${params.toString()}`);
@@ -214,7 +218,7 @@
           <button type="button" class="cat-hud-btn is-quiet cat-win-close cat-area-close" aria-label="סגור את אזור החתולים">${icon("close")}</button>
         </div>
         <div class="cat-win-scroll">
-        <p class="muted cat-area-sub">מוצגים רק החתולים של מי שמחובר עכשיו (15 הדק׳ האחרונות). אפשר להסתיר את החתול שלך דרך החנות.</p>
+        <p class="muted cat-area-sub"></p>
         <div class="cat-area-controls">
           <div class="cat-area-view-toggle" role="group" aria-label="תצוגת אזור החתולים">
             <button type="button" class="cat-hud-btn is-small cat-area-view-btn" data-view="room">${VIEW_ICONS.room}<span>חדר חי</span></button>
@@ -246,7 +250,19 @@
         if (nextView === areaView) return;
         areaView = nextView;
         try { localStorage.setItem(AREA_VIEW_KEY, areaView); } catch {}
-        renderAreaContent();
+        cats = [];
+        hasMore = false;
+        serverOnlineOnly = false;
+        if (roomCtrl) roomCtrl.stop();
+        modalEl.querySelector(".cat-area-room")?.classList.add("hidden");
+        modalEl.querySelector(".cat-area-grid")?.classList.remove("hidden");
+        const grid = modalEl.querySelector(".cat-area-grid");
+        if (grid) grid.innerHTML = "";
+        modalEl.querySelector(".cat-area-more")?.classList.add("hidden");
+        updateSubtitle();
+        renderViewToggle();
+        syncRefreshTimer();
+        void loadCats({ pingMe: areaView === "room" });
       });
     });
     modalEl.querySelectorAll(".cat-area-sort").forEach((btn) => {
@@ -263,6 +279,14 @@
         void loadCats();
       }, 350);
     });
+  }
+
+  function updateSubtitle() {
+    const el = modalEl?.querySelector(".cat-area-sub");
+    if (!el) return;
+    el.textContent = areaView === "room"
+      ? "בחדר החי מוצגים רק החתולים של מי שמחובר עכשיו (15 הדק׳ האחרונות). אפשר להסתיר את החתול שלך דרך החנות."
+      : "החתולים של כולם. אפשר להסתיר את החתול שלך דרך החנות.";
   }
 
   function setMessage(text) {
@@ -291,6 +315,7 @@
 
   function renderAreaContent() {
     if (!modalEl) return;
+    updateSubtitle();
     renderSorts();
     renderViewToggle();
     const roomEl = modalEl.querySelector(".cat-area-room");
@@ -326,9 +351,13 @@
     if (!cats.length) {
       const empty = document.createElement("p");
       empty.className = "muted cat-area-empty";
-      empty.textContent = query
-        ? "לא נמצא חתול מחובר עם הכינוי הזה."
-        : "אין כרגע חתולים מחוברים — כשמישהו מתחבר (והחתול שלו גלוי), הוא יופיע כאן.";
+      empty.textContent = areaView === "room"
+        ? (query
+            ? "לא נמצא חתול מחובר עם הכינוי הזה."
+            : "אין כרגע חתולים מחוברים — כשמישהו מתחבר (והחתול שלו גלוי), הוא יופיע כאן.")
+        : (query
+            ? "לא נמצא חתול עם הכינוי הזה."
+            : "עוד אין חתולים באזור — היו הראשונים: הפעילו ״הצג את החתול שלי לכולם״ בחנות.");
       grid.appendChild(empty);
       return;
     }
@@ -424,12 +453,35 @@
   async function loadCats({ append = false, silent = false, pingMe = false } = {}) {
     if (!isOpen || !modalEl) return;
     const seq = ++requestSeq;
+    const activeView = areaView;
+    const wantOnlineOnly = activeView === "room";
     const activeSort = sort;
     const activeQuery = query;
-    if (!silent) setMessage("טוען חתולים מחוברים…");
+    const pageLimit = wantOnlineOnly ? ROOM_PAGE_SIZE : GRID_PAGE_SIZE;
+    if (!silent) setMessage(wantOnlineOnly ? "טוען חתולים מחוברים…" : "טוען חתולים…");
     try {
       const ctx = deps.apiContext();
       if (!ctx?.apiBase) throw new Error("no-api");
+
+      if (!wantOnlineOnly) {
+        serverOnlineOnly = false;
+        const data = await fetchCatsPage(ctx, {
+          sortMode: activeSort,
+          q: activeQuery,
+          offset: append ? cats.length : 0,
+          limit: pageLimit,
+          onlineOnly: false,
+        });
+        if (seq !== requestSeq || !isOpen || areaView !== activeView) return;
+        const page = Array.isArray(data.cats) ? data.cats : [];
+        const known = new Set(append ? cats.map((cat) => cat.catId) : []);
+        cats = (append ? cats : []).concat(page.filter((cat) => !known.has(cat.catId)));
+        // Random order reshuffles on every request, so paging it makes no sense.
+        hasMore = Boolean(data.hasMore) && activeSort !== "random";
+        setMessage("");
+        renderAreaContent();
+        return;
+      }
 
       if (append) {
         if (!serverOnlineOnly) return;
@@ -437,9 +489,10 @@
           sortMode: activeSort,
           q: activeQuery,
           offset: cats.length,
-          limit: PAGE_SIZE,
+          limit: pageLimit,
+          onlineOnly: true,
         });
-        if (seq !== requestSeq || !isOpen) return;
+        if (seq !== requestSeq || !isOpen || areaView !== activeView) return;
         const page = Array.isArray(data.cats) ? data.cats : [];
         const known = new Set(cats.map((cat) => cat.catId));
         cats = cats.concat(page.filter((cat) => !known.has(cat.catId)));
@@ -457,9 +510,10 @@
         sortMode: activeSort,
         q: activeQuery,
         offset: 0,
-        limit: PAGE_SIZE,
+        limit: pageLimit,
+        onlineOnly: true,
       });
-      if (seq !== requestSeq || !isOpen) return;
+      if (seq !== requestSeq || !isOpen || areaView !== activeView) return;
 
       if (firstPage?.onlineOnly === true) {
         serverOnlineOnly = true;
@@ -470,7 +524,6 @@
           known.add(cat.catId);
           return true;
         });
-        // Random order reshuffles on every request, so paging it makes no sense.
         hasMore = Boolean(firstPage.hasMore) && activeSort !== "random";
         setMessage("");
         renderAreaContent();
@@ -480,7 +533,7 @@
       // Older Worker fallback: filter strictly against fresh /api/online names.
       serverOnlineOnly = false;
       const onlineResult = await onlinePromise;
-      if (seq !== requestSeq || !isOpen) return;
+      if (seq !== requestSeq || !isOpen || areaView !== activeView) return;
       if (!onlineResult.ok) {
         if (!silent) {
           cats = [];
@@ -516,9 +569,10 @@
           sortMode: "recent",
           q: activeQuery,
           offset: 0,
-          limit: PAGE_SIZE,
+          limit: pageLimit,
+          onlineOnly: true,
         });
-        if (seq !== requestSeq || !isOpen) return;
+        if (seq !== requestSeq || !isOpen || areaView !== activeView) return;
         const rows = Array.isArray(rescan?.cats) ? rescan.cats : [];
         collect(rows);
         scanOffset = rows.length;
@@ -540,9 +594,10 @@
           sortMode: scanSort,
           q: activeQuery,
           offset: scanOffset,
-          limit: PAGE_SIZE,
+          limit: pageLimit,
+          onlineOnly: true,
         });
-        if (seq !== requestSeq || !isOpen) return;
+        if (seq !== requestSeq || !isOpen || areaView !== activeView) return;
         const rows = Array.isArray(nextPage?.cats) ? nextPage.cats : [];
         if (!rows.length) break;
         collect(rows);
@@ -556,7 +611,7 @@
       setMessage("");
       renderAreaContent();
     } catch {
-      if (seq !== requestSeq || !isOpen) return;
+      if (seq !== requestSeq || !isOpen || areaView !== activeView) return;
       if (append) {
         setMessage("טעינת חתולים נוספים נכשלה — נסו שוב.");
         return;
@@ -570,15 +625,17 @@
   }
 
   function onVisibilityChange() {
-    if (isOpen && document.visibilityState === "visible") {
+    if (isOpen && areaView === "room" && document.visibilityState === "visible") {
       void loadCats({ silent: true });
     }
   }
 
-  function startRefreshTimer() {
+  function syncRefreshTimer() {
     clearInterval(refreshTimer);
+    refreshTimer = null;
+    if (!isOpen || areaView !== "room") return;
     refreshTimer = setInterval(() => {
-      if (isOpen && document.visibilityState === "visible") {
+      if (isOpen && areaView === "room" && document.visibilityState === "visible") {
         void loadCats({ silent: true });
       }
     }, ONLINE_REFRESH_MS);
@@ -589,13 +646,15 @@
     if (!modalEl) buildModal();
     isOpen = true;
     lastFocused = document.activeElement;
+    updateSubtitle();
+    renderViewToggle();
     modalEl.classList.remove("hidden");
     window.MikbatzCatDialogs.opened(modalEl, close);
     modalEl.querySelector(".cat-area-close")?.focus();
     document.removeEventListener("visibilitychange", onVisibilityChange);
     document.addEventListener("visibilitychange", onVisibilityChange);
-    startRefreshTimer();
-    void loadCats({ pingMe: true });
+    syncRefreshTimer();
+    void loadCats({ pingMe: areaView === "room" });
   }
 
   function close() {

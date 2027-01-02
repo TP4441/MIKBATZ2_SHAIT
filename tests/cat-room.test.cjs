@@ -145,11 +145,11 @@ test("cat-room background music asset, mute toggle, and sw range bypass are wire
   assert.match(swSource, /response\.status === 200/);
 });
 
-test("cat-area.js filters to online users only (server onlineOnly + /api/online fallback + fail-closed)", async () => {
+test("cat-area.js filters to online users only in room view and shows everyone in grid view", async () => {
   const vm = require("node:vm");
   const source = fs.readFileSync(path.join(__dirname, "..", "cat-area.js"), "utf8");
-  assert.match(source, /online:\s*true/);
-  assert.match(source, /online:\s*"1"/);
+  assert.match(source, /payload\.online\s*=\s*true/);
+  assert.match(source, /params\.set\("online",\s*"1"\)/);
   assert.match(source, /\/api\/online/);
   assert.match(source, /onlineOnly/);
   assert.match(source, /מחוברים/);
@@ -193,9 +193,10 @@ test("cat-area.js filters to online users only (server onlineOnly + /api/online 
     return el;
   }
 
-  function runScenario({ simplePost, fetchHandler, refreshOnlineUsers, getOnlineUsers }) {
+  function runScenario({ initialView = "room", simplePost, fetchHandler, refreshOnlineUsers, getOnlineUsers }) {
     let modal = null;
     const msgEl = makeEl("p");
+    const subEl = makeEl("p");
     const gridEl = makeEl("div");
     const roomEl = makeEl("div");
     const moreEl = makeEl("button");
@@ -204,6 +205,7 @@ test("cat-area.js filters to online users only (server onlineOnly + /api/online 
     const searchEl = makeEl("input");
     const createdNodes = new Map([
       [".cat-area-message", msgEl],
+      [".cat-area-sub", subEl],
       [".cat-area-grid", gridEl],
       [".cat-area-room", roomEl],
       [".cat-area-more", moreEl],
@@ -221,7 +223,7 @@ test("cat-area.js filters to online users only (server onlineOnly + /api/online 
       setInterval: (fn) => { intervals.push(fn); return intervals.length; },
       clearInterval: () => {},
       localStorage: {
-        getItem: () => "room",
+        getItem: () => initialView,
         setItem: () => {},
       },
       matchMedia: () => ({ matches: false }),
@@ -272,7 +274,7 @@ test("cat-area.js filters to online users only (server onlineOnly + /api/online 
       setImmediate(() => {
         setImmediate(() => {
           ctx.MikbatzCatArea.close();
-          resolve({ roomStates, msgEl, gridEl, roomEl, modal, intervalsCount: intervals.length });
+          resolve({ roomStates, msgEl, subEl, gridEl, roomEl, moreEl, modal, intervalsCount: intervals.length });
         });
       });
     });
@@ -347,4 +349,35 @@ test("cat-area.js filters to online users only (server onlineOnly + /api/online 
   });
   assert.equal(failClosedRes.roomStates.length, 0);
   assert.match(failClosedRes.msgEl.textContent, /לא ניתן לבדוק מי מחובר/);
+
+  // Case D: Grid view ("רשת") requests everyone (no online filter, no /api/online, no polling timer, keeps hasMore)
+  let gridCalledOnline = false;
+  const gridRes = await runScenario({
+    initialView: "grid",
+    simplePost: true,
+    fetchHandler: async (url, opts) => {
+      if (url.includes("/api/online")) {
+        gridCalledOnline = true;
+        return { ok: false, status: 500, json: async () => ({ ok: false }) };
+      }
+      const parsed = JSON.parse(opts.body);
+      assert.equal("online" in parsed, false, "grid view must not filter by online");
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          hasMore: true,
+          cats: [
+            { catId: "cat_on", nickname: "תפוח", emoji: "🍎", level: 2, isMine: false, equipped: {} },
+            { catId: "cat_off", nickname: "בננה", emoji: "🍌", level: 3, isMine: false, equipped: {} },
+          ],
+        }),
+      };
+    },
+  });
+  assert.equal(gridCalledOnline, false);
+  assert.equal(gridRes.intervalsCount, 0);
+  assert.equal(gridRes.gridEl.children.length, 2);
+  assert.equal(gridRes.moreEl.classList.contains("hidden"), false);
+  assert.match(gridRes.subEl.textContent, /החתולים של כולם/);
 });
