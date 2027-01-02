@@ -955,8 +955,10 @@
       const total = catsList.length;
       countEl.textContent =
         total > MAX_ROOM_CATS
-          ? `${shown} מתוך ${total} בחדר`
-          : `${shown} דמויות בחדר`;
+          ? `${shown} מתוך ${total} מחוברים`
+          : shown === 1
+            ? "חתול 1 מחובר"
+            : `${shown} חתולים מחוברים`;
 
       const running = active && inView && tabVisible && !paused && agents.length > 0;
       dotEl.classList.toggle("is-running", running);

@@ -1078,6 +1078,8 @@
     category: userIdentity?.category || "",
     emojiFor: (name) => getFullIdentityCatalog().find((item) => item.name === name)?.emoji || "",
     ensureRegistered: () => ensureIdentityRegisteredInCloud(),
+    refreshOnlineUsers: (opts) => refreshOnlineUsers(opts),
+    getOnlineUsers: () => onlineUsersList.map((u) => ({ name: u.name, emoji: u.emoji, lastSeenAt: u.lastSeenAt })),
     // A progress save is on its way, so a points report can ride along with it.
     progressPending: () => cloudProgressDirty && isCloudApiConfigured() && !userBlockedInfo.blocked,
     refreshUploads: () => loadMySubmissions(false),

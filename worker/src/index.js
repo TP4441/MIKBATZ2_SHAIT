@@ -2972,7 +2972,7 @@ async function handleIdentityPing(request, env) {
     // Never let a heartbeat/ping from a device with a stale cached nickname
     // overwrite the canonical identity name stored on the server.
     // Renames must go through /api/identities/change-name or admin rename.
-    await env.DB
+    const upd = await env.DB
       .prepare(
         `UPDATE identities
          SET client_secret_hash = COALESCE(client_secret_hash, ?), last_seen_at = ?
@@ -2980,6 +2980,9 @@ async function handleIdentityPing(request, env) {
       )
       .bind(secretHash, now, userId, now - PRESENCE_TOUCH_INTERVAL_MS)
       .run();
+    if ((upd?.meta?.changes ?? 0) > 0) {
+      invalidateOnlineUsersCache();
+    }
     if (matchedDeviceSecret) {
       await env.DB
         .prepare("UPDATE user_device_secrets SET last_seen_at = ? WHERE secret_hash = ? AND COALESCE(last_seen_at, 0) <= ?")
@@ -8556,6 +8559,8 @@ async function handleListCats(request, env, url) {
   const sortParam = body?.sort ?? url.searchParams.get("sort");
   const sort = ["recent", "level", "random"].includes(sortParam) ? sortParam : "recent";
   const query = String(body?.q ?? url.searchParams.get("q") ?? "").trim().slice(0, 40);
+  const onlineParam = body?.online ?? url.searchParams.get("online");
+  const onlineOnly = onlineParam === true || onlineParam === 1 || onlineParam === "1" || onlineParam === "true";
   const limit = Math.min(100, Math.max(1, Math.floor(Number(body?.limit ?? url.searchParams.get("limit"))) || 60));
   const offset = Math.min(
     CAT_MAX_LIST_OFFSET,
@@ -8577,15 +8582,23 @@ async function handleListCats(request, env, url) {
     sort === "level" ? "p.level DESC, p.updated_at DESC, p.cat_id"
     : sort === "random" ? "RANDOM()"
     : "p.updated_at DESC, p.cat_id";
+  const onlineClause = onlineOnly
+    ? (viewerId ? " AND (i.last_seen_at >= ? OR p.user_id = ?)" : " AND i.last_seen_at >= ?")
+    : "";
   // instr, not LIKE: D1 limits LIKE patterns to 50 bytes (about 24 Hebrew letters).
   const search = query ? " AND instr(lower(i.name), lower(?)) > 0" : "";
+  const bindings = [];
+  if (onlineOnly) {
+    bindings.push(Date.now() - ONLINE_WINDOW_MS);
+    if (viewerId) bindings.push(viewerId);
+  }
+  if (query) bindings.push(query);
+  bindings.push(limit + 1, offset);
   // One extra row tells the client whether another page exists.
   const stmt = env.DB.prepare(
-    `${CAT_SELECT_SQL} WHERE ${CAT_VISIBLE_SQL}${search} ORDER BY ${orderBy} LIMIT ? OFFSET ?`
+    `${CAT_SELECT_SQL} WHERE ${CAT_VISIBLE_SQL}${onlineClause}${search} ORDER BY ${orderBy} LIMIT ? OFFSET ?`
   );
-  const { results } = query
-    ? await stmt.bind(query, limit + 1, offset).all()
-    : await stmt.bind(limit + 1, offset).all();
+  const { results } = await stmt.bind(...bindings).all();
   const hasMore = (results || []).length > limit;
   const rows = (results || []).slice(0, limit);
 
@@ -8603,6 +8616,8 @@ async function handleListCats(request, env, url) {
     ok: true,
     sort,
     hasMore,
+    onlineOnly,
+    ...(onlineOnly ? { windowMs: ONLINE_WINDOW_MS } : {}),
     cats: rows.map((row) =>
       publicCatRow(row, {
         isMine: Boolean(viewerId) && row.user_id === viewerId,

@@ -1,22 +1,27 @@
 (() => {
   "use strict";
-  // Dr. Cat public cat area (stage B). Grid of the cats not hidden by their owners,
-  // served by the Worker (/api/cats). Nicknames render as text only.
-  // If the API is unavailable (Worker/migration not deployed yet), the
-  // area shows an unavailable message and the local pilot keeps working.
+  // Dr. Cat public cat area (stage B). Shows only currently online users' cats
+  // (15-min window matching /api/online) not hidden by their owners, served by
+  // the Worker (/api/cats?online=1) with client-side /api/online fallback if an
+  // older Worker is deployed. Nicknames are used only for matching and never shown.
   // Loaded lazily together with the "cat" module.
 
   let deps = null; // { cosmetics, apiContext, shareSvg, toast }
   let modalEl = null;
   let lastFocused = null;
+  let isOpen = false;
   let sort = "recent";
   let query = "";
   let cats = [];
   let hasMore = false;
-  let requestSeq = 0; // only the latest search/sort request may render
+  let serverOnlineOnly = false;
+  let requestSeq = 0; // only the latest search/sort/refresh request may render
   let searchTimer = null;
+  let refreshTimer = null;
   let roomCtrl = null;
-  const PAGE_SIZE = 60;
+  const PAGE_SIZE = 100;
+  const MAX_FALLBACK_PAGES = 10;
+  const ONLINE_REFRESH_MS = 60 * 1000;
   const AREA_VIEW_KEY = "med_exam_cluster2_cat_area_view_v1";
 
   const VIEW_ICONS = {
@@ -85,6 +90,76 @@
     return days === 1 ? "אתמול" : `לפני ${days} ימים`;
   }
 
+  function normalizeCatName(raw) {
+    return String(raw || "")
+      .replace(/[<>\u0000-\u001f\u007f]/g, "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .slice(0, 40);
+  }
+
+  function namesSetFromUsers(users) {
+    const names = new Set();
+    for (const u of users || []) {
+      const name = normalizeCatName(u?.name);
+      if (name) names.add(name);
+    }
+    return names;
+  }
+
+  function isOnlineCat(cat, onlineNames) {
+    if (cat?.isMine) return true;
+    const norm = normalizeCatName(cat?.nickname);
+    return Boolean(norm && onlineNames.has(norm));
+  }
+
+  function sortCatsList(list, mode) {
+    const copy = [...list];
+    if (mode === "level") {
+      copy.sort((a, b) => (Number(b.level) - Number(a.level)) || (Number(b.updatedAt) - Number(a.updatedAt)) || String(a.catId).localeCompare(String(b.catId)));
+    } else if (mode === "random") {
+      for (let i = copy.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = copy[i];
+        copy[i] = copy[j];
+        copy[j] = tmp;
+      }
+    } else {
+      copy.sort((a, b) => (Number(b.updatedAt) - Number(a.updatedAt)) || String(a.catId).localeCompare(String(b.catId)));
+    }
+    return copy;
+  }
+
+  async function fetchOnlineNames(ctx, { pingMe = false } = {}) {
+    if (typeof ctx.refreshOnlineUsers === "function") {
+      try {
+        const refreshed = await ctx.refreshOnlineUsers({ pingMe });
+        if (refreshed && typeof ctx.getOnlineUsers === "function") {
+          return namesSetFromUsers(ctx.getOnlineUsers());
+        }
+      } catch {}
+    }
+    const res = await fetch(`${ctx.apiBase}/api/online`, { cache: "no-store" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false || !Array.isArray(data.onlineUsers)) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    return namesSetFromUsers(data.onlineUsers);
+  }
+
+  async function fetchCatsPage(ctx, { sortMode, q, offset, limit }) {
+    if (ctx?.simplePost) {
+      const payload = { sort: sortMode, limit, online: true };
+      if (q) payload.q = q;
+      if (offset > 0) payload.offset = offset;
+      return simplePostFetch("/api/cats/list", payload);
+    }
+    const params = new URLSearchParams({ sort: sortMode, limit: String(limit), online: "1" });
+    if (q) params.set("q", q);
+    if (offset > 0) params.set("offset", String(offset));
+    return apiFetch(`/api/cats?${params.toString()}`);
+  }
+
   // Public cats are shown by the nickname emoji only, never by name.
   function catEmoji(cat) {
     return cat.emoji || deps.apiContext()?.emojiFor?.(cat.nickname) || "🐱";
@@ -139,7 +214,7 @@
           <button type="button" class="cat-hud-btn is-quiet cat-win-close cat-area-close" aria-label="סגור את אזור החתולים">${icon("close")}</button>
         </div>
         <div class="cat-win-scroll">
-        <p class="muted cat-area-sub">החתולים של כולם. אפשר להסתיר את החתול שלך דרך החנות.</p>
+        <p class="muted cat-area-sub">מוצגים רק החתולים של מי שמחובר עכשיו (15 הדק׳ האחרונות). אפשר להסתיר את החתול שלך דרך החנות.</p>
         <div class="cat-area-controls">
           <div class="cat-area-view-toggle" role="group" aria-label="תצוגת אזור החתולים">
             <button type="button" class="cat-hud-btn is-small cat-area-view-btn" data-view="room">${VIEW_ICONS.room}<span>חדר חי</span></button>
@@ -252,8 +327,8 @@
       const empty = document.createElement("p");
       empty.className = "muted cat-area-empty";
       empty.textContent = query
-        ? "לא נמצא חתול עם הכינוי הזה."
-        : "עוד אין חתולים באזור — היו הראשונים: הפעילו ״הצג את החתול שלי לכולם״ בחנות.";
+        ? "לא נמצא חתול מחובר עם הכינוי הזה."
+        : "אין כרגע חתולים מחוברים — כשמישהו מתחבר (והחתול שלו גלוי), הוא יופיע כאן.";
       grid.appendChild(empty);
       return;
     }
@@ -346,37 +421,147 @@
     }
   }
 
-  async function loadCats({ append = false } = {}) {
+  async function loadCats({ append = false, silent = false, pingMe = false } = {}) {
+    if (!isOpen || !modalEl) return;
     const seq = ++requestSeq;
-    setMessage("טוען חתולים…");
+    const activeSort = sort;
+    const activeQuery = query;
+    if (!silent) setMessage("טוען חתולים מחוברים…");
     try {
       const ctx = deps.apiContext();
-      let data;
-      if (ctx?.simplePost) {
-        const payload = { sort, limit: PAGE_SIZE };
-        if (query) payload.q = query;
-        if (append) payload.offset = cats.length;
-        data = await simplePostFetch("/api/cats/list", payload);
-      } else {
-        const params = new URLSearchParams({ sort, limit: String(PAGE_SIZE) });
-        if (query) params.set("q", query);
-        if (append) params.set("offset", String(cats.length));
-        data = await apiFetch(`/api/cats?${params.toString()}`);
+      if (!ctx?.apiBase) throw new Error("no-api");
+
+      if (append) {
+        if (!serverOnlineOnly) return;
+        const data = await fetchCatsPage(ctx, {
+          sortMode: activeSort,
+          q: activeQuery,
+          offset: cats.length,
+          limit: PAGE_SIZE,
+        });
+        if (seq !== requestSeq || !isOpen) return;
+        const page = Array.isArray(data.cats) ? data.cats : [];
+        const known = new Set(cats.map((cat) => cat.catId));
+        cats = cats.concat(page.filter((cat) => !known.has(cat.catId)));
+        hasMore = Boolean(data.hasMore) && activeSort !== "random";
+        setMessage("");
+        renderAreaContent();
+        return;
       }
-      if (seq !== requestSeq) return;
-      const page = Array.isArray(data.cats) ? data.cats : [];
-      const known = new Set(append ? cats.map((cat) => cat.catId) : []);
-      cats = (append ? cats : []).concat(page.filter((cat) => !known.has(cat.catId)));
-      // Random order reshuffles on every request, so paging it makes no sense.
-      hasMore = Boolean(data.hasMore) && sort !== "random";
+
+      const onlinePromise = fetchOnlineNames(ctx, { pingMe }).then(
+        (names) => ({ ok: true, names }),
+        (err) => ({ ok: false, err })
+      );
+      const firstPage = await fetchCatsPage(ctx, {
+        sortMode: activeSort,
+        q: activeQuery,
+        offset: 0,
+        limit: PAGE_SIZE,
+      });
+      if (seq !== requestSeq || !isOpen) return;
+
+      if (firstPage?.onlineOnly === true) {
+        serverOnlineOnly = true;
+        const page = Array.isArray(firstPage.cats) ? firstPage.cats : [];
+        const known = new Set();
+        cats = page.filter((cat) => {
+          if (known.has(cat.catId)) return false;
+          known.add(cat.catId);
+          return true;
+        });
+        // Random order reshuffles on every request, so paging it makes no sense.
+        hasMore = Boolean(firstPage.hasMore) && activeSort !== "random";
+        setMessage("");
+        renderAreaContent();
+        return;
+      }
+
+      // Older Worker fallback: filter strictly against fresh /api/online names.
+      serverOnlineOnly = false;
+      const onlineResult = await onlinePromise;
+      if (seq !== requestSeq || !isOpen) return;
+      if (!onlineResult.ok) {
+        if (!silent) {
+          cats = [];
+          hasMore = false;
+          renderAreaContent();
+          setMessage("לא ניתן לבדוק מי מחובר כרגע — נסו שוב עוד רגע.");
+        }
+        return;
+      }
+
+      const onlineNames = onlineResult.names;
+      const knownIds = new Set();
+      const matchedNames = new Set();
+      const filtered = [];
+      const collect = (rows) => {
+        for (const cat of rows) {
+          if (!cat || knownIds.has(cat.catId)) continue;
+          knownIds.add(cat.catId);
+          if (isOnlineCat(cat, onlineNames)) {
+            filtered.push(cat);
+            const norm = normalizeCatName(cat.nickname);
+            if (norm && onlineNames.has(norm)) matchedNames.add(norm);
+          }
+        }
+      };
+
+      // When an older Worker returns random page 1 with more pages, restart on
+      // deterministic "recent" ordering so scanning pages never skips online cats.
+      let scanOffset = 0;
+      let scanHasMore = Boolean(firstPage?.hasMore);
+      if (scanHasMore && activeSort === "random") {
+        const rescan = await fetchCatsPage(ctx, {
+          sortMode: "recent",
+          q: activeQuery,
+          offset: 0,
+          limit: PAGE_SIZE,
+        });
+        if (seq !== requestSeq || !isOpen) return;
+        const rows = Array.isArray(rescan?.cats) ? rescan.cats : [];
+        collect(rows);
+        scanOffset = rows.length;
+        scanHasMore = Boolean(rescan?.hasMore) && rows.length > 0;
+      } else {
+        const rows = Array.isArray(firstPage?.cats) ? firstPage.cats : [];
+        collect(rows);
+        scanOffset = rows.length;
+      }
+
+      const scanSort = activeSort === "random" ? "recent" : activeSort;
+      let pagesFetched = 1;
+      while (
+        scanHasMore &&
+        pagesFetched < MAX_FALLBACK_PAGES &&
+        (activeQuery || matchedNames.size < onlineNames.size)
+      ) {
+        const nextPage = await fetchCatsPage(ctx, {
+          sortMode: scanSort,
+          q: activeQuery,
+          offset: scanOffset,
+          limit: PAGE_SIZE,
+        });
+        if (seq !== requestSeq || !isOpen) return;
+        const rows = Array.isArray(nextPage?.cats) ? nextPage.cats : [];
+        if (!rows.length) break;
+        collect(rows);
+        scanOffset += rows.length;
+        scanHasMore = Boolean(nextPage?.hasMore);
+        pagesFetched += 1;
+      }
+
+      cats = sortCatsList(filtered, activeSort);
+      hasMore = false;
       setMessage("");
       renderAreaContent();
     } catch {
-      if (seq !== requestSeq) return;
+      if (seq !== requestSeq || !isOpen) return;
       if (append) {
         setMessage("טעינת חתולים נוספים נכשלה — נסו שוב.");
         return;
       }
+      if (silent) return;
       cats = [];
       hasMore = false;
       renderAreaContent();
@@ -384,18 +569,43 @@
     }
   }
 
+  function onVisibilityChange() {
+    if (isOpen && document.visibilityState === "visible") {
+      void loadCats({ silent: true });
+    }
+  }
+
+  function startRefreshTimer() {
+    clearInterval(refreshTimer);
+    refreshTimer = setInterval(() => {
+      if (isOpen && document.visibilityState === "visible") {
+        void loadCats({ silent: true });
+      }
+    }, ONLINE_REFRESH_MS);
+  }
+
   function open(dependencies) {
     deps = dependencies;
     if (!modalEl) buildModal();
+    isOpen = true;
     lastFocused = document.activeElement;
     modalEl.classList.remove("hidden");
     window.MikbatzCatDialogs.opened(modalEl, close);
     modalEl.querySelector(".cat-area-close")?.focus();
-    void loadCats();
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    startRefreshTimer();
+    void loadCats({ pingMe: true });
   }
 
   function close() {
     if (!modalEl) return;
+    isOpen = false;
+    requestSeq += 1;
+    clearTimeout(searchTimer);
+    clearInterval(refreshTimer);
+    refreshTimer = null;
+    document.removeEventListener("visibilitychange", onVisibilityChange);
     if (roomCtrl) roomCtrl.stop();
     modalEl.classList.add("hidden");
     window.MikbatzCatDialogs.closed(modalEl);

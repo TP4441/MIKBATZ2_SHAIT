@@ -348,6 +348,54 @@ console.log("✓ cat catalog parity OK");
 }
 console.log("✓ cat long search and timestamp checks OK");
 
+// 11b. Online-only filter returns only active identities (plus verified viewer), without leaking last_seen_at
+{
+  const { env, sqlite } = makeEnv();
+  const activeUser = { userId: "u_online", secret: "online-secret-1" };
+  const offlineUser = { userId: "u_offline", secret: "offline-secret-2" };
+  const blockedOnline = { userId: "u_blocked_on", secret: "blocked-secret-3" };
+  register(sqlite, activeUser, "זמין");
+  register(sqlite, offlineUser, "מנותק");
+  register(sqlite, blockedOnline, "חסום");
+  sqlite.prepare("UPDATE identities SET last_seen_at = ? WHERE user_id = ?").run(Date.now() - 20 * 60 * 1000, offlineUser.userId);
+  sqlite.prepare("UPDATE identities SET blocked = 1 WHERE user_id = ?").run(blockedOnline.userId);
+  for (const user of [activeUser, offlineUser]) {
+    await handlePutMyCat(req("PUT", "/api/cats/me", { ...user, body: { visible: true, equipped: {}, level: 2 } }), env);
+  }
+  sqlite.prepare("INSERT INTO cat_profiles (user_id, cat_id, equipped_json, level, created_at, updated_at) VALUES (?, 'cat_blk', '{}', 1, 1, 1)")
+    .run(blockedOnline.userId);
+  // Reset offline user's last_seen_at after handlePutMyCat touched presence
+  sqlite.prepare("UPDATE identities SET last_seen_at = ? WHERE user_id = ?").run(Date.now() - 20 * 60 * 1000, offlineUser.userId);
+
+  const allList = await listCats(env);
+  assert.equal(allList.onlineOnly, false);
+  assert.equal(allList.cats.length, 2, "legacy call without online=1 still returns all visible cats");
+
+  const onlineGet = await listCats(env, "?online=1");
+  assert.equal(onlineGet.onlineOnly, true);
+  assert.deepEqual(onlineGet.cats.map((c) => c.nickname), ["זמין"]);
+  assert.equal("lastSeenAt" in onlineGet.cats[0], false, "lastSeenAt must not leak");
+  assert.equal(JSON.stringify(onlineGet).includes("u_online"), false, "user_id must not leak");
+
+  const onlinePost = await (await handleListCats(
+    req("POST", "/api/cats/list", { body: { online: true, sort: "level" } }),
+    env,
+    new URL("https://x/api/cats/list")
+  )).json();
+  assert.equal(onlinePost.onlineOnly, true);
+  assert.deepEqual(onlinePost.cats.map((c) => c.nickname), ["זמין"]);
+
+  // Verified active viewer whose last_seen_at is stale still sees their own cat as isMine
+  const viewerGet = await (await handleListCats(
+    req("GET", "/api/cats?online=1", offlineUser),
+    env,
+    new URL("https://x/api/cats?online=1")
+  )).json();
+  assert.deepEqual(viewerGet.cats.map((c) => c.nickname).sort(), ["זמין", "מנותק"]);
+  assert.equal(viewerGet.cats.find((c) => c.nickname === "מנותק").isMine, true);
+}
+console.log("✓ cat online-only filter checks OK");
+
 // Admin-visible points: report, admin correction, applied once, removal.
 {
   const { env, sqlite } = makeEnv();

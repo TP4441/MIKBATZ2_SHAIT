@@ -144,3 +144,207 @@ test("cat-room background music asset, mute toggle, and sw range bypass are wire
   assert.match(swSource, /request\.headers\.has\("range"\)/);
   assert.match(swSource, /response\.status === 200/);
 });
+
+test("cat-area.js filters to online users only (server onlineOnly + /api/online fallback + fail-closed)", async () => {
+  const vm = require("node:vm");
+  const source = fs.readFileSync(path.join(__dirname, "..", "cat-area.js"), "utf8");
+  assert.match(source, /online:\s*true/);
+  assert.match(source, /online:\s*"1"/);
+  assert.match(source, /\/api\/online/);
+  assert.match(source, /onlineOnly/);
+  assert.match(source, /מחוברים/);
+
+  // Minimal DOM stub to execute cat-area.js in VM
+  function makeEl(tag = "div") {
+    const classes = new Set();
+    const attrs = new Map();
+    const listeners = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      className: "",
+      textContent: "",
+      innerHTML: "",
+      children: [],
+      dataset: {},
+      disabled: false,
+      style: {},
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, force) => {
+          const on = force === undefined ? !classes.has(c) : Boolean(force);
+          if (on) classes.add(c); else classes.delete(c);
+          return on;
+        },
+        contains: (c) => classes.has(c),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k),
+      addEventListener: (ev, fn) => listeners.set(ev, fn),
+      removeEventListener: (ev) => listeners.delete(ev),
+      appendChild: (child) => { el.children.push(child); return child; },
+      append: (...children) => el.children.push(...children),
+      getClientRects: () => [],
+      focus: () => {},
+      scrollIntoView: () => {},
+      querySelector: (sel) => el._map?.get(sel) || null,
+      querySelectorAll: (sel) => el._all?.get(sel) || [],
+    };
+    return el;
+  }
+
+  function runScenario({ simplePost, fetchHandler, refreshOnlineUsers, getOnlineUsers }) {
+    let modal = null;
+    const msgEl = makeEl("p");
+    const gridEl = makeEl("div");
+    const roomEl = makeEl("div");
+    const moreEl = makeEl("button");
+    const detailEl = makeEl("div");
+    const closeBtn = makeEl("button");
+    const searchEl = makeEl("input");
+    const createdNodes = new Map([
+      [".cat-area-message", msgEl],
+      [".cat-area-grid", gridEl],
+      [".cat-area-room", roomEl],
+      [".cat-area-more", moreEl],
+      [".cat-area-detail", detailEl],
+      [".cat-area-close", closeBtn],
+      [".cat-area-search", searchEl],
+    ]);
+    const roomStates = [];
+    const intervals = [];
+    const ctx = {
+      console,
+      URLSearchParams,
+      setTimeout: (fn) => { fn(); return 1; },
+      clearTimeout: () => {},
+      setInterval: (fn) => { intervals.push(fn); return intervals.length; },
+      clearInterval: () => {},
+      localStorage: {
+        getItem: () => "room",
+        setItem: () => {},
+      },
+      matchMedia: () => ({ matches: false }),
+      fetch: fetchHandler,
+      document: {
+        activeElement: null,
+        visibilityState: "visible",
+        body: { appendChild: (el) => { modal = el; } },
+        createElement: (tag) => {
+          const el = makeEl(tag);
+          el._map = createdNodes;
+          el._all = new Map([[".cat-area-view-btn", []], [".cat-area-sort", []]]);
+          return el;
+        },
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      },
+    };
+    ctx.window = ctx;
+    ctx.MikbatzCatRoom = {
+      createRoomController: () => ({
+        setCats: (list) => roomStates.push(list.map((c) => c.catId)),
+        start: () => {},
+        stop: () => {},
+        pulseLike: () => {},
+      }),
+    };
+    vm.createContext(ctx);
+    vm.runInContext(source, ctx);
+
+    ctx.MikbatzCatArea.open({
+      cosmetics: {
+        icon: () => "<svg/>",
+        renderCatSvg: () => "<svg/>",
+      },
+      apiContext: () => ({
+        apiBase: "https://api.test",
+        simplePost,
+        userId: "u1",
+        clientSecret: "s1",
+        emojiFor: () => "🐱",
+        refreshOnlineUsers,
+        getOnlineUsers,
+      }),
+      shareSvg: () => {},
+    });
+    return new Promise((resolve) => {
+      setImmediate(() => {
+        setImmediate(() => {
+          ctx.MikbatzCatArea.close();
+          resolve({ roomStates, msgEl, gridEl, roomEl, modal, intervalsCount: intervals.length });
+        });
+      });
+    });
+  }
+
+  // Case A: Older Worker without onlineOnly filters strictly against /api/online (plus isMine)
+  const fallbackRes = await runScenario({
+    simplePost: false,
+    fetchHandler: async (url) => {
+      if (url.includes("/api/online")) {
+        return {
+          ok: true,
+          json: async () => ({ ok: true, onlineUsers: [{ name: "תפוח" }] }),
+        };
+      }
+      assert.match(url, /online=1/);
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          hasMore: false,
+          cats: [
+            { catId: "cat_on", nickname: "תפוח", emoji: "🍎", level: 2, updatedAt: 2000, isMine: false, equipped: {} },
+            { catId: "cat_off", nickname: "בננה", emoji: "🍌", level: 3, updatedAt: 3000, isMine: false, equipped: {} },
+            { catId: "cat_me", nickname: "אגס", emoji: "🍐", level: 1, updatedAt: 1000, isMine: true, equipped: {} },
+          ],
+        }),
+      };
+    },
+  });
+  assert.deepEqual(Array.from(fallbackRes.roomStates.at(-1)), ["cat_on", "cat_me"]);
+  assert.equal(fallbackRes.intervalsCount, 1);
+
+  // Case B: New Worker with onlineOnly=true trusts server list directly
+  const serverRes = await runScenario({
+    simplePost: true,
+    fetchHandler: async (url, opts) => {
+      if (url.includes("/api/online")) {
+        return { ok: false, status: 500, json: async () => ({ ok: false }) };
+      }
+      const parsed = JSON.parse(opts.body);
+      assert.equal(parsed.online, true);
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          onlineOnly: true,
+          hasMore: false,
+          cats: [{ catId: "cat_srv", nickname: "לימון", emoji: "🍋", level: 4, isMine: false, equipped: {} }],
+        }),
+      };
+    },
+  });
+  assert.deepEqual(Array.from(serverRes.roomStates.at(-1)), ["cat_srv"]);
+
+  // Case C: Older Worker + /api/online failure fails closed (never shows offline cats)
+  const failClosedRes = await runScenario({
+    simplePost: false,
+    fetchHandler: async (url) => {
+      if (url.includes("/api/online")) {
+        return { ok: false, status: 503, json: async () => ({ ok: false }) };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          hasMore: false,
+          cats: [{ catId: "cat_off", nickname: "בננה", emoji: "🍌", level: 3, isMine: false, equipped: {} }],
+        }),
+      };
+    },
+  });
+  assert.equal(failClosedRes.roomStates.length, 0);
+  assert.match(failClosedRes.msgEl.textContent, /לא ניתן לבדוק מי מחובר/);
+});
