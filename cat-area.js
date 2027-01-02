@@ -15,7 +15,27 @@
   let hasMore = false;
   let requestSeq = 0; // only the latest search/sort request may render
   let searchTimer = null;
+  let roomCtrl = null;
   const PAGE_SIZE = 60;
+  const AREA_VIEW_KEY = "med_exam_cluster2_cat_area_view_v1";
+
+  const VIEW_ICONS = {
+    room: '<svg class="cat-ico" viewBox="0 0 12 12" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path d="M5 1h2v2h-2zM5 9h2v2h-2zM1 5h2v2h-2zM9 5h2v2h-2zM4 4h4v4h-4z"/></svg>',
+    grid: '<svg class="cat-ico" viewBox="0 0 12 12" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="1" width="4" height="4"/><rect x="7" y="1" width="4" height="4"/><rect x="1" y="7" width="4" height="4"/><rect x="7" y="7" width="4" height="4"/></svg>',
+  };
+
+  function readInitialAreaView() {
+    try {
+      const saved = localStorage.getItem(AREA_VIEW_KEY);
+      if (saved === "room" || saved === "grid") return saved;
+    } catch {}
+    if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return "grid";
+    }
+    return "room";
+  }
+
+  let areaView = readInitialAreaView();
 
   // ---- Shared dialog behavior for the cat windows ----
   // Only the top window reacts to Escape, Tab stays inside it, and the site's
@@ -121,6 +141,10 @@
         <div class="cat-win-scroll">
         <p class="muted cat-area-sub">החתולים של כולם. אפשר להסתיר את החתול שלך דרך החנות.</p>
         <div class="cat-area-controls">
+          <div class="cat-area-view-toggle" role="group" aria-label="תצוגת אזור החתולים">
+            <button type="button" class="cat-hud-btn is-small cat-area-view-btn" data-view="room">${VIEW_ICONS.room}<span>חדר חי</span></button>
+            <button type="button" class="cat-hud-btn is-small cat-area-view-btn" data-view="grid">${VIEW_ICONS.grid}<span>רשת</span></button>
+          </div>
           <input type="search" class="cat-area-search" placeholder="חיפוש לפי כינוי…" aria-label="חיפוש חתול לפי כינוי" maxlength="40" />
           <div class="cat-area-sorts" role="group" aria-label="מיון חתולים">
             <button type="button" class="cat-hud-btn is-small cat-area-sort" data-sort="recent">עודכן לאחרונה</button>
@@ -129,6 +153,7 @@
           </div>
         </div>
         <p class="cat-area-message" role="status" aria-live="polite"></p>
+        <div class="cat-area-room hidden"></div>
         <div class="cat-area-grid" role="list"></div>
         <button type="button" class="cat-hud-btn cat-area-more hidden">טען עוד</button>
         <div class="cat-area-detail hidden"></div>
@@ -140,6 +165,15 @@
       if (event.target === modalEl) close();
     });
     modalEl.querySelector(".cat-area-more").addEventListener("click", () => void loadCats({ append: true }));
+    modalEl.querySelectorAll(".cat-area-view-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextView = btn.dataset.view === "grid" ? "grid" : "room";
+        if (nextView === areaView) return;
+        areaView = nextView;
+        try { localStorage.setItem(AREA_VIEW_KEY, areaView); } catch {}
+        renderAreaContent();
+      });
+    });
     modalEl.querySelectorAll(".cat-area-sort").forEach((btn) => {
       btn.addEventListener("click", () => {
         sort = btn.dataset.sort;
@@ -168,6 +202,44 @@
       btn.classList.toggle("is-quiet", btn.dataset.sort !== sort);
       btn.setAttribute("aria-pressed", btn.dataset.sort === sort ? "true" : "false");
     });
+  }
+
+  function renderViewToggle() {
+    modalEl.querySelectorAll(".cat-area-view-btn").forEach((btn) => {
+      const active = btn.dataset.view === areaView;
+      btn.classList.toggle("active", active);
+      btn.classList.toggle("is-gold", active);
+      btn.classList.toggle("is-quiet", !active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  function renderAreaContent() {
+    if (!modalEl) return;
+    renderSorts();
+    renderViewToggle();
+    const roomEl = modalEl.querySelector(".cat-area-room");
+    const gridEl = modalEl.querySelector(".cat-area-grid");
+    const moreEl = modalEl.querySelector(".cat-area-more");
+    if (areaView === "room" && cats.length > 0 && window.MikbatzCatRoom) {
+      gridEl.classList.add("hidden");
+      moreEl.classList.add("hidden");
+      roomEl.classList.remove("hidden");
+      if (!roomCtrl) {
+        roomCtrl = window.MikbatzCatRoom.createRoomController(roomEl, {
+          cosmetics: deps.cosmetics,
+          getCatLabel: catEmoji,
+          onSelectCat: showDetail,
+        });
+      }
+      roomCtrl.setCats(cats);
+      roomCtrl.start();
+    } else {
+      roomEl.classList.add("hidden");
+      if (roomCtrl) roomCtrl.stop();
+      gridEl.classList.remove("hidden");
+      renderGrid();
+    }
   }
 
   function renderGrid() {
@@ -266,7 +338,8 @@
         : await apiFetch(likePath, { method: "POST" });
       cat.likes = data.likes;
       cat.likedToday = true;
-      renderGrid();
+      if (roomCtrl) roomCtrl.pulseLike(cat.catId);
+      renderAreaContent();
     } catch {
       btn.disabled = false;
       setMessage("מתן הלב נכשל — נסו שוב עוד רגע.");
@@ -297,7 +370,7 @@
       // Random order reshuffles on every request, so paging it makes no sense.
       hasMore = Boolean(data.hasMore) && sort !== "random";
       setMessage("");
-      renderGrid();
+      renderAreaContent();
     } catch {
       if (seq !== requestSeq) return;
       if (append) {
@@ -306,7 +379,7 @@
       }
       cats = [];
       hasMore = false;
-      renderGrid();
+      renderAreaContent();
       setMessage("אזור החתולים לא זמין כרגע — החנות והנקודות ממשיכות לעבוד כרגיל במכשיר.");
     }
   }
@@ -323,6 +396,7 @@
 
   function close() {
     if (!modalEl) return;
+    if (roomCtrl) roomCtrl.stop();
     modalEl.classList.add("hidden");
     window.MikbatzCatDialogs.closed(modalEl);
     if (lastFocused && typeof lastFocused.focus === "function") lastFocused.focus();

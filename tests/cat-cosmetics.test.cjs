@@ -435,7 +435,7 @@ test("the shop shares its state and applies an admin correction once", async () 
 
 test("shop files load in dependency order", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "lazy-loader.js"), "utf8");
-  assert.match(source, /"cat-ledger\.js", "cat-cosmetics\.js", "cat-area\.js", "cat-shop\.js"/);
+  assert.match(source, /"cat-ledger\.js", "cat-cosmetics\.js", "cat-room\.js", "cat-area\.js", "cat-shop\.js"/);
 });
 
 test("app.js initializes the progress limits before it loads saved progress", () => {

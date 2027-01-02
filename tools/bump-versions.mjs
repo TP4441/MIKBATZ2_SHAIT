@@ -42,6 +42,7 @@ const ASSETS = [
   "quotes-ticker.js",
   "cat-ledger.js",
   "cat-cosmetics.js",
+  "cat-room.js",
   "cat-area.js",
   "cat-shop.js",
 ];

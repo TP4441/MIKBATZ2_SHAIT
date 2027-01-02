@@ -12230,11 +12230,47 @@ table th, table td { vertical-align: middle; }
 .cat-area-detail-info { display: grid; justify-items: start; gap: 8px; font-size: 20px; }
 .cat-area-detail-name { font-size: 2rem; line-height: 1.3; }
 .cat-area-detail-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.cat-area-view-toggle { display: flex; flex-wrap: wrap; gap: 4px; }
+.cat-area-room.hidden, .cat-area-grid.hidden { display: none; }
+.cat-room { margin: 6px; background: var(--hud-tile); box-shadow: 0 -4px 0 var(--hud-pip-line), 0 4px 0 var(--hud-pip-line), -4px 0 0 var(--hud-pip-line), 4px 0 0 var(--hud-pip-line); }
+.cat-room-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; background: var(--hud-win); border-bottom: 3px solid var(--hud-pip-line); }
+.cat-room-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; font-size: 20px; line-height: 1.1; }
+.cat-room-dot { width: 9px; height: 9px; flex: none; background: var(--hud-dim); box-shadow: 0 0 0 2px var(--hud-line); }
+.cat-room-dot.is-running { background: #22c55e; }
+.cat-room-name { font-weight: 700; color: var(--hud-title); }
+.cat-room-count { font-size: 16px; color: var(--hud-dim); }
+.cat-room-stage { position: relative; width: 100%; aspect-ratio: 24 / 13; overflow: hidden; user-select: none; direction: ltr; }
+.cat-room-map-wrap, .cat-room-map { display: block; width: 100%; height: 100%; }
+.cat-room-agents { position: absolute; inset: 0; pointer-events: none; }
+.cat-room-agent { pointer-events: auto; position: absolute; transform: translate(-50%, -68%); display: flex; flex-direction: column; align-items: center; padding: 2px; border: 0; background: none; cursor: pointer; font: inherit; color: inherit; }
+.cat-room-agent:focus-visible { outline: 3px solid var(--hud-ink); outline-offset: 2px; }
+.cat-room-hearts { position: relative; width: 16px; height: 0; pointer-events: none; }
+.cat-room-heart { position: absolute; left: 50%; top: -18px; width: 14px; height: 14px; margin-left: -7px; color: #e5487a; pointer-events: none; }
+.cat-room-heart svg { display: block; width: 100%; height: 100%; }
+.cat-room-badge { margin-bottom: 2px; padding: 0 4px; font-family: var(--font-mono); font-size: 10px; line-height: 1.25; background: var(--hud-tile); border: 2px solid var(--hud-line); color: var(--hud-ink); }
+.cat-room-badge.hidden { display: none; }
+.cat-room-badge.is-studying { color: var(--hud-title); }
+.cat-room-badge.is-reading { color: #0c6275; }
+[data-theme="dark"] .cat-room-badge.is-reading { color: #67e8f9; }
+.cat-room-badge.is-napping { color: var(--hud-dim); }
+.cat-room-sprite-wrap { display: block; transition: transform var(--dur-fast, 140ms) var(--ease-out, ease-out); }
+.cat-room-agent:hover .cat-room-sprite-wrap, .cat-room-agent:focus-visible .cat-room-sprite-wrap { transform: scale(1.12); }
+.cat-room-sprite { display: block; width: clamp(28px, 5.2vw, 44px); height: clamp(28px, 5.2vw, 44px); image-rendering: pixelated; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.3)); }
+.cat-room-agent.is-mine .cat-room-sprite { filter: drop-shadow(0 0 2px var(--hud-gold)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35)); }
+.cat-room-pill { margin-top: -2px; padding: 1px 6px; font-family: "Heebo", "Segoe UI", sans-serif; font-size: 11px; font-weight: 600; line-height: 1.25; white-space: nowrap; background: var(--hud-win); color: var(--hud-ink); border: 2px solid var(--hud-line); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast, 140ms) var(--ease-out, ease-out); direction: rtl; }
+.cat-room-agent:hover .cat-room-pill, .cat-room-agent:focus-visible .cat-room-pill, .cat-room-agent.is-mine .cat-room-pill { opacity: 1; }
+.cat-room-agent.is-mine .cat-room-pill { background: var(--hud-gold); color: #2a1604; }
+@media (prefers-reduced-motion: reduce) {
+  .cat-room-sprite-wrap, .cat-room-pill { transition: none; }
+}
 @media (max-width: 700px) {
   .cat-area-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 480px) {
   .cat-area-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cat-room-head { padding: 6px 8px; }
+  .cat-room-title { font-size: 18px; }
+  .cat-room-pill { font-size: 10px; padding: 0 4px; }
   .cat-shop-head { flex-wrap: wrap; gap: 6px 8px; }
   .cat-shop-head h2 { flex: 1 1 auto; font-size: 22px; white-space: nowrap; }
   .cat-shop-head h2 svg { display: none; }
