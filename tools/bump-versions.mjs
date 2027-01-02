@@ -14,6 +14,8 @@ const checkOnly = process.argv.includes("--check");
 
 // Every asset referenced with ?v= in index.html or loaded by lazy-loader.js.
 const ASSETS = [
+  "vendor/open-props/tokens.css",
+  "vendor/paper-shaders/home-shader-bg.js",
   "styles.css",
   "questions_data.js",
   "dialog-controls.js",

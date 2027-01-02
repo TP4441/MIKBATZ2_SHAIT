@@ -28,22 +28,28 @@
   --warning: #B45309;
   --warning-soft: #FEF3C7;
   --warning-ink: #92400E;
-  --shadow: 0 1px 2px rgba(48, 42, 56, 0.05);
-  --shadow-elevated: 0 8px 24px rgba(48, 42, 56, 0.08);
-  /* 4px spacing scale */
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 24px;
-  --sp-8: 32px;
-  /* Radius scale */
-  --radius-lg: 16px;
+  /* Open Props v1.7.23 (MIT) shadow base tuned to Mikbatz 2 light ink */
+  --shadow-color: 266 14% 19%;
+  --shadow-strength: 3%;
+  --shadow: var(--shadow-1);
+  --shadow-elevated: var(--shadow-2);
+  /* 4px spacing scale bridged to Open Props (--size-px-*) */
+  --sp-1: var(--size-px-1);
+  --sp-2: var(--size-px-2);
+  --sp-3: calc(var(--size-px-1) + var(--size-px-2));
+  --sp-4: var(--size-px-3);
+  --sp-5: var(--size-px-4);
+  --sp-6: var(--size-px-5);
+  --sp-8: var(--size-px-7);
+  --sp-10: calc(var(--size-px-4) * 2);
+  --sp-12: var(--size-px-8);
+  --sp-16: var(--size-px-9);
+  /* Radius scale bridged to Open Props (--radius-3 / --radius-round) with 4px project steps */
+  --radius-lg: var(--radius-3);
   --radius: 12px;
   --radius-sm: 8px;
   --radius-xs: 6px;
-  --radius-pill: 999px;
+  --radius-pill: var(--radius-round);
   /* Typography */
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   /* Motion */
@@ -97,8 +103,10 @@
   --warning: #D97706;
   --warning-soft: rgba(245, 158, 11, 0.18);
   --warning-ink: #FDE68A;
+  --shadow-color: 262 42% 3%;
+  --shadow-strength: 26%;
   --shadow: none;
-  --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.48);
+  --shadow-elevated: var(--shadow-4);
   --game-accent-gold: #F0B63F;
   --game-accent-gold-soft: rgba(240, 182, 63, 0.16);
   --game-accent-gold-ink: #FFE9A6;
@@ -17852,4 +17860,81 @@ dialog.help-request-dialog::backdrop {
 }
 :root:not([data-ui-style="rpg"]) #analyticsKpis .kpi-card:nth-child(4) {
   border-top-color: var(--game-accent-gold);
+}
+
+/* ============================================================================
+   Phase 5: Single-screen subtle ambient backdrop for #homeView hero (Classic)
+   Powered by @paper-design/shaders@0.0.84 (Apache-2.0) on desktop only,
+   with a zero-cost static paper/night-desk CSS fallback on mobile, reduced-motion,
+   Save-Data, low-spec devices, or browsers without WebGL2.
+   ============================================================================ */
+.home-block[data-block="hero"] {
+  isolation: isolate;
+}
+.home-block[data-block="hero"] > .home-block-body {
+  position: relative;
+  z-index: 1;
+}
+.home-hero-shader-host {
+  display: none;
+}
+:root:not([data-ui-style="rpg"]) .home-block[data-block="hero"] > .home-hero-shader-host {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: var(--radius);
+  overflow: hidden;
+  pointer-events: none;
+  /* Static archival paper fallback (warm neutral tint, zero purple glow) */
+  background-color: var(--surface);
+  background-image: radial-gradient(
+    ellipse 82% 72% at 18% 22%,
+    rgba(235, 229, 218, 0.34),
+    transparent 72%
+  );
+}
+:root[data-theme="dark"]:not([data-ui-style="rpg"]) .home-block[data-block="hero"] > .home-hero-shader-host {
+  /* Static night-desk slate fallback (calm ink tone, zero purple glow) */
+  background-color: var(--surface);
+  background-image: radial-gradient(
+    ellipse 82% 72% at 18% 22%,
+    rgba(30, 38, 54, 0.42),
+    transparent 72%
+  );
+}
+:root:not([data-ui-style="rpg"]) .home-block[data-block="hero"] .home-hero {
+  background: transparent;
+}
+.home-hero-shader-host > canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  contain: strict;
+  pointer-events: none;
+  opacity: 0;
+}
+.home-hero-shader-host.is-shader-mounted > canvas {
+  opacity: 0.86;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-hero-shader-host > canvas {
+    transition: opacity var(--dur-enter) var(--ease-out);
+  }
+}
+.home-shader-toggle {
+  min-height: 44px;
+  padding-inline: var(--sp-3);
+}
+@media (forced-colors: active), print {
+  .home-hero-shader-host,
+  .home-shader-toggle {
+    display: none !important;
+  }
+  :root:not([data-ui-style="rpg"]) .home-block[data-block="hero"] .home-hero {
+    background: var(--surface);
+  }
 }

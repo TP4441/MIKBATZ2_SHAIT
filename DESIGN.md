@@ -74,8 +74,17 @@ gameBridge:
 
 # Design System: Mikbatz 2 Purple Study
 
-מקור האמת לערכים הוא משתני ה־CSS בראש `styles.css` (`:root` ו־`[data-theme="dark"]`).
+מקור האמת לערכים הוא משתני ה־CSS בראש `styles.css` (`:root` ו־`[data-theme="dark"]`),
+הנשענים על שכבת הטוקנים המקומית של **Open Props v1.7.23** (`vendor/open-props/tokens.css`, רישיון MIT, ללא שלב build)
+לערכי ריווח (`--size-px-*` → `--sp-1..--sp-16`), רדיוס (`--radius-3` / `--radius-round` לצד מדרגות `6px`/`8px`/`12px` של המערכת)
+וצללים רב-שכבתיים (`--shadow-1`, `--shadow-2`, `--shadow-4` עם `--shadow-color` ו־`--shadow-strength` מותאמים למצב בהיר וכהה).
 אם מסמך זה סותר את ה־CSS, ה־CSS קובע ויש לעדכן את המסמך.
+
+## Ambient Effect (Single Screen — Home Hero)
+
+- בכרטיס הפתיחה במסך הבית בלבד (`#homeView .home-block[data-block="hero"]`, במצב Classic) משולב רקע שיידר עדין של **Paper Shaders** (`@paper-design/shaders@0.0.84`, רישיון Apache-2.0, גרסת vanilla JS מקומית ב־`vendor/paper-shaders/`).
+- הרקע משתמש בגווני נייר נייטרליים חמים במצב בהיר וגווני לוח-לילה שקטים במצב כהה (ללא גרדיאנטים סגולים וללא זוהרים), בתקציב פיקסלים מוגבל (`minPixelRatio: 1`, `maxPixelCount: 512×288`).
+- **הגנות מובייל ונגישות:** במובייל / מסך צר (`<= 768px`), מצביע מגע (`pointer: coarse`), `prefers-reduced-motion: reduce`, מצב חיסכון בנתונים (`Save-Data`), מכשירים חלשים או מצב RPG — מודולי WebGL כלל אינם נטענים ומוצג fallback CSS סטטי. בדסקטופ קיים כפתור `השהה רקע` / `הפעל רקע` (WCAG 2.2.2) הנשמר ב־`localStorage`, והקונטקסט משוחרר מיידית ביציאה ממסך הבית.
 
 ## Overview
 
