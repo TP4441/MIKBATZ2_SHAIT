@@ -4606,10 +4606,407 @@
     ]))),
   ];
 
+  // ---- Expansion of 2027-01-02 (day 11): Iran/war humor home-front & Persian set ----
+  // One-off humorous, satirical, non-graphic set: Persian leopard main
+  // character, peace dove companion, desert/pistachio-tea colors, home-front
+  // helmet & tambel hat, gas mask & NVG goggles, uniform & pistachio shirts,
+  // desert & mamad pajama pants, protective vest & single Persian-carpet coat,
+  // mamad slippers & desert boots, pistachio bowl & Persian tea glass, mamad
+  // room & Iron Dome sky, gentle perimeter interception & siren wave fx.
+
+  // Persian leopard: rounded ears (no cat ear tips underneath), tan/sand coat
+  // (e/m) with dark rosette spots (K), amber-golden eyes aligned to the glasses
+  // line (x=13..15, 24..26; y=13..15), cream muzzle/belly (c/C) repainted by fur
+  // colors, and a thick spotted tail sweeping behind the left flank so pets on
+  // the right never hide it. `plainBack` uses BODY + TAIL + PLAIN_FEET so
+  // whole-body fur colors (e.g., color-granuloma) paint cleanly.
+  const LEOPARD_EYES = [
+    px(13, 13, ["wKK", "yKK", "YYY"]),
+    px(24, 13, ["wKK", "yKK", "YYY"]),
+  ];
+  const LEOPARD_EYES_SVG = draw(LEOPARD_EYES);
+  const LEOPARD_HEAD = draw([
+    sym(4, [
+      "...kkkk.....",
+      "..keeeek....",
+      ".keKpeekkkkk",
+      ".kemppeemmme",
+      ".keeKeeekeee",
+      ".keeeeeKeeee",
+      "keeeKeeeeeee",
+      "kmeeeeeeKeee",
+      "kmeeeeeKeeee",
+      "keeeeKKKeeee",
+      "keeeeKKKeeee",
+      "keeeeKKKeeee",
+      "keppceeeecpp",
+      ".keCCeeckcck",
+      "..keeekcckkc",
+      "...kkkkeeeee",
+    ]),
+    ...LEOPARD_EYES,
+    // Re-center exact cat-compatible nose/muzzle/smile so beards & mustaches sit cleanly
+    px(18, 16, ["cppc"]),
+    px(17, 17, ["ckcckc"]),
+    px(17, 18, ["cckkcc"]),
+    px(17, 19, ["eeeeee"]),
+    // Clean symmetric forehead rosette flecks (keep eye sockets bright & clear)
+    ...both(9, 10, ["K"]),
+    ...both(15, 7, ["K"]),
+  ], { className: "leopard-base-head" });
+  const LEOPARD_TAIL_SHAPE = behind(px(1, 17, [
+    "...kkkkk....",
+    "..kccccck...",
+    ".kceeeeek...",
+    ".keeeKKek...",
+    ".keeeeeek...",
+    ".keKKeeek...",
+    ".keeeeeek...",
+    "..keKKeeek..",
+    "..keeeeeek..",
+    "...keKKeeek.",
+    "...keeeKKek.",
+    "....keeeeeek",
+    "....kmmmeee.",
+    ".....kkmee..",
+  ]));
+  const LEOPARD_BODY_SPOTS = px(9, 20, [
+    "......................",
+    "...K..............K...",
+    "..KK..............KK..",
+    "......................",
+    ".K..................K.",
+    "......................",
+    "...K..............K...",
+    "......................",
+    ".KK................KK.",
+    "......................",
+    "......................",
+    "......................",
+  ]);
+  const LEOPARD_BACK = draw([
+    box(11, 34, 20, 2, "z"), box(9, 35, 25, 1, "z"),
+    LEOPARD_TAIL_SHAPE,
+    px(BODY.x, BODY.y, tint(BODY.rows, { o: "e", O: "m" })),
+    LEOPARD_BODY_SPOTS,
+    FEET,
+  ], { className: "leopard-base-back" });
+  const LEOPARD_PLAIN_BACK = draw([
+    box(11, 34, 20, 2, "z"), box(9, 35, 25, 1, "z"),
+    TAIL, BODY, PLAIN_FEET,
+  ], { className: "leopard-base-back" });
+
+  const DAILY11_ITEMS = [
+    // fur colors
+    furColor("color-desert-camo", "הסוואת מדבר", "rare", 150, 3, (key, x, y) => {
+      if (key === "o" || key === "O") {
+        const n = (x * 5 + y * 7) % 17;
+        if (n < 3) return "#8a6d3b";
+        if (n < 5) return "#5f7247";
+        if (n === 5) return "#c9a86a";
+      }
+      return solid("#e3c98f", "#b8934f", "#fdf3d8", "#e8d5a3")(key);
+    }),
+    furColor("color-pistachio-tea", "פיסטוק־תה", "epic", 400, 5, (key, x, y) => banded(5, [
+      solid("#7fb069", "#527a3a", "#f2f7e4", "#cfe3a8"),
+      solid("#a7c957", "#6a994e", "#f7fbe9", "#dde5b6"),
+      solid("#e0aa3e", "#b97e1e", "#fdf0d5", "#f4d58d"),
+      solid("#bc6c25", "#8c4a12", "#fdebd3", "#e8b27c"),
+      solid("#386641", "#24452b", "#e9f5db", "#a7c957"),
+    ])(key, x, y)),
+
+    // hats (CAT_EARS_SVG kept separate so non-cat characters hide cat ears automatically;
+    // brim draws after CAT_EARS_SVG at y=7..8 so ear tips peek cleanly above an unbroken brim)
+    item("hat-homefront-helmet", "hat", "קסדת עורף", "rare", 150, 3, free(
+      sym(0, [
+        ".......kkkkk",
+        ".....kkGGGGG",
+        "....kGGGGGyy",
+        "...kGGggGGyy",
+        "..kGGGGGGGyy",
+        "..kGggGGGGGG",
+        ".kGGGGGGGGGG",
+      ]),
+    ) + CAT_EARS_SVG + free(
+      sym(7, [
+        "kkkkkkkkkkkk",
+        ".kM.........",
+        ".kM.........",
+        "..kk........",
+      ]),
+    )),
+    item("hat-tambel", "hat", "כובע טמבל עורף", "common", 80, 2, free(
+      sym(0, [
+        ".......kkkkkkk",
+        ".....kkeeeeeee",
+        "....keemeeeeee",
+        "...keemeeeeeee",
+        "...keeeeeGGGGG",
+        "...keeeegggggg",
+        "..kkkkkkkkkkkk",
+      ]),
+    ) + CAT_EARS_SVG + free(
+      sym(7, [
+        ".keeeeemeeeeee",
+        ".kkkkkkkkkkkkk",
+      ]),
+    )),
+
+    // glasses (symmetrically centered; translucent lenses preserve character eyes)
+    item("glasses-gas-mask", "glasses", "מסכת אב״כ", "epic", 400, 5, free(
+      ...both(5, 13, ["kkk", "kdk"]),
+      sym(11, [
+        "....kkkkkkkk",
+        "...kdddddddd",
+        "...kdBiiiiid",
+        "...kdBiiiiid",
+        "...kdBiiiiid",
+        "...kdddddddd",
+        "....kkkkkkk.",
+      ]),
+      // Centered circular gray canister filter over muzzle
+      sym(16, [
+        "..kkkk",
+        ".kdddd",
+        "kdssss",
+        "kdsKss",
+        "kdssss",
+        ".kdddd",
+        "..kkkk",
+      ]),
+    ) + CAT_ROUND_EYES_SVG),
+    item("glasses-night-vision", "glasses", "משקפי ראיית לילה", "rare", 150, 3, free(
+      sym(9, [
+        "kkkkkkkkkkkk",
+        "kDDDDDDDDDDk",
+      ]),
+      sym(11, [
+        "..kkkkkkkkk.",
+        ".kDDDDDDDDDk",
+        ".kDagiiigaDk",
+        ".kDagiiigaDk",
+        ".kDagiiigaDk",
+        ".kDDDDDDDDDk",
+        "..kkkkkkkkk.",
+      ]),
+      px(18, 13, ["kkkk", "kddk"]),
+    ) + CAT_ROUND_EYES_SVG),
+
+    // shirts (9 rows y=20..28 meeting pants at y=27 seamlessly)
+    item("shirt-uniform", "shirt", "חולצת מדי־ב׳", "rare", 150, 3, worn(
+      torso([
+        "GGyyGGGGkkkkGGGGyyGGGG",
+        "GggGGGGGGkcckGGGGGGggG",
+        "GGGGGGGGGGkkGGGGGGGGGG",
+        "GGkkkkkGGGGGGGGkkkkkGG",
+        "GGkgggkGGGkkGGGkgggkGG",
+        "GGkkkkkGGGkkGGGkkkkkGG",
+        "GGGGGGGGGGkkGGGGGGGGGG",
+        "GggGGGGGGGkkGGGGGGGggG",
+        "GGGGGGGGGGGGGGGGGGGGGG",
+      ]),
+    )),
+    item("shirt-pistachio", "shirt", "חולצת פיסטוק", "common", 80, 2, worn(
+      torso(halves([
+        "aaaaaaaaaaa",
+        "aGGaaGGaaGG",
+        "aaaaaaaaaaa",
+        "aaGGaaGGaaa",
+        "aaaaaaaaaaa",
+        "aGGaaGGaaGG",
+        "aaaaaaaaaaa",
+        "aaGGaaGGaaa",
+        "aaaaaaaaaaa",
+      ])),
+      // Crisp split-shell pistachio emblem on left chest
+      px(11, 22, [
+        ".kkkk.",
+        "kcGGck",
+        "keagck",
+        "keGGck",
+        ".kcck.",
+        "..kk..",
+      ]),
+    )),
+
+    // pants (5 rows y=27..31 meeting cuffs at y=32 cleanly)
+    item("pants-desert", "pants", "מכנסי מדבר", "common", 50, 1, worn(
+      torso([
+        "mmmmmmmmmmmmmmmmmmmmmm",
+        "mmGGmmmmmmmmeemmmmGGmm",
+        "mmeemmmmmmGGGGmmmmmmmm",
+        "mmmmGGmmmmmmmmmmmmeemm",
+        "mmmmmmmmmmkkkkmmmmmmmm",
+      ], 27), cuffs("mGmG"))),
+    item("pants-mamad-pajama", "pants", "מכנסי פיג׳מת ממ״ד", "rare", 150, 3, worn(
+      torso([
+        "BBBBBBBBBBBBBBBBBBBBBB",
+        "BwwBBwwBBwwBBwwBBwwBBw",
+        "BBBBBBBBBBBBBBBBBBBBBB",
+        "BwwBBwwBBwwBBwwBBwwBBw",
+        "BBBBBBBBBBkkkkBBBBBBBB",
+      ], 27), cuffs("BwBw"),
+      px(19, 27, ["yy", "y."]))),
+
+    // coats (vest & the single Persian carpet coat)
+    item("coat-protective-vest", "coat", "אפוד מגן", "rare", 150, 3, worn(
+      torso(tint(COAT_ROWS, { b: "G", q: "g", B: "d", k: "D" })),
+      ...both(10, 22, ["yyyyyy", "yyyyyy"]),
+      ...both(11, 27, ["MMMM", "MggM", "MMMM"]),
+    )),
+    item("coat-persian-carpet", "coat", "חלוק שטיח פרסי", "epic", 400, 5, worn(
+      torso(tint(COAT_ROWS, { b: "r", q: "R", B: "y", k: "M" })),
+      // Woven geometric rug borders strictly on the left/right coat panels
+      ...both(10, 22, ["yytwy", "RttwR"]),
+      ...both(10, 27, ["yywy", "RtRy", "ytty", "yywy"]),
+      over(sym(33, ["y.y.y.y.y."])),
+    )),
+
+    // shoes (grounded solidly at y=35 matching existing shoes)
+    item("shoes-mamad-slippers", "shoes", "נעלי בית ממ״ד", "common", 80, 2, pair(30, [
+      ".kkkkkk.",
+      "kBBBBBBk",
+      "kByyBBBk",
+      "kBBBBBBk",
+      "kwwwwwwk",
+      ".kkkkkk.",
+    ])),
+    item("shoes-desert-boots", "shoes", "מגפי מדבר", "rare", 150, 3, pair(28, [
+      ".kkkkkk.",
+      "kmmmmmmk",
+      "kmMyymMk",
+      "kmmmmmmk",
+      "kmMyymMk",
+      "kMMMMMMk",
+      "kMMMMMMk",
+      ".kkkkkk.",
+    ])),
+
+    // accessories (anchored cleanly to raised paw ARM at x=3..10, y=20..23)
+    item("item-pistachio-bowl", "item", "קערת פיסטוקים", "common", 50, 1, free(
+      px(0, 11, [
+        "...kkkkkk...",
+        "..kcaGagck..",
+        ".kcaGcagcek.",
+        "kceGacGaecek",
+        ".kkkkkkkkkk.",
+        "kttttttttttk",
+        "kttTTTTTTttk",
+        ".kttttttttk.",
+        "..kkkkkkkk..",
+      ]),
+      ARM,
+    )),
+    item("item-persian-tea", "item", "כוס תה פרסי", "rare", 150, 3, free(
+      // Curling steam in mid-tone slate/blue (visible on both light & dark themes)
+      px(2, 6, [
+        "...B...s...",
+        "..s...B....",
+        "...s...B...",
+        "..B...s....",
+        "...s...B...",
+      ]),
+      // Waisted estekan glass resting squarely on ARM at y=20 (bottom row y=19)
+      px(1, 11, [
+        "..kkkkkkk..",
+        ".kcyyyyyck.",
+        ".kRffRffRk.",
+        "..kRRRRRk..",
+        ".kRffRffRk.",
+        ".kYyyyyyYk.",
+        "kYYYYYYYYYk",
+        ".kMMMMMMMk.",
+        "..kkkkkkk..",
+      ]),
+      ARM,
+    )),
+
+    // backgrounds (scene frame coordinates: 0..39 x 0..39, solid 40x40 coverage)
+    item("bg-mamad", "bg", "ממ״ד ביתי", "common", 80, 2, scene(
+      box(0, 0, 40, 40, "W"),
+      box(0, 31, 40, 1, "d"),
+      box(0, 32, 40, 8, "s"),
+      // Heavy steel blast door on left with wheel handle & hinges
+      box(2, 4, 10, 28, "D"),
+      box(3, 5, 8, 26, "d"),
+      px(1, 8, ["kk", "kk"]), px(1, 23, ["kk", "kk"]),
+      px(4, 15, [".kkk.", "ksssk", "ksKsk", "ksssk", ".kkk."]),
+      // Emergency lamp & ventilation filter box on right
+      px(28, 2, ["kkkkkkkk", "kyyyyyyk", "kykkykyk", "kkkkkkkk"]),
+      px(29, 10, ["kkkkkkk", "ksssssk", "ksdddsk", "ksssssk", "kkkkkkk"]),
+      // Water-bottles & snack shelf on right wall (center clear for character)
+      px(27, 21, ["kkkkkkkkkkk", "kBBkBBkrrrk", "kBBkBBkryrk", "kBBkBBkrrrk", "kkkkkkkkkkk"]),
+      // Cozy Persian runner across the mamad floor
+      px(2, 34, [
+        "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "ryryryryryryryryryryryryryryryryryry",
+        "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      ]),
+    )),
+    item("bg-iron-dome", "bg", "כיפת ברזל מעל העיר", "epic", 400, 5, scene(
+      box(0, 0, 40, 40, "Q"),
+      box(0, 30, 40, 10, "N"),
+      // Crescent moon & twinkling night stars
+      px(33, 2, [".ww.", "wwl.", "wwl.", ".ww."]),
+      px(4, 3, ["l"]), px(11, 2, ["w"]), px(24, 2, ["l"]), px(29, 5, ["w"]),
+      // Symmetric glowing cyan protective dome arc over the skyline
+      px(2, 13, ["uu", "uu"]), px(4, 10, ["uu"]), px(6, 8, ["uu"]), px(8, 6, ["uu"]),
+      px(11, 5, ["uu"]), px(14, 4, ["uu"]), px(17, 3, ["uuuuuu"]),
+      px(24, 4, ["uu"]), px(27, 5, ["uu"]), px(30, 6, ["uu"]), px(32, 8, ["uu"]),
+      px(34, 10, ["uu"]), px(36, 13, ["uu", "uu"]),
+      // Distant gentle interception puffs along the high dome perimeter
+      glint(10, 9), glint(29, 9),
+      // City skyline framing left & right (center open for character)
+      px(1, 21, ["kkkk", "kDDk", "kDyk", "kDDk", "kDyk", "kDDk", "kDDk", "kDDk", "kDDk"]),
+      px(6, 17, ["kkkkkk", "kDDDDk", "kDyyDk", "kDDDDk", "kDyDDk", "kDDDDk", "kDDyDk", "kDDDDk", "kDDDDk", "kDDDDk", "kDDDDk", "kDDDDk", "kDDDDk"]),
+      px(27, 19, ["kkkkkk", "kDDDDk", "kDyyDk", "kDDDDk", "kDDDDk", "kDyDDk", "kDDDDk", "kDDyDk", "kDDDDk", "kDDDDk", "kDDDDk"]),
+      px(34, 23, ["kkkk", "kDDk", "kDyk", "kDDk", "kDyk", "kDDk", "kDDk"]),
+    )),
+
+    // fx (framed strictly in outer perimeter, clear of head/hat/face/pet)
+    item("fx-interceptions", "fx", "יירוטים בשמיים", "rare", 150, 3, draw([
+      px(1, 8, [".....yy", "....ly.", "...ll..", "..ll...", ".sl...."]),
+      px(32, 8, ["yy.....", ".yl....", "..ll...", "...ll..", "....ls."]),
+      px(4, 2, ["www", "sss"]), px(33, 2, ["www", "sss"]),
+      glint(7, 6), glint(31, 6),
+      glint(2, 22), glint(36, 20),
+    ], { className: "cat-anim-sparkle" })),
+    item("fx-siren-waves", "fx", "גלי אזעקה", "common", 50, 1, draw([
+      // Symmetric radiating sound arcs on left & right margins only
+      px(1, 4, ["..r", ".r.", "r..", ".r.", "..r"]),
+      px(4, 5, [".y.", "y..", ".y."]),
+      px(36, 4, ["r..", ".r.", "..r", ".r.", "r.."]),
+      px(33, 5, [".y.", "..y", ".y."]),
+      glint(2, 16), glint(35, 16),
+      glint(3, 33), glint(34, 33),
+    ], { className: "cat-anim-sparkle" })),
+
+    // main character: Persian leopard on exact same grid & clothes
+    item("character-persian-leopard", "character", "דוקטור נמר פרסי", "rare", 150, 3,
+      LEOPARD_BACK + LEOPARD_HEAD),
+
+    // companion: 3/4 side-view white peace dove with olive sprig on the right (x=28..39, clear of monster tail)
+    item("pet-peace-dove", "pet", "יונת שלום", "common", 80, 2, free(px(28, 24, [
+      "...kkkk.....",
+      "..kwwwwk....",
+      ".kwwKKwwk...",
+      "ykwwwwwwk...",
+      "ga.kwwwwkk..",
+      "a.kwwSSwwwk.",
+      "..kwSSSSwwk.",
+      "..kwwSSwwwkk",
+      "...kwwwwwwk.",
+      "....kkwwkk..",
+      ".....y..y...",
+      ".....Y..Y...",
+    ]))),
+  ];
+
   // Shown in the shop from the first level to the last.
   const CATALOG = [...FIRST_ITEMS, ...TIERED_ITEMS, ...DAILY1_ITEMS, ...DAILY2_ITEMS, ...PRESTIGE_ITEMS,
     ...DAILY3_ITEMS, ...DAILY4_ITEMS, ...SWAG_ITEMS, ...FARM_ITEMS, ...DAILY5_ITEMS, ...DAILY6_ITEMS,
-    ...DAILY7_ITEMS, ...DAILY8_ITEMS, ...DAILY9_ITEMS, ...DAILY10_ITEMS]
+    ...DAILY7_ITEMS, ...DAILY8_ITEMS, ...DAILY9_ITEMS, ...DAILY10_ITEMS, ...DAILY11_ITEMS]
     .sort((a, b) => a.level - b.level || a.price - b.price);
 
   const SLOTS = [
@@ -4831,6 +5228,22 @@
       px(33, 3, ["y.y", ".y.", "y.y"])]),
   };
 
+  // Persian leopard mood faces, aligned to LEOPARD_EYES (13..15, 24..26; y=13..15).
+  const LEOPARD_MOOD_FACES = {
+    thinking: dogFace([px(13, 11, ["kkk"]), px(24, 11, ["kkk"]),
+      px(13, 13, ["eee", "eee"]), px(24, 13, ["eee", "eee"])]),
+    talking: dogFace([px(18, 18, ["kRRk", ".kk."])]),
+    happy: dogFace([px(13, 13, ["eee", "eee", "eee"]), px(24, 13, ["eee", "eee", "eee"]),
+      px(13, 13, [".k.", "k.k"]), px(24, 13, [".k.", "k.k"]),
+      px(11, 16, ["pp"]), px(27, 16, ["pp"]), px(18, 18, ["kRRk", ".kk."])]),
+    sleeping: dogFace([px(13, 13, ["eee", "eee", "kkk"]), px(24, 13, ["eee", "eee", "kkk"]),
+      px(33, 3, ["BBB", "..B", ".B.", "BBB"])]),
+    sad: dogFace([px(13, 11, ["k..", ".k."]), px(24, 11, ["..k", ".k."]),
+      px(13, 16, ["B", "B"])]),
+    confused: dogFace([px(13, 10, ["kkk"]), px(24, 11, ["kkk"]),
+      px(33, 3, ["y.y", ".y.", "y.y"])]),
+  };
+
   // Hats that leave the top of the head free, so the rooster keeps its comb,
   // the owl keeps its ear tufts, and the dragonfly keeps its antennae, and the snail keeps its eyestalks.
   const OPEN_HATS = new Set(["hat-none", "hat-halo"]);
@@ -4903,6 +5316,11 @@
       faces: SNAIL_MOOD_FACES, hasCatFeatures: false,
       roundEyes: SNAIL_EYES_SVG, monocleEye: draw([SNAIL_EYES[1]]),
     },
+    "character-persian-leopard": {
+      label: "דוקטור נמר פרסי", back: LEOPARD_BACK, plainBack: LEOPARD_PLAIN_BACK, head: LEOPARD_HEAD,
+      faces: LEOPARD_MOOD_FACES, hasCatFeatures: false,
+      roundEyes: LEOPARD_EYES_SVG, monocleEye: draw([LEOPARD_EYES[1]]),
+    },
   };
 
   // Adapts cat-ear cutouts and translucent-glasses eye patches to the active character.
@@ -4974,7 +5392,7 @@
   }
 
   const api = {
-    icon, CATALOG, DAILY1_ITEMS, DAILY2_ITEMS, DAILY3_ITEMS, DAILY4_ITEMS, SWAG_ITEMS, FARM_ITEMS, DAILY5_ITEMS, DAILY6_ITEMS, DAILY7_ITEMS, DAILY8_ITEMS, DAILY9_ITEMS, DAILY10_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
+    icon, CATALOG, DAILY1_ITEMS, DAILY2_ITEMS, DAILY3_ITEMS, DAILY4_ITEMS, SWAG_ITEMS, FARM_ITEMS, DAILY5_ITEMS, DAILY6_ITEMS, DAILY7_ITEMS, DAILY8_ITEMS, DAILY9_ITEMS, DAILY10_ITEMS, DAILY11_ITEMS, SLOTS, LAYER_ORDER, PALETTE, HEAD_ROWS: HEAD.rows,
     BASE, BASE_BACK, BASE_HEAD, CHARACTERS, byId, renderCatSvg, renderBackdropSvg, MOOD_FACES,
   };
   if (typeof window !== "undefined") window.CatCosmetics = api;

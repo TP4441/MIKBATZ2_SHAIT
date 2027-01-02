@@ -448,7 +448,7 @@ test("app.js initializes the progress limits before it loads saved progress", ()
 });
 
 test("daily expansion: 25 entries, dog & companions integrate cleanly", () => {
-  assert.equal(cosmetics.CATALOG.length, 360);
+  assert.equal(cosmetics.CATALOG.length, 382);
   assert.equal(cosmetics.SLOTS.length, 12);
   assert.equal(cosmetics.DAILY1_ITEMS.length, 25);
   const paid = cosmetics.DAILY1_ITEMS.filter((e) => e.price > 0);
@@ -756,7 +756,7 @@ test("expansions of 2026-12-29 to 2027-01-01 (days 7-10): turtle, fox, penguin, 
   const workerSrc = fs.readFileSync(path.join(__dirname, "..", "worker", "src", "index.js"), "utf8");
   const levelBlock = workerSrc.slice(workerSrc.indexOf("const CAT_ITEM_MIN_LEVEL"), workerSrc.indexOf("const CAT_MAX_LIST_OFFSET"));
   const workerLevels = Object.fromEntries([...levelBlock.matchAll(/"([a-z0-9-]+)":\s*(\d+)/g)].map((m) => [m[1], Number(m[2])]));
-  assert.equal(cosmetics.CATALOG.length, 360);
+  assert.equal(cosmetics.CATALOG.length, 382);
   assert.equal(new Set(cosmetics.CATALOG.map((e) => e.name)).size, cosmetics.CATALOG.length);
   for (const pack of packs) {
     const daily = cosmetics[pack.key];
@@ -811,4 +811,72 @@ test("expansions of 2026-12-29 to 2027-01-01 (days 7-10): turtle, fox, penguin, 
   assert.ok(dressedSnail.includes("#a6e3a1"), "green snail head/body stays snail");
   assert.ok(dressedSnail.includes("#9a5f35"), "brown shell stays snail");
   assert.ok(!dressedSnail.includes("#f49a42"), "cat orange gone under spiral shell");
+});
+
+test("expansion of 2027-01-02 (day 11): Persian leopard, peace dove & home-front humor set", () => {
+  const daily = cosmetics.DAILY11_ITEMS;
+  assert.equal(daily.length, 22);
+  assert.ok(daily.every((e) => e.price > 0 && !e.tiered && !e.beta));
+  for (const slot of cosmetics.SLOTS) {
+    const entries = daily.filter((e) => e.slot === slot.id);
+    const expected = slot.id === "character" || slot.id === "pet" ? 1 : 2;
+    assert.equal(entries.length, expected, `${slot.id}: ${entries.length}`);
+  }
+  assert.equal(daily.filter((e) => e.rarity === "epic").length, 4);
+  assert.equal(daily.filter((e) => e.rarity === "legendary").length, 0);
+  assert.equal(cosmetics.byId("glasses-gas-mask").slot, "glasses");
+  assert.equal(cosmetics.byId("coat-protective-vest").slot, "coat");
+  assert.equal(cosmetics.byId("pet-peace-dove").slot, "pet");
+  // Single Persian carpet only (coat-persian-carpet).
+  const carpets = daily.filter((e) => e.id.includes("carpet"));
+  assert.deepEqual(carpets.map((e) => e.id), ["coat-persian-carpet"]);
+  for (const old of ["pants-camo", "coat-hazmat", "glasses-aviator", "glasses-safety",
+    "pants-pajama", "shoes-slippers", "item-teapot", "hat-knight-helmet"]) {
+    assert.ok(!daily.some((e) => e.id === old), old);
+  }
+  // Every mood renders cleanly; color-granuloma turns the leopard body dark with pink paw.
+  for (const mood of ["thinking", "talking", "happy", "sleeping", "sad", "confused"]) {
+    const svg = cosmetics.renderCatSvg(
+      { ...shop.DEFAULT_EQUIPPED, character: "character-persian-leopard", bg: "" }, { mood });
+    assert.match(svg, /cat-face/, mood);
+  }
+  const granSvg = cosmetics.renderCatSvg({
+    ...shop.DEFAULT_EQUIPPED, character: "character-persian-leopard", color: "color-granuloma", bg: "",
+  });
+  assert.ok(granSvg.includes("#ff5fae"), "leopard granuloma pink paw");
+  // Translucent glasses preserve the leopard's own eyes; hats strip cat ears on leopard.
+  for (const gId of ["glasses-round", "glasses-monocle", "glasses-gas-mask", "glasses-night-vision"]) {
+    const onLeopard = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: "character-persian-leopard", bg: "", glasses: gId });
+    const onCat = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, bg: "", glasses: gId });
+    assert.notEqual(onLeopard, onCat, gId);
+  }
+  for (const hId of ["hat-homefront-helmet", "hat-tambel"]) {
+    const onCat = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, hat: hId, bg: "" });
+    const onLeopard = cosmetics.renderCatSvg({ ...shop.DEFAULT_EQUIPPED, character: "character-persian-leopard", hat: hId, bg: "" });
+    assert.match(onCat, /cat-ears/, hId);
+    assert.doesNotMatch(onLeopard, /cat-ears/, hId);
+  }
+  const dressedLeopard = cosmetics.renderCatSvg({
+    ...shop.DEFAULT_EQUIPPED, character: "character-persian-leopard",
+    hat: "hat-homefront-helmet", glasses: "glasses-night-vision",
+    coat: "coat-protective-vest", color: "color-pistachio-tea",
+    pet: "pet-peace-dove", bg: "bg-iron-dome", fx: "fx-interceptions",
+  }, { mood: "happy" });
+  assert.match(dressedLeopard, /leopard-base-head/);
+  assert.match(dressedLeopard, /cat-face/);
+  assert.ok(dressedLeopard.includes("#e8b27c"), "tan leopard coat stays leopard");
+  assert.ok(dressedLeopard.includes("#161b24"), "dark leopard spots stay leopard");
+  assert.ok(!dressedLeopard.includes("#f49a42"), "cat orange gone under pistachio-tea");
+  // Unique IDs and names across catalog + Worker min-levels mirror.
+  const prior = cosmetics.CATALOG.filter((e) => !daily.includes(e));
+  const priorIds = new Set(prior.map((e) => e.id));
+  const priorNames = new Set(prior.map((e) => e.name));
+  for (const entry of daily) {
+    assert.ok(!priorIds.has(entry.id), entry.id);
+    assert.ok(!priorNames.has(entry.name), entry.name);
+  }
+  const workerSrc = fs.readFileSync(path.join(__dirname, "..", "worker", "src", "index.js"), "utf8");
+  const levelBlock = workerSrc.slice(workerSrc.indexOf("const CAT_ITEM_MIN_LEVEL"), workerSrc.indexOf("const CAT_MAX_LIST_OFFSET"));
+  const workerLevels = Object.fromEntries([...levelBlock.matchAll(/"([a-z0-9-]+)":\s*(\d+)/g)].map((m) => [m[1], Number(m[2])]));
+  for (const entry of daily) assert.equal(workerLevels[entry.id] || 1, entry.level, entry.id);
 });
