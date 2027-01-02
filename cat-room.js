@@ -11,6 +11,9 @@
   const MAX_ROOM_CATS = 18;
   const WALK_SPEED_TILES_PER_SEC = 2.6;
   const SVG_CACHE_LIMIT = 240;
+  const ROOM_BGM_SRC = "assets/cat-room/bgm.mp3";
+  const ROOM_MUTE_KEY = "med_exam_cluster2_cat_room_muted_v1";
+  const ROOM_BGM_VOLUME = 0.25;
 
   // 24x13 deterministic library blueprint:
   // W = wall, G = window, B = bookshelf, . = floor, R = rug, D = desk, S = desk_seat, C = cat_bed, P = plant
@@ -676,6 +679,22 @@
   // ---- Pixel Control Icons (12x12 crisp SVG) ----
   const PAUSE_ICON = '<svg class="cat-ico" viewBox="0 0 12 12" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><rect x="2" y="2" width="3" height="8"/><rect x="7" y="2" width="3" height="8"/></svg>';
   const PLAY_ICON = '<svg class="cat-ico" viewBox="0 0 12 12" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path d="M3 2h2v1h2v1h2v1h1v2h-1v1h-2v1h-2v1h-2z"/></svg>';
+  const VOLUME_ON_ICON = '<svg class="cat-ico" viewBox="0 0 12 12" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 4h2v4h-2zM3 3h1v6h-1zM4 2h2v8h-2z"/><rect x="8" y="4" width="1" height="4"/><rect x="10" y="2" width="1" height="8"/></svg>';
+  const VOLUME_OFF_ICON = '<svg class="cat-ico" viewBox="0 0 12 12" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 4h2v4h-2zM3 3h1v6h-1zM4 2h2v8h-2z"/><path d="M8 3h1v1h1v-1h1v2h-1v2h1v2h-1v-1h-1v1h-1v-2h1v-2h-1z"/></svg>';
+
+  function readMutedPref() {
+    try {
+      return localStorage.getItem(ROOM_MUTE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function saveMutedPref(muted) {
+    try {
+      localStorage.setItem(ROOM_MUTE_KEY, muted ? "1" : "0");
+    } catch {}
+  }
 
   // ---- Interactive Persistent-DOM Room Controller ----
   function createRoomController(containerEl, options = {}) {
@@ -691,9 +710,12 @@
           <span class="cat-room-name">ספריית החתולים החיה</span>
           <span class="cat-room-count tabular-text"></span>
         </div>
-        <button type="button" class="cat-hud-btn is-small is-quiet cat-room-pause" aria-pressed="false" aria-label="השהיית תנועת חתולים">
-          ${PAUSE_ICON}<span>השהיה</span>
-        </button>
+        <div class="cat-room-actions">
+          <button type="button" class="cat-hud-btn is-small is-quiet cat-room-mute" aria-pressed="false" aria-label="השתק מוזיקת רקע" title="השתק מוזיקה"></button>
+          <button type="button" class="cat-hud-btn is-small is-quiet cat-room-pause" aria-pressed="false" aria-label="השהיית תנועת חתולים">
+            ${PAUSE_ICON}<span>השהיה</span>
+          </button>
+        </div>
       </div>
       <div class="cat-room-stage">
         <div class="cat-room-map-wrap"></div>
@@ -705,6 +727,7 @@
 
     const dotEl = root.querySelector(".cat-room-dot");
     const countEl = root.querySelector(".cat-room-count");
+    const muteBtn = root.querySelector(".cat-room-mute");
     const pauseBtn = root.querySelector(".cat-room-pause");
     const mapWrap = root.querySelector(".cat-room-map-wrap");
     const agentsLayer = root.querySelector(".cat-room-agents");
@@ -717,6 +740,9 @@
     let catById = new Map();
     let agents = [];
     let paused = false;
+    let muted = readMutedPref();
+    let autoplayBlocked = false;
+    let audioEl = null;
     let inView = true;
     let tabVisible = typeof document !== "undefined" ? document.visibilityState === "visible" : true;
     let active = false;
@@ -939,6 +965,72 @@
       pauseBtn.innerHTML = paused ? `${PLAY_ICON}<span>המשך</span>` : `${PAUSE_ICON}<span>השהיה</span>`;
     }
 
+    function ensureAudio() {
+      if (audioEl) return audioEl;
+      const AudioCtor = typeof window !== "undefined" ? window.Audio : null;
+      const el = AudioCtor ? new AudioCtor(ROOM_BGM_SRC) : document.createElement("audio");
+      if (!AudioCtor) el.src = ROOM_BGM_SRC;
+      el.preload = "none";
+      el.loop = true;
+      el.volume = ROOM_BGM_VOLUME;
+      audioEl = el;
+      return el;
+    }
+
+    function updateMuteUi() {
+      const showOff = muted || autoplayBlocked;
+      muteBtn.innerHTML = showOff ? VOLUME_OFF_ICON : VOLUME_ON_ICON;
+      muteBtn.classList.toggle("is-muted", showOff);
+      muteBtn.setAttribute("aria-pressed", muted ? "true" : "false");
+      const label = showOff ? "הפעל מוזיקת רקע" : "השתק מוזיקת רקע";
+      muteBtn.setAttribute("aria-label", label);
+      muteBtn.title = showOff ? "הפעל מוזיקה" : "השתק מוזיקה";
+    }
+
+    function syncAudio() {
+      const shouldPlay = active && tabVisible && !muted && agents.length > 0;
+      if (!shouldPlay) {
+        autoplayBlocked = false;
+        if (audioEl && !audioEl.paused) {
+          try { audioEl.pause(); } catch {}
+        }
+        updateMuteUi();
+        return;
+      }
+      const el = ensureAudio();
+      el.volume = ROOM_BGM_VOLUME;
+      el.loop = true;
+      if (!el.paused) {
+        autoplayBlocked = false;
+        updateMuteUi();
+        return;
+      }
+      try {
+        const playPromise = el.play();
+        if (playPromise && typeof playPromise.then === "function") {
+          playPromise.then(
+            () => {
+              if (!active || !tabVisible || muted || agents.length === 0) {
+                try { el.pause(); } catch {}
+                return;
+              }
+              autoplayBlocked = false;
+              updateMuteUi();
+            },
+            () => {
+              autoplayBlocked = true;
+              updateMuteUi();
+            }
+          );
+        } else {
+          autoplayBlocked = false;
+        }
+      } catch {
+        autoplayBlocked = true;
+      }
+      updateMuteUi();
+    }
+
     function stopRaf() {
       if (rafId) {
         window.cancelAnimationFrame(rafId);
@@ -949,6 +1041,7 @@
     function syncLoop() {
       const shouldRun = active && inView && tabVisible && !paused && agents.length > 0;
       updateHeaderUi();
+      syncAudio();
       if (!shouldRun) {
         stopRaf();
         return;
@@ -969,6 +1062,25 @@
       };
       rafId = window.requestAnimationFrame(frame);
     }
+
+    muteBtn.addEventListener("click", () => {
+      if (!muted && autoplayBlocked) {
+        autoplayBlocked = false;
+        syncAudio();
+        return;
+      }
+      muted = !muted;
+      saveMutedPref(muted);
+      syncAudio();
+    });
+
+    const onRootPointerDown = (event) => {
+      if (!active || !tabVisible || muted || !autoplayBlocked) return;
+      if (event.target && event.target.closest && event.target.closest(".cat-room-mute")) return;
+      autoplayBlocked = false;
+      syncAudio();
+    };
+    root.addEventListener("pointerdown", onRootPointerDown);
 
     pauseBtn.addEventListener("click", () => {
       paused = !paused;
@@ -1009,6 +1121,7 @@
 
     renderMapIfNeeded();
     updateHeaderUi();
+    updateMuteUi();
 
     return {
       setCats(nextCats) {
@@ -1036,6 +1149,13 @@
         active = false;
         stopRaf();
         document.removeEventListener("visibilitychange", onVisibility);
+        root.removeEventListener("pointerdown", onRootPointerDown);
+        if (audioEl) {
+          try { audioEl.pause(); } catch {}
+          audioEl.removeAttribute("src");
+          try { audioEl.load(); } catch {}
+          audioEl = null;
+        }
         if (io) io.disconnect();
         if (mo) mo.disconnect();
         nodeById.clear();
@@ -1054,6 +1174,9 @@
     ROOM_ANCHORS,
     MAX_ROOM_CATS,
     WALK_SPEED_TILES_PER_SEC,
+    ROOM_BGM_SRC,
+    ROOM_MUTE_KEY,
+    ROOM_BGM_VOLUME,
     getTileAt,
     isWalkable,
     getRoomPalette,

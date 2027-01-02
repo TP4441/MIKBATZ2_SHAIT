@@ -121,3 +121,26 @@ test("cat-area.js wires room/grid toggle, reduced-motion default, and pulseLike"
   assert.match(source, /pulseLike/);
   assert.match(source, /MikbatzCatRoom/);
 });
+
+test("cat-room background music asset, mute toggle, and sw range bypass are wired", () => {
+  assert.equal(room.ROOM_BGM_SRC, "assets/cat-room/bgm.mp3");
+  assert.equal(typeof room.ROOM_MUTE_KEY, "string");
+  assert.equal(typeof room.ROOM_BGM_VOLUME, "number");
+  assert.ok(room.ROOM_BGM_VOLUME > 0 && room.ROOM_BGM_VOLUME <= 1);
+
+  const bgmPath = path.join(__dirname, "..", "assets", "cat-room", "bgm.mp3");
+  assert.equal(fs.existsSync(bgmPath), true, "expected assets/cat-room/bgm.mp3 to exist");
+  const stat = fs.statSync(bgmPath);
+  assert.ok(stat.size >= 100 * 1024 && stat.size <= 10 * 1024 * 1024, `unexpected bgm.mp3 size: ${stat.size}`);
+
+  const roomSource = fs.readFileSync(path.join(__dirname, "..", "cat-room.js"), "utf8");
+  assert.match(roomSource, /cat-room-mute/);
+  assert.match(roomSource, /השתק מוזיקת רקע/);
+  assert.match(roomSource, /הפעל מוזיקת רקע/);
+  assert.match(roomSource, /\.loop\s*=\s*true/);
+  assert.match(roomSource, /audioEl\.pause\(\)/);
+
+  const swSource = fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8");
+  assert.match(swSource, /request\.headers\.has\("range"\)/);
+  assert.match(swSource, /response\.status === 200/);
+});

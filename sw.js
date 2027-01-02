@@ -7,7 +7,7 @@
 // - Cross-origin requests (Cloudflare Worker API, R2 note images, fonts):
 //   network only. API responses are NEVER cached, so sync, notes and
 //   presence can never serve stale data.
-const VERSION = "2027-01-02-cat-room";
+const VERSION = "2027-01-02-cat-room-bgm";
 const SHELL_CACHE = `mikbatz2-shell-${VERSION}`;
 const RUNTIME_CACHE = `mikbatz2-runtime-${VERSION}`;
 
@@ -18,7 +18,7 @@ const PRECACHE_URLS = [
   "manifest.webmanifest",
   "vendor/open-props/tokens.css?v=4511ae1d76",
   "vendor/paper-shaders/home-shader-bg.js?v=f31ab76a13",
-  "styles.css?v=66ad423910",
+  "styles.css?v=286cc3e034",
   "topbar-declutter.css?v=73155d0a28",
   "topbar-declutter.js?v=8caec0b001",
   "questions_data.js?v=c90e54a05b",
@@ -44,7 +44,7 @@ const PRECACHE_URLS = [
   "quotes-ticker.js?v=c8e5e7c098",
   "cat-ledger.js?v=116312886b",
   "cat-cosmetics.js?v=8b0c4bb4e1",
-  "cat-room.js?v=3185f5a483",
+  "cat-room.js?v=80908b9621",
   "cat-area.js?v=941fc27541",
   "cat-shop.js?v=7e18404395",
   "favicon.ico?v=20261130-cat-cutout",
@@ -99,6 +99,9 @@ self.addEventListener("fetch", (event) => {
   // API and every other cross-origin request: network only, never cached.
   if (url.origin !== self.location.origin) return;
 
+  // Audio/media byte-range requests must go straight to the network.
+  if (request.headers.has("range")) return;
+
   // Navigations: network-first so a fresh deploy is picked up immediately,
   // with the cached shell as the offline fallback.
   if (request.mode === "navigate") {
@@ -124,7 +127,7 @@ self.addEventListener("fetch", (event) => {
     caches.match(request).then((cached) => {
       const network = fetch(request)
         .then((response) => {
-          if (response && response.ok) {
+          if (response && response.status === 200) {
             const copy = response.clone();
             caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy));
           }

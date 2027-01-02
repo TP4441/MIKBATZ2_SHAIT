@@ -12239,6 +12239,9 @@ table th, table td { vertical-align: middle; }
 .cat-room-dot.is-running { background: #22c55e; }
 .cat-room-name { font-weight: 700; color: var(--hud-title); }
 .cat-room-count { font-size: 16px; color: var(--hud-dim); }
+.cat-room-actions { display: flex; align-items: center; gap: 4px; }
+.cat-room-mute { width: 44px; min-height: 44px; padding: 0; }
+.cat-room-mute.is-muted { opacity: 0.78; }
 .cat-room-stage { position: relative; width: 100%; aspect-ratio: 24 / 13; overflow: hidden; user-select: none; direction: ltr; }
 .cat-room-map-wrap, .cat-room-map { display: block; width: 100%; height: 100%; }
 .cat-room-agents { position: absolute; inset: 0; pointer-events: none; }
